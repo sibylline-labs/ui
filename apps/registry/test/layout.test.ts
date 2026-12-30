@@ -10,8 +10,8 @@ import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { ITEMS } from "../src/registry.ts";
+import { serve } from "./serve.ts";
 
-const APP = join(import.meta.dir, "..");
 const PORT = 4187;
 const HOME = `http://localhost:${PORT}/`;
 const SLOW = 90_000;
@@ -29,7 +29,7 @@ const browser: Browser | undefined = await chromium.launch({ channel: "chrome" }
   console.warn("The browser gate is skipped: Google Chrome is not installed.");
   return undefined;
 });
-let server: Bun.Subprocess | undefined;
+let server: Awaited<ReturnType<typeof serve>> | undefined;
 
 async function open(screen: Screen, path = ""): Promise<Page> {
   if (!browser) throw new Error("no browser");
@@ -201,17 +201,12 @@ async function audit(page: Page, state: string): Promise<Found> {
 
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
-    server = Bun.spawn(["bunx", "vite", "preview", "--port", String(PORT), "--strictPort"], { cwd: APP, stdout: "ignore", stderr: "inherit" });
-    for (let tries = 0; tries < 120; tries += 1) {
-      if (await fetch(HOME).then((reply) => reply.ok, () => false)) return;
-      await Bun.sleep(250);
-    }
-    throw new Error("the built Worker did not start. Run `cf build` in apps/registry first.");
+    server = await serve(PORT);
   }, SLOW);
 
   afterAll(async () => {
     await browser?.close();
-    server?.kill();
+    server?.stop();
   }, SLOW);
 
   for (const screen of Object.keys(SCREENS) as Screen[]) {

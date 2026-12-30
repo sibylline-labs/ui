@@ -35,9 +35,34 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 
 `SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies, and is saved, before the first paint. An app that offers only some skins passes the same list to `SkinSwitcher`'s `skins` and to `skinBootScript(allowed)`, and the others are refused.
 
+### The head
+
+`documentMeta` gives TanStack Start's `head()` the tags a page is easily shipped without: the social card, the canonical address, the viewport and the icons. What a shared link cannot do without is required, so leaving it out is a type error.
+
+```tsx
+import { documentMeta } from "@sibylline-labs/ui";
+
+export const Route = createRootRoute({
+  head: () => {
+    const { meta, links } = documentMeta({
+      title: "Trains to York",
+      description: "Every train, with its price.",
+      url: "https://trains.example/",
+      image: "https://trains.example/og-image.png", // 1200 by 630
+      imageAlt: "A departure board",
+      siteName: "Trains",
+      iconSvg: "/icon.svg",
+    });
+    return { meta, links: [{ rel: "stylesheet", href: appCss }, ...links] };
+  },
+});
+```
+
+Call it in one route of a page's chain. The router keeps the `links` of a route and of its parents, so calling it in both gives the page two canonical addresses.
+
 ### Phones
 
-Give the page this viewport:
+Give the page this viewport, which `documentMeta` includes:
 
 ```html
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
@@ -90,7 +115,7 @@ A register is a ground with the text, lines, actions and status colours that are
 
 | Import | Gives |
 |---|---|
-| `@sibylline-labs/ui` | The components, `cn`, the skin state, the tokens and the font loader |
+| `@sibylline-labs/ui` | The components, `documentMeta`, `cn`, the skin state, the tokens and the font loader |
 | `@sibylline-labs/ui/tokens` | `skins`, `contrastProofs`, `tokensCss` and the scales, as typed data |
 | `@sibylline-labs/ui/tailwind.css` | Everything a Tailwind page needs |
 | `@sibylline-labs/ui/styles.css` | The same without Tailwind |
@@ -120,6 +145,8 @@ bun run ci    # every gate
 The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768, 1024 and 1280px in all four skins. It fails on sideways scroll, overlap, figures off one baseline, wrapped segments, a word cut across two lines, pill corners and any axe-core WCAG 2.2 AA violation. `UI_SHOTS=<directory>` also writes the screenshots.
 
 To add a component: write it in `packages/ui/src/components/`, describe it in `apps/registry/scripts/registry.ts`, and show it in a `<Specimen>`. The build or the gate fails if one is missed.
+
+`bun apps/registry/scripts/brand.ts` redraws the showcase's icons and social card from the tokens. Look at the files before you commit them.
 
 Fonts are self-hosted under the SIL Open Font License. See [`packages/ui/src/fonts/README.md`](packages/ui/src/fonts/README.md).
 
