@@ -162,6 +162,16 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
       const after = Boolean(under.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && Boolean(card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING);
       return after && getComputedStyle(card).fill !== "none" && outer.left <= inner.left && outer.right >= inner.right && outer.top <= inner.top && outer.bottom >= inner.bottom;
     });
+  // What a panel with a ground of its own covers whole is not on show. A control is no panel: what it covers is cut off by it.
+  const buried = ({ el, box }: { el: Element; box: DOMRect }) => {
+    const stack = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return stack.slice(0, Math.max(0, stack.indexOf(el))).some((at) => {
+      const { backgroundColor, display, opacity } = getComputedStyle(at);
+      if (at.contains(el) || at.closest("a, button, input, textarea, [role=option]") || display.startsWith("inline") || opacity !== "1" || /^rgba|\/|^transparent/.test(backgroundColor)) return false;
+      const edge = at.getBoundingClientRect();
+      return edge.left <= box.left && edge.right >= box.right && edge.top <= box.top && edge.bottom >= box.bottom;
+    });
+  };
   boxes.sort((a, b) => a.box.top - b.box.top);
   boxes.forEach((a, i) => {
     for (const b of boxes.slice(i + 1)) {
@@ -175,6 +185,7 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
       if (field?.el.parentElement?.contains(a.el) && field.el.parentElement.contains(b.el)) continue;
       // Runs of one paragraph share its lines.
       if (a.el.closest("p, dt, dd, li, h1, h2, h3, h4, code, pre, label, button, a")?.contains(b.el) || b.el.closest("p, dt, dd, li, h1, h2, h3, h4, code, pre, label, button, a")?.contains(a.el)) continue;
+      if (buried(a) || buried(b)) continue;
       found.add(`overlap: ${name(a.el)} and ${name(b.el)}`);
     }
   });
