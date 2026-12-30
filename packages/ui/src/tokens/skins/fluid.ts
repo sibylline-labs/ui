@@ -3,6 +3,7 @@
  * forest. Everything else is the parent's, so the two cannot drift.
  */
 import type { Skin } from "../skin.ts";
+import { SKIN_LABELS } from "./names.ts";
 import { palette, sibylline } from "./sibylline.ts";
 
 const { paper, bone, band } = sibylline.registers;
@@ -10,7 +11,7 @@ const ledger = { segment: palette.forest, "segment-ink": palette.sheet } as cons
 
 export const fluid = {
   ...sibylline,
-  label: "Fluid",
+  label: SKIN_LABELS.fluid,
   registers: {
     ...sibylline.registers,
     paper: { ...paper, ...ledger },

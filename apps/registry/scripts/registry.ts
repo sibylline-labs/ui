@@ -1,0 +1,162 @@
+/**
+ * Writes `src/registry.gen.json`: the shadcn items the Worker serves under `/r/`. Each component, and each file a component
+ * shares, is one item. What an item depends on is read from its imports, so it cannot fall out of step with the source.
+ */
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { SKIN_NAMES, skins, themeCss, tokensCss } from "@sibylline-labs/ui/tokens";
+import manifest from "../../../packages/ui/package.json" with { type: "json" };
+
+const HOME = "https://ui.sibylline.group";
+const SOURCE = resolve(import.meta.dir, "../../../packages/ui/src");
+const OUT = resolve(import.meta.dir, "../src/registry.gen.json");
+const TOKENS_CSS = "~/styles/sibylline-tokens.css";
+
+export interface RegistryItem {
+  readonly name: string;
+  readonly type: "registry:ui" | "registry:lib" | "registry:file";
+  readonly title: string;
+  readonly description: string;
+  readonly dependencies?: readonly string[];
+  readonly registryDependencies?: readonly string[];
+  readonly docs?: string;
+  readonly files: readonly [{ readonly path: string; readonly type: string; readonly target?: string; readonly content: string }];
+}
+
+/** What a component is for. A component with no line here stops the build. */
+const COMPONENTS: Readonly<Record<string, string>> = {
+  "armed-interlock": "Two presses, in two places, for something that cannot be undone.",
+  badge: "A code, a count or a class, beside the thing it describes.",
+  band: "One step of a page, edge to edge on its own register.",
+  banner: "A line across the top of a page: a crimson demonstrator notice, or a service's phase.",
+  button: "Primary, secondary, ghost and danger, with a pending state for a handler that returns a promise.",
+  card: "A sheet on the page, on a panel or on any register.",
+  checkbox: "Something to agree to or include, with its label and description.",
+  combobox: "Autocomplete over thousands of options by name or code. A sheet on a small touch screen.",
+  "copy-button": "Copies text and says how it went, without changing size.",
+  dialog: "A question the page waits on.",
+  disclosure: "Detail most people can skip, which the browser's own find can still open.",
+  field: "Names a control, describes it, and says what is wrong with it.",
+  input: "One line of text.",
+  "ledger-row": "Rows of terms and money, with a total that rules off when it settles.",
+  "metric-strip": "Figures side by side, on one baseline at every width.",
+  "nav-header": "A masthead whose links move into a sheet below desktop width.",
+  seal: "A rosette drawn from a receipt's id, to compare by eye.",
+  "segmented-control": "One of a few options, in equal columns that never wrap.",
+  select: "One of a short list.",
+  sheet: "A panel from the right, the left or the bottom, over the page.",
+  "skin-switcher": "Switches and saves the page's skin.",
+  status: "Where something stands: a word, and a mark whose shape repeats it.",
+  switch: "A setting that takes effect at once.",
+  tabs: "Panels, one at a time.",
+  textarea: "Several lines of text.",
+  toaster: "Where toast() shows.",
+};
+
+/** Files that components share, by path. A shared file with no line here stops the build. */
+const SHARED: Readonly<Record<string, readonly [name: string, description: string]>> = {
+  "cn.ts": ["sibylline-cn", "Joins classes, knowing the theme's own names."],
+  "control.ts": ["sibylline-control", "The one look of a field, its list and its options."],
+  "interlock.ts": ["sibylline-interlock", "The behaviour of the two-step guard."],
+  "match.ts": ["sibylline-match", "Which options a query finds, best first."],
+  "seal.ts": ["sibylline-seal", "Draws a rosette from an id."],
+  "skin.ts": ["sibylline-skin", "Reads, applies and saves the page's skin."],
+  "tokens/scale.ts": ["sibylline-scale", "The names and values of the type, corner, shadow and time scales."],
+  "tokens/skin.ts": ["sibylline-register", "The types of a skin and its registers."],
+  "tokens/skins/names.ts": ["sibylline-skin-names", "The four skins by name."],
+};
+
+const url = (name: string): string => `${HOME}/r/${name}.json`;
+const title = (name: string): string => name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+
+function known<T>(table: Readonly<Record<string, T>>, key: string): T {
+  const found = table[key];
+  if (found === undefined) throw new Error(`${key} is not described in apps/registry/scripts/registry.ts`);
+  return found;
+}
+
+/** A source file's item name, and the folder of the reader's app it goes to. */
+function place(path: string): { readonly name: string; readonly folder: "ui" | "lib"; readonly description: string } {
+  if (path.startsWith("components/")) {
+    const name = basename(path, ".tsx");
+    return { name, folder: "ui", description: known(COMPONENTS, name) };
+  }
+  const [name, description] = known(SHARED, path);
+  return { name, folder: "lib", description };
+}
+
+/** `@ui-sdk/react/button` is the package `@ui-sdk/react`, at the version this repo tests with. */
+function npm(specifier: string): string[] {
+  const name = specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
+  if (name === "react") return [];
+  const version = known<string>(manifest.dependencies, name);
+  // `@ui-sdk/react` has the core as a peer.
+  return [`${name}@${version}`, ...(name === "@ui-sdk/react" ? [`@ui-sdk/core@${manifest.dependencies["@ui-sdk/core"]}`] : [])];
+}
+
+function sourceItem(path: string): RegistryItem {
+  const { name, folder, description } = place(path);
+  const packages = new Set<string>();
+  const items = new Set<string>(folder === "ui" ? [url("tokens")] : []);
+  // shadcn rewrites `@/registry/…/ui/` and `/lib/` to the aliases in the reader's components.json.
+  const content = readFileSync(join(SOURCE, path), "utf8").replace(/(\bfrom )"([^"]+)"/g, (_, from: string, specifier: string) => {
+    if (!specifier.startsWith(".")) {
+      for (const one of npm(specifier)) packages.add(one);
+      return `${from}"${specifier}"`;
+    }
+    const target = place(relative(SOURCE, resolve(SOURCE, dirname(path), specifier)));
+    items.add(url(target.name));
+    return `${from}"@/registry/sibylline/${target.folder}/${target.name}"`;
+  });
+  const type = `registry:${folder}` as const;
+  return {
+    name,
+    type,
+    title: title(name),
+    description,
+    dependencies: [...packages].toSorted(),
+    registryDependencies: [...items].toSorted(),
+    files: [{ path: `registry/sibylline/${folder}/${name}${path.endsWith(".tsx") ? ".tsx" : ".ts"}`, type, content }],
+  };
+}
+
+const base = readFileSync(join(SOURCE, "styles/base.css"), "utf8");
+const DOCS = `The tokens are in styles/sibylline-tokens.css, at the root of your project. In your stylesheet, before anything else:
+  @import "@ui-sdk/core/layer.css";
+  @import "tailwindcss";
+  @import "<the way there>/styles/sibylline-tokens.css";
+Then remove the :root, .dark and @theme inline blocks that shadcn wrote, because these tokens take their place.`;
+
+const sheet = (name: string, heading: string, description: string, css: string): RegistryItem => ({
+  name,
+  type: "registry:file",
+  title: heading,
+  description,
+  dependencies: [`@ui-sdk/core@${manifest.dependencies["@ui-sdk/core"]}`],
+  docs: DOCS,
+  files: [{ path: `registry/${name}.css`, type: "registry:file", target: TOKENS_CSS, content: css + themeCss() + base }],
+});
+
+export const registryItems = (): RegistryItem[] => [
+  sheet(
+    "tokens",
+    "Tokens, every skin",
+    "The registers, type roles and Tailwind v4 theme of all four skins, switched by data-skin on the html element.",
+    tokensCss(),
+  ),
+  ...SKIN_NAMES.map((name) =>
+    sheet(
+      `skin-${name}`,
+      `${skins[name].label} skin`,
+      `The ${skins[name].label} skin alone, applied with no attribute on the page.`,
+      tokensCss({ root: name, include: [name] }),
+    ),
+  ),
+  ...readdirSync(join(SOURCE, "components"))
+    .filter((file) => file.endsWith(".tsx"))
+    .toSorted()
+    .map((file) => sourceItem(`components/${file}`)),
+  ...Object.keys(SHARED).map(sourceItem),
+];
+
+if (import.meta.main) writeFileSync(OUT, `${JSON.stringify(registryItems(), null, 1)}\n`);

@@ -1,5 +1,7 @@
-import { DEFAULT_SKIN, isSkinName, SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
+"use client";
+
 import { useSyncExternalStore } from "react";
+import { DEFAULT_SKIN, isSkinName, SKIN_NAMES, type SkinName } from "./tokens/skins/names.ts";
 
 const KEY = "sibylline-ui:skin";
 
@@ -9,8 +11,13 @@ const KEY = "sibylline-ui:skin";
  */
 export const SKIN_BOOT_SCRIPT = `(function(){var a=${JSON.stringify(SKIN_NAMES)},v=new URLSearchParams(location.search).get("skin");try{if(a.indexOf(v)<0)v=localStorage.getItem("${KEY}")}catch(e){}if(a.indexOf(v)>-1)document.documentElement.dataset.skin=v})()`;
 
-/** Applies a skin, saves it, and puts it in the address so the page can be shared as seen. */
-export function setSkin(skin: SkinName): void {
+export interface SetSkinOptions {
+  /** Puts the skin in the address, so the page can be shared as seen. An address that already names one is always kept true. */
+  readonly inUrl?: boolean;
+}
+
+/** Applies a skin and saves it. */
+export function setSkin(skin: SkinName, { inUrl = false }: SetSkinOptions = {}): void {
   document.documentElement.dataset["skin"] = skin;
   try {
     localStorage.setItem(KEY, skin);
@@ -18,6 +25,7 @@ export function setSkin(skin: SkinName): void {
     // Storage is blocked, so the choice lasts for this page only.
   }
   const url = new URL(location.href);
+  if (!inUrl && !url.searchParams.has("skin")) return;
   url.searchParams.set("skin", skin);
   history.replaceState(history.state, "", url);
 }

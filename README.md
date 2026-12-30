@@ -1,6 +1,6 @@
 # Sibylline UI (`@sibylline-labs/ui`)
 
-Design tokens and four switchable skins for Tailwind CSS v4 and `@ui-sdk`, with contrast proofs in CI and a shadcn registry. MIT licensed.
+React components, design tokens and four switchable skins, on Tailwind CSS v4 and `@ui-sdk`. Contrast, layout and accessibility are proven in CI at three widths in every skin. MIT licensed.
 
 ## Use
 
@@ -11,6 +11,48 @@ Design tokens and four switchable skins for Tailwind CSS v4 and `@ui-sdk`, with 
 
 ```html
 <html data-skin="gbr">
+```
+
+```tsx
+import { Button, Combobox, Field } from "@sibylline-labs/ui";
+
+<Field label="From" description="A station, or its three-letter code.">
+  <Combobox options={stations} onValueChange={setFrom} />
+</Field>
+<Button variant="primary" onClick={search}>Find trains</Button>
+```
+
+## Components
+
+| Group | Components |
+|---|---|
+| Actions and navigation | `Button` `CopyButton` `SegmentedControl` `Tabs` `NavHeader` `SkinSwitcher` `ArmedInterlock` |
+| Fields | `Field` `Input` `Textarea` `Select` `Combobox` `Checkbox` `Switch` |
+| Surfaces | `Card` `Band` `Banner` `Sheet` `Dialog` `Disclosure` |
+| Feedback and figures | `MetricStrip` `Badge` `Status` `Seal` `Ledger` `LedgerRow` `Toaster` |
+
+`Field` names the control inside it. A control on its own takes an `aria-label`.
+
+`SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies before the first paint.
+
+### Copy the source instead
+
+Add the registry to your `components.json`, then install by name:
+
+```json
+{ "registries": { "@sibylline": "https://ui.sibylline.group/r/{name}.json" } }
+```
+
+```bash
+bunx shadcn add @sibylline/combobox
+```
+
+The tokens come with it, in `styles/sibylline-tokens.css` at the root of your project. Import them after Tailwind, and remove the `:root`, `.dark` and `@theme inline` blocks that shadcn wrote, because these tokens take their place:
+
+```css
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "../../styles/sibylline-tokens.css"; /* from src/styles */
 ```
 
 | Skin | Character | Corners |
@@ -34,7 +76,7 @@ A register is a ground with the text, lines, actions and status colours that are
 
 | Import | Gives |
 |---|---|
-| `@sibylline-labs/ui` | `cn`, the tokens and the font loader |
+| `@sibylline-labs/ui` | The components, `cn`, the skin state, the tokens and the font loader |
 | `@sibylline-labs/ui/tokens` | `skins`, `contrastProofs`, `tokensCss` and the scales, as typed data |
 | `@sibylline-labs/ui/tailwind.css` | Everything a Tailwind page needs |
 | `@sibylline-labs/ui/styles.css` | The same without Tailwind |
@@ -49,7 +91,7 @@ const html = `<style>${await cardStyles("fluid")}</style>${await faceBlocks("flu
 
 ## Contrast
 
-`contrastProofs(skin)` computes every text colour on every surface (4.5:1), every control label on its fill (4.5:1), and field borders and focus rings (3:1). CI fails when a pair is short.
+`contrastProofs(skin)` computes every text colour on every surface (4.5:1), every control label and notice on its fill (4.5:1), and field borders and focus rings (3:1). CI fails when a pair is short.
 
 Two things are outside it. A button's fill may sit close to the page, because its label identifies it. Hairlines are decoration.
 
@@ -60,5 +102,9 @@ bun install --frozen-lockfile
 bun run dev   # the showcase
 bun run ci    # every gate
 ```
+
+The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768 and 1280px in all four skins. It fails on sideways scroll, overlap, figures off one baseline, wrapped segments, pill corners and any axe-core WCAG 2.2 AA violation. `UI_SHOTS=<directory>` also writes the screenshots.
+
+To add a component: write it in `packages/ui/src/components/`, describe it in `apps/registry/scripts/registry.ts`, and show it in a `<Specimen>`. The build or the gate fails if one is missed.
 
 Fonts are self-hosted under the SIL Open Font License. See [`packages/ui/src/fonts/README.md`](packages/ui/src/fonts/README.md).

@@ -1,16 +1,19 @@
 # CLAUDE.md: Agent Contributor Guide (`sibylline-labs/ui`)
 
-Sibylline UI is a **public, MIT-licensed** design system: typed tokens, four skins, and a shadcn registry on Cloudflare Workers. It is built on `@ui-sdk/core`, `@ui-sdk/react` and Tailwind CSS v4.
+Sibylline UI is a **public, MIT-licensed** design system: React components, typed tokens, four skins, and a shadcn registry on Cloudflare Workers. It is built on `@ui-sdk/core`, `@ui-sdk/react` and Tailwind CSS v4.
 
 ## Layout
 
 | Path | Holds |
 |---|---|
+| `packages/ui/src/components/` | One file per component. Each is exported, and is one registry item |
 | `packages/ui/src/tokens/skins/` | One file per skin. The only place a raw colour may be written |
 | `packages/ui/src/tokens/css.ts` | Turns the skins into `tokens.gen.css` and `theme.gen.css` |
 | `packages/ui/src/tokens/proofs.ts` | The contrast pairs every skin must hold |
 | `packages/ui/src/inline.ts` | `@sibylline-labs/ui/inline`, for single-file cards |
 | `apps/registry/` | The Worker: the showcase at `/` and the registry at `/r/{name}.json` |
+| `apps/registry/scripts/registry.ts` | Turns the component sources into registry items |
+| `apps/registry/test/layout.test.ts` | The browser gate: three widths, four skins, axe-core |
 | `rules/`, `rule-tests/` | ast-grep rules and their cases |
 
 ## Strict Rules
@@ -30,4 +33,4 @@ Sibylline UI is a **public, MIT-licensed** design system: typed tokens, four ski
 bun run ci
 ```
 
-It needs [Bun](https://bun.sh), Node 22.19 or later, and [ast-grep](https://ast-grep.github.io).
+It needs [Bun](https://bun.sh), Node 22.19 or later, [ast-grep](https://ast-grep.github.io) and Google Chrome. Look at the page as well: `UI_SHOTS=data/scratch/shots bun test apps/registry/test/layout.test.ts` writes a screenshot of every state.

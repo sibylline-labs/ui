@@ -16,7 +16,24 @@ test("every listed item is served to any origin with its file", async () => {
   expect(index.items.length).toBeGreaterThan(4);
   for (const { name } of index.items) {
     const { files } = await item(name);
-    expect(files[0].content).toContain("@theme");
+    expect(files[0].content.length).toBeGreaterThan(100);
+  }
+  expect((await item("tokens")).files[0].content).toContain("@theme");
+});
+
+// admits: integration: an item is source with its imports rewritten, and one that is missed only fails in the reader's app.
+test("an item asks only for what its app can reach", async () => {
+  const { items } = await item("registry");
+  const paths = items.map((one: { files: { path: string }[] }) => one.files[0]?.path.replace(/\.tsx?$/, ""));
+  for (const { name, type } of items.filter((one: { type: string }) => one.type !== "registry:file")) {
+    const { files: [file], registryDependencies = [] } = await item(name);
+    const imported = [...file.content.matchAll(/from "([^"]+)"/g)].map(([, specifier]) => specifier ?? "");
+    expect(imported.filter((specifier) => specifier.startsWith("."))).toEqual([]);
+    for (const specifier of imported.filter((one) => one.startsWith("@/"))) {
+      expect(paths).toContain(specifier.slice(2));
+      expect(registryDependencies).toContain(`https://ui.sibylline.group/r/${specifier.split("/").at(-1)}.json`);
+    }
+    if (type === "registry:ui") expect(registryDependencies).toContain("https://ui.sibylline.group/r/tokens.json");
   }
 });
 

@@ -115,6 +115,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #8a5a00;
   --color-danger: #b92d1b;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #1a6b3c;
   --color-focus-ink: #1a6b3c;
   --color-fall-near: rgb(10 10 10 / 0.06);
@@ -149,6 +152,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #865700;
   --color-danger: #b92d1b;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #1a6b3c;
   --color-focus-ink: #1a6b3c;
   --color-fall-near: rgb(10 10 10 / 0.06);
@@ -184,6 +190,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -218,6 +227,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -252,6 +264,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #8a5a00;
   --color-danger: #b92d1b;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #1a6b3c;
   --color-focus-ink: #1a6b3c;
   --color-fall-near: rgb(10 10 10 / 0.06);
@@ -286,6 +301,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -321,6 +339,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -437,6 +458,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #8a5a00;
   --color-danger: #b92d1b;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #1a6b3c;
   --color-focus-ink: #1a6b3c;
   --color-fall-near: rgb(10 10 10 / 0.06);
@@ -471,6 +495,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #865700;
   --color-danger: #b92d1b;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #1a6b3c;
   --color-focus-ink: #1a6b3c;
   --color-fall-near: rgb(10 10 10 / 0.06);
@@ -506,6 +533,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -540,6 +570,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -574,6 +607,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -608,6 +644,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -643,6 +682,9 @@
   --color-ok: #a6da6e;
   --color-warn: #f0c36b;
   --color-danger: #ff8a66;
+  --color-notice: #a3142b;
+  --color-notice-ink: #fdfcfb;
+  --color-scrim: rgb(10 10 10 / 0.55);
   --color-focus: #8bc540;
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -760,6 +802,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #7a4f00;
   --color-danger: #b3160f;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #003a70;
   --color-focus-ink: #003a70;
   --color-fall-near: rgb(22 29 38 / 0.08);
@@ -794,6 +839,9 @@
   --color-ok: #1a6b3c;
   --color-warn: #7a4f00;
   --color-danger: #b3160f;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #003a70;
   --color-focus-ink: #003a70;
   --color-fall-near: rgb(22 29 38 / 0.08);
@@ -828,6 +876,9 @@
   --color-ok: #a5e6b8;
   --color-warn: #ffcf40;
   --color-danger: #ffb4ab;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #ffcf40;
   --color-focus-ink: #ffcf40;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -862,6 +913,9 @@
   --color-ok: #a5e6b8;
   --color-warn: #ffcf40;
   --color-danger: #ffb4ab;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #ffcf40;
   --color-focus-ink: #ffcf40;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -896,6 +950,9 @@
   --color-ok: #a5e6b8;
   --color-warn: #ffcf40;
   --color-danger: #ffb4ab;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #ffcf40;
   --color-focus-ink: #ffcf40;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -930,6 +987,9 @@
   --color-ok: #a5e6b8;
   --color-warn: #ffcf40;
   --color-danger: #ffb4ab;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #ffcf40;
   --color-focus-ink: #ffcf40;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -965,6 +1025,9 @@
   --color-ok: #a5e6b8;
   --color-warn: #ffcf40;
   --color-danger: #ffb4ab;
+  --color-notice: #9e1410;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(22 29 38 / 0.6);
   --color-focus: #ffcf40;
   --color-focus-ink: #ffcf40;
   --color-fall-near: rgb(0 0 0 / 0.24);
@@ -1082,6 +1145,9 @@
   --color-ok: #00703c;
   --color-warn: #594d00;
   --color-danger: #942514;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);
@@ -1116,6 +1182,9 @@
   --color-ok: #00703c;
   --color-warn: #594d00;
   --color-danger: #942514;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);
@@ -1151,6 +1220,9 @@
   --color-ok: #00703c;
   --color-warn: #594d00;
   --color-danger: #942514;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);
@@ -1185,6 +1257,9 @@
   --color-ok: #00703c;
   --color-warn: #594d00;
   --color-danger: #942514;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);
@@ -1219,6 +1294,9 @@
   --color-ok: #ffffff;
   --color-warn: #ffffff;
   --color-danger: #ffffff;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);
@@ -1253,6 +1331,9 @@
   --color-ok: #00703c;
   --color-warn: #594d00;
   --color-danger: #942514;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);
@@ -1288,6 +1369,9 @@
   --color-ok: #00703c;
   --color-warn: #594d00;
   --color-danger: #942514;
+  --color-notice: #942514;
+  --color-notice-ink: #ffffff;
+  --color-scrim: rgb(11 12 12 / 0.6);
   --color-focus: #ffdd00;
   --color-focus-ink: #0b0c0c;
   --color-fall-near: rgb(0 0 0 / 0);

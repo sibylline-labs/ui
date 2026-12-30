@@ -2,7 +2,7 @@
  * What a skin is. A skin sets the values, a register is a ground with the inks that are legible on it, and components read
  * only the names. So a component never knows its skin, and nothing needs a `dark:` variant.
  */
-import type { TypeRole, TypeRoleName } from "./scale.ts";
+import type { FontName, RadiusName, TypeRole, TypeRoleName } from "./scale.ts";
 
 export interface Register {
   readonly scheme: "light" | "dark";
@@ -42,6 +42,11 @@ export interface Register {
   readonly ok: string;
   readonly warn: string;
   readonly danger: string;
+  /** A solid block that has to be read first: a demonstrator notice, or a trigger that is live. */
+  readonly notice: string;
+  readonly "notice-ink": string;
+  /** What dims the page behind a dialog or a sheet. */
+  readonly scrim: string;
   /** The focus ring, and the line inside it. Where one colour is enough the two are the same. */
   readonly focus: string;
   readonly "focus-ink": string;
@@ -56,9 +61,6 @@ export interface Register {
  */
 export const REGISTER_NAMES = ["paper", "bone", "band", "night", "masthead"] as const;
 export type RegisterName = (typeof REGISTER_NAMES)[number];
-
-export type RadiusName = "xs" | "sm" | "md" | "lg" | "sheet";
-export type FontName = "display" | "sans" | "mono";
 
 /** Measures that are a skin's character and not a colour. Each becomes a custom property of the same name. */
 export interface Shape {
