@@ -272,12 +272,85 @@ export interface PaletteOptions {
   readonly now?: () => number;
 }
 
+/** Replaces a source's value in a turn-ordered map and returns its cleanup. */
+function giveSource<Value>(
+  to: Map<string, Given<Value>>,
+  source: string,
+  value: Value,
+  turn: number | undefined,
+  changed: () => void,
+): () => void {
+  const given = { turn: turn ?? to.get(source)?.turn ?? (turns += 1), value };
+  to.set(source, given);
+  changed();
+  return () => {
+    if (to.get(source) !== given) return;
+    to.delete(source);
+    changed();
+  };
+}
+
+/** Keeps pins and recency in `storage` (falling back to memory per key if storage refuses). */
+function createRankingStore(
+  storage: () => Pick<Storage, "getItem" | "setItem">,
+  initialKey: string,
+  now: () => number,
+  onChange: (ranking: Ranking, at: number) => void,
+) {
+  let key = initialKey;
+  /** What storage has refused to hold, by key. From then on this is what counts, and not what storage still has. */
+  const memory = new Map<string, Ranking>();
+
+  // Read before every use, because another tab may have written since.
+  const read = (): Ranking => {
+    try {
+      return memory.get(key) ?? readRanking(storage().getItem(key));
+    } catch {
+      memory.set(key, NOTHING);
+      return NOTHING;
+    }
+  };
+  const update = (change: (from: Ranking) => Partial<Ranking>): void => {
+    const from = read();
+    const next = { ...from, ...change(from) };
+    try {
+      if (memory.has(key)) memory.set(key, next);
+      else storage().setItem(key, JSON.stringify(next));
+    } catch {
+      memory.set(key, next);
+    }
+    onChange(next, now());
+  };
+  const pin = (id: string): void => update(({ pinnedIds }) => ({ pinnedIds: pinnedIds.includes(id) ? pinnedIds : [...pinnedIds, id] }));
+  const unpin = (id: string): void => update(({ pinnedIds }) => ({ pinnedIds: pinnedIds.filter((one) => one !== id) }));
+  return {
+    read,
+    pin,
+    unpin,
+    togglePin: (id: string): void => (read().pinnedIds.includes(id) ? unpin(id) : pin(id)),
+    /** Counts one use. */
+    record: (id: string): void =>
+      update(({ usage }) => {
+        const at = now();
+        const used = { ...usage, [id]: { count: weight(usageOf(usage, id), at) + 1, lastUsedAt: at } };
+        const kept = Object.entries(used).toSorted(([, a], [, b]) => b.lastUsedAt - a.lastUsedAt).slice(0, REMEMBERED);
+        return { usage: Object.fromEntries(kept) };
+      }),
+    /** Forgets how often a command was used. A pin is a choice, and stays. */
+    resetRanking: (id: string): void => update(({ usage }) => ({ usage: Object.fromEntries(Object.entries(usage).filter(([one]) => one !== id)) })),
+    resetAllRankings: (): void => update(() => ({ usage: {} })),
+    /** Keeps pins and ranking under another key, such as one for each account. With none it goes back to the first. */
+    setStorageKey: (next: string = initialKey): void => {
+      if (next === key) return;
+      key = next;
+      onChange(read(), now());
+    },
+  };
+}
+
 /** A palette's state and everything that changes it. Apps use the one `palette`. This makes another, for a test. */
 export function createPalette({ storage = () => localStorage, storageKey = "sibylline-ui:palette", now = Date.now }: PaletteOptions = {}) {
   let state = CLOSED;
-  let key = storageKey;
-  /** What storage has refused to hold, by key. From then on this is what counts, and not what storage still has. */
-  const memory = new Map<string, Ranking>();
   const sources = new Map<string, Given<readonly PaletteCommand[]>>();
   const contexts = new Map<string, Given<CommandContext>>();
   const listeners = new Set<() => void>();
@@ -287,40 +360,7 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
     for (const listener of listeners) listener();
   };
 
-  // Read before every use, because another tab may have written since.
-  const ranking = (): Ranking => {
-    try {
-      return memory.get(key) ?? readRanking(storage().getItem(key));
-    } catch {
-      memory.set(key, NOTHING);
-      return NOTHING;
-    }
-  };
-  const rank = (change: (from: Ranking) => Partial<Ranking>): void => {
-    const from = ranking();
-    const { pinnedIds, usage } = { ...from, ...change(from) };
-    try {
-      if (memory.has(key)) memory.set(key, { pinnedIds, usage });
-      else storage().setItem(key, JSON.stringify({ pinnedIds, usage }));
-    } catch {
-      memory.set(key, { pinnedIds, usage });
-    }
-    set({ pinnedIds, usage, now: now() });
-  };
-
-  const pin = (id: string): void => rank(({ pinnedIds }) => ({ pinnedIds: pinnedIds.includes(id) ? pinnedIds : [...pinnedIds, id] }));
-  const unpin = (id: string): void => rank(({ pinnedIds }) => ({ pinnedIds: pinnedIds.filter((one) => one !== id) }));
-
-  const give = <Value,>(to: Map<string, Given<Value>>, source: string, value: Value, turn: number | undefined, changed: () => void) => {
-    const given = { turn: turn ?? to.get(source)?.turn ?? (turns += 1), value };
-    to.set(source, given);
-    changed();
-    return () => {
-      if (to.get(source) !== given) return;
-      to.delete(source);
-      changed();
-    };
-  };
+  const rankings = createRankingStore(storage, storageKey, now, ({ pinnedIds, usage }, at) => set({ pinnedIds, usage, now: at }));
 
   /** Puts an answer on the very page that asked for it, which may have gone, or been opened again since. */
   const answer = (asked: PalettePage, change: Partial<PalettePage>): void => {
@@ -354,7 +394,7 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
 
   /** Opens it afresh, at its first page or at the page of a command there. */
   const open = (page?: string): void => {
-    const { pinnedIds, usage } = ranking();
+    const { pinnedIds, usage } = rankings.read();
     const runs = Object.fromEntries(Object.entries(state.runs).filter(([, how]) => how === "working"));
     set({ open: true, query: "", pages: [], runs, pinnedIds, usage, now: now() });
     if (page !== undefined) push(page);
@@ -362,15 +402,6 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
   const close = (): void => {
     if (state.open) set({ open: false });
   };
-
-  /** Counts one use. */
-  const record = (id: string): void =>
-    rank(({ usage }) => {
-      const at = now();
-      const used = { ...usage, [id]: { count: weight(usageOf(usage, id), at) + 1, lastUsedAt: at } };
-      const kept = Object.entries(used).toSorted(([, a], [, b]) => b.lastUsedAt - a.lastUsedAt).slice(0, REMEMBERED);
-      return { usage: Object.fromEntries(kept) };
-    });
 
   /**
    * Does what a command does, one at a time for each command, and counts the use. The palette then closes, unless the user has
@@ -386,7 +417,7 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
     };
     const done = (): RunEnd => {
       mark();
-      record(id);
+      rankings.record(id);
       if (!keepOpen && seen()) close();
       return { failed: false };
     };
@@ -428,10 +459,10 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
     setQuery: (query: string) => set({ query }),
     /** Puts a source's commands in place of those it gave before, and gives back what takes them away. */
     register: (source: string, commands: readonly PaletteCommand[], turn?: number): (() => void) =>
-      give(sources, source, commands, turn, () => set({ commands: inTurn(sources).flat() })),
+      giveSource(sources, source, commands, turn, () => set({ commands: inTurn(sources).flat() })),
     /** Says where the user is and what they are looking at, and gives back what unsays it. Of two that speak of one thing, the later stands. */
     setContext: (source: string, context: CommandContext, turn?: number): (() => void) =>
-      give(contexts, source, context, turn, () => {
+      giveSource(contexts, source, context, turn, () => {
         const all = inTurn(contexts);
         set({
           scope: all.findLast(({ scope }) => scope !== undefined)?.scope,
@@ -439,20 +470,13 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
         });
       }),
     run,
-    pin,
-    unpin,
-    togglePin: (id: string): void => (ranking().pinnedIds.includes(id) ? unpin(id) : pin(id)),
-    record,
-    /** Forgets how often a command was used. A pin is a choice, and stays. */
-    resetRanking: (id: string): void => rank(({ usage }) => ({ usage: Object.fromEntries(Object.entries(usage).filter(([one]) => one !== id)) })),
-    resetAllRankings: (): void => rank(() => ({ usage: {} })),
-    /** Keeps pins and ranking under another key, such as one for each account. With none it goes back to the first. */
-    setStorageKey: (next: string = storageKey): void => {
-      if (next === key) return;
-      key = next;
-      const { pinnedIds, usage } = ranking();
-      set({ pinnedIds, usage, now: now() });
-    },
+    pin: rankings.pin,
+    unpin: rankings.unpin,
+    togglePin: rankings.togglePin,
+    record: rankings.record,
+    resetRanking: rankings.resetRanking,
+    resetAllRankings: rankings.resetAllRankings,
+    setStorageKey: rankings.setStorageKey,
     getSnapshot: (): PaletteSnapshot => state,
     getServerSnapshot: (): PaletteSnapshot => CLOSED,
     subscribe: (listener: () => void): (() => void) => {
