@@ -1,5 +1,5 @@
 /**
- * The browser gate: every component on the showcase, in Chrome, against the built Worker, at three widths in all four skins.
+ * The browser gate: every component on the showcase, in Chrome, against the built Worker, at four widths in all four skins.
  * `bun run build && bun run --cwd apps/registry build` first. Without Google Chrome it is skipped here and fails in CI.
  * `UI_SHOTS=<directory>` also writes a screenshot of each state, to look at.
  */
@@ -104,6 +104,15 @@ async function audit(page: Page, state: string): Promise<Found> {
   return found;
 }
 
+/** Runs one of the highlighted command's actions, from the Action Panel. */
+async function act(page: Page, name: string): Promise<void> {
+  const actions = page.getByRole("combobox", { name: "Search actions" });
+  await page.keyboard.press("ControlOrMeta+k");
+  await actions.fill(name);
+  await page.keyboard.press("Enter");
+  await actions.waitFor({ state: "hidden" });
+}
+
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
     server = await serve(PORT);
@@ -158,6 +167,23 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await page.getByRole("option", { name: "London Euston" }).waitFor();
       await look("combobox");
       await shut();
+
+      await press("Search this page").click();
+      const palette = page.getByRole("dialog", { name: "Command palette" });
+      const search = palette.getByRole("combobox").first();
+      await palette.waitFor();
+      await look("palette");
+      await search.fill("booking");
+      await palette.getByRole("button", { name: "Actions" }).click();
+      await page.getByRole("option", { name: "Copy command" }).waitFor();
+      await look("palette-actions");
+      await page.keyboard.press("Escape");
+      await search.fill("install");
+      await search.press("Enter");
+      await palette.getByRole("option", { name: /^Combobox/ }).waitFor();
+      await look("palette-page");
+      for (let back = 0; back < 3; back += 1) await search.press("Escape");
+      await palette.waitFor({ state: "hidden" });
 
       await press("Lift the cover").click();
       await press("Save ticket").click();
@@ -273,6 +299,162 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await close(page);
   }, SLOW);
 
+  // admits: integration: which of the page, the palette and its panel answers a key depends on focus and layers a browser holds.
+  test.concurrent("the palette opens from a text field, and every key steps in or back by one", async () => {
+    const page = await open("desktop");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const search = palette.getByRole("combobox").first();
+    const lit = palette.locator("[role=option][data-highlighted]");
+    const from = page.getByRole("combobox", { name: "From" });
+    await from.focus();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("skn");
+    expect(await lit.innerText()).toBe("Change the skin");
+    expect((await lit.locator("mark").allInnerTexts()).join("")).toBe("skn");
+    // Typing finds a command and does not run it.
+    expect(await palette.isVisible()).toBe(true);
+
+    await page.keyboard.press("Enter");
+    await palette.getByText("Command palette › Change the skin").waitFor();
+    expect(await search.inputValue()).toBe("");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.documentElement.dataset["skin"] === "fluid");
+    expect(await palette.isVisible()).toBe(true);
+    await page.keyboard.press("Backspace");
+    expect(await search.inputValue()).toBe("skn");
+
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("gbr");
+    await page.keyboard.press("ControlOrMeta+k");
+    const actions = page.getByRole("combobox", { name: "Search actions" });
+    await actions.waitFor();
+    await page.keyboard.press("ControlOrMeta+k");
+    await actions.waitFor({ state: "hidden" });
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("pin");
+    const steps = async () => [await actions.isVisible().then((shown) => (shown ? actions.inputValue() : "shut")), await search.inputValue(), await palette.getByRole("button", { name: "Back" }).isVisible()];
+    const unwound: unknown[] = [await steps()];
+    for (let step = 0; step < 5; step += 1) {
+      await page.keyboard.press("Escape");
+      await settle(page);
+      unwound.push(await steps());
+    }
+    expect(unwound).toEqual([["pin", "gbr", true], ["", "gbr", true], ["shut", "gbr", true], ["shut", "", true], ["shut", "skn", false], ["shut", "", false]]);
+    await page.keyboard.press("Escape");
+    await palette.waitFor({ state: "hidden" });
+    expect(await from.evaluate((el) => el === document.activeElement)).toBe(true);
+    await close(page);
+  }, SLOW);
+
+  // admits: integration: the clipboard, storage and a reload are the browser's, and a reset has to outlive them too.
+  test.concurrent("pins and use outlive a reload, a reset clears them, and a command is copied", async () => {
+    const page = await open("desktop");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const groups = async () => {
+      await page.keyboard.press("ControlOrMeta+k");
+      await palette.waitFor();
+      return palette.getByRole("group").evaluateAll((all) => all.slice(0, 3).map((el) => (el as HTMLElement).innerText.split("\n").slice(0, 2)));
+    };
+    expect(await groups()).toEqual([["On this page", "Refund this booking"], ["Booking", "Check for delays"], ["Sections", "Go to actions"]]);
+    await page.keyboard.type("contrast");
+    await page.keyboard.press("ControlOrMeta+Shift+p");
+    await palette.getByLabel("Pinned", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("delays");
+    await page.keyboard.press("Enter");
+    await palette.getByText("Working…").waitFor();
+    await palette.waitFor({ state: "hidden" });
+    await page.getByText("No delays").waitFor();
+
+    await page.reload({ waitUntil: "networkidle" });
+    expect(await groups()).toEqual([["Pinned", "Go to contrast"], ["On this page", "Refund this booking"], ["Recent", "Check for delays"]]);
+    await page.keyboard.type("delays");
+    await act(page, "reset ranking for this");
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("contrast");
+    await act(page, "unpin");
+    await page.reload({ waitUntil: "networkidle" });
+    expect((await groups()).map(([name]) => name)).toEqual(["On this page", "Booking", "Sections"]);
+
+    await page.keyboard.press("ControlOrMeta+Shift+c");
+    await page.locator("[data-slot=toast]").getByText("Copied").waitFor();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("trains refund bk_0412");
+    expect(await palette.isVisible()).toBe(false);
+    await close(page);
+  }, SLOW);
+
+  // admits: integration: a promise that fails, the shift key and a focus set elsewhere on the page meet only in the running palette.
+  test.concurrent("what is in focus comes first, Shift+Enter does the other thing, and a failure keeps the palette open", async () => {
+    const page = await open("desktop");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const look = page.getByRole("switch", { name: "Look at a booking" });
+    await look.click();
+    await page.keyboard.press("ControlOrMeta+k");
+    expect((await palette.getByRole("group").first().innerText()).split("\n").slice(0, 2)).toEqual(["Focused: Edinburgh to York", "Refund this booking"]);
+    expect(await palette.getByText("Edinburgh to York", { exact: true }).isVisible()).toBe(true);
+    await page.keyboard.press("Shift+Enter");
+    await page.getByText("Refunded, and kept the seat").waitFor();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("Enter");
+    await page.getByText("Refunded Edinburgh to York").waitFor();
+    for (const [name, outcome] of [["send", "Sent the receipt"], ["keep the seat", "Refunded, and kept the seat"], ["run", "Refunded Edinburgh to York"]] as const) {
+      await page.keyboard.press("ControlOrMeta+k");
+      await act(page, name);
+      await page.getByText(outcome).waitFor();
+      await palette.waitFor({ state: "hidden" });
+    }
+    await look.click();
+    await page.keyboard.press("ControlOrMeta+k");
+    expect(await palette.getByText("Edinburgh to York").count()).toBe(0);
+    await page.keyboard.type("hold");
+    await page.keyboard.press("Enter");
+    await palette.getByText("Failed. Try again").waitFor();
+    expect(await palette.isVisible()).toBe(true);
+    await close(page);
+  }, SLOW);
+
+  // admits: integration: the room above a keyboard, and the task a tap's focus lands in, exist only in a browser.
+  test.concurrent("on a phone the palette fills the screen above the keyboard, and a page that fails to load can be tried again", async () => {
+    const page = await open("phone");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const focused = page.evaluate(async () => {
+      const trigger = document.querySelector<HTMLElement>("header [aria-label='Search this page']");
+      await new Promise((tapped) => trigger?.addEventListener("click", () => setTimeout(tapped), { once: true }));
+      return document.activeElement?.getAttribute("role");
+    });
+    await page.getByRole("button", { name: "Search this page" }).tap();
+    expect(await focused).toBe("combobox");
+    expect(await palette.boundingBox()).toEqual({ x: 0, y: 0, width: 375, height: 812 });
+
+    // The keyboard lies over the page and pans it, as in Safari.
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => 420 });
+      Object.defineProperty(visualViewport, "offsetTop", { configurable: true, get: () => 60 });
+      visualViewport?.dispatchEvent(new Event("resize"));
+    });
+    await page.waitForFunction(() => document.querySelector("[role=dialog]")?.getBoundingClientRect().top === 60);
+    expect(await palette.boundingBox()).toEqual({ x: 0, y: 60, width: 375, height: 420 });
+    expect(await palette.getByRole("button", { name: "Actions" }).isVisible()).toBe(true);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(visualViewport ?? {}, "height");
+      Reflect.deleteProperty(visualViewport ?? {}, "offsetTop");
+      visualViewport?.dispatchEvent(new Event("resize"));
+    });
+
+    await page.route("**/r/registry.json", (route) => route.abort(), { times: 1 });
+    await palette.getByRole("option", { name: /^Install a component/ }).tap();
+    await palette.getByText("This list did not load.").waitFor();
+    expect(await audit(page, "palette-failed")).toEqual({});
+    await palette.getByRole("button", { name: "Try again" }).tap();
+    await palette.getByRole("option", { name: /^Badge/ }).waitFor();
+    await palette.getByRole("button", { name: "Back" }).tap();
+    await palette.getByRole("option", { name: "Go to install" }).tap();
+    await palette.waitFor({ state: "hidden" });
+    expect(new URL(page.url()).hash).toBe("#install");
+    await close(page);
+  }, SLOW);
+
   // admits: integration: typing, the highlighted option and what the field holds after it run through a real input.
   test.concurrent("a station is found by its code from the keyboard, and a search that finds none keeps the last", async () => {
     const page = await open("desktop");
@@ -326,7 +508,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     const specimen = page.locator("[data-specimen=copy-button]");
     await specimen.getByRole("button").click();
     await specimen.getByRole("status").filter({ hasText: "Copied" }).waitFor();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bunx shadcn add @sibylline/button");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bunx shadcn add @sibylline-labs/button");
     await close(page);
   }, SLOW);
 });

@@ -35,6 +35,7 @@ const COMPONENTS: Readonly<Record<string, string>> = {
   card: "A sheet on the page, on a panel or on any register.",
   checkbox: "Something to agree to or include, with its label and description.",
   combobox: "Autocomplete over thousands of options by name or code. A sheet on a small touch screen.",
+  "command-palette": "Every command in the app, a few keys away: ranked by use, with pages, pins and an Action Panel.",
   "copy-button": "Copies text and says how it went, without changing size.",
   dialog: "A question the page waits on.",
   disclosure: "Detail most people can skip, which the browser's own find can still open.",
@@ -58,12 +59,14 @@ const COMPONENTS: Readonly<Record<string, string>> = {
 /** Files that components share, by path. A shared file with no line here stops the build. */
 const SHARED: Readonly<Record<string, readonly [name: string, description: string]>> = {
   "cn.ts": ["sibylline-cn", "Joins classes, knowing the theme's own names."],
+  "command-store.ts": ["sibylline-command", "The one palette of an app: its commands, its pages, and how they are ranked, pinned and remembered."],
   "control.ts": ["sibylline-control", "The one look of a field, its list and its options."],
   "interlock.ts": ["sibylline-interlock", "The behaviour of the two-step guard."],
   "match.ts": ["sibylline-match", "Which options a query finds, best first."],
   "meta.ts": ["sibylline-meta", "The head of a page: its title, social card, canonical address, viewport and icons."],
   "seal.ts": ["sibylline-seal", "Draws a rosette from an id."],
   "skin.ts": ["sibylline-skin", "Reads, applies and saves the page's skin."],
+  "small-touch.ts": ["sibylline-small-touch", "Whether this is a small touch screen, where a keyboard takes half the page."],
   "tokens/scale.ts": ["sibylline-scale", "The names and values of the type, corner, shadow and time scales."],
   "tokens/skin.ts": ["sibylline-register", "The types of a skin and its registers."],
   "tokens/skins/names.ts": ["sibylline-skin-names", "The four skins by name."],

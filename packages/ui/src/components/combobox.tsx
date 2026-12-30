@@ -15,27 +15,13 @@ import {
 } from "@ui-sdk/react/combobox";
 import { useFieldControl } from "@ui-sdk/react/field";
 import { Check, ChevronsUpDown, CircleX, X } from "lucide-react";
-import { useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../cn.ts";
 import { CONTROL, OPTION, OPTION_HINT, POPUP } from "../control.ts";
 import { matchOptions, optionText, type SearchOption } from "../match.ts";
+import { useSmallTouch } from "../small-touch.ts";
 import { Button } from "./button.tsx";
 import { FieldTitle } from "./field.tsx";
-
-/** A small touch screen, where a keyboard takes half the page and a list under the field has no room. */
-const SMALL_TOUCH = "(max-width: 640px) and (pointer: coarse)";
-
-const watchSmallTouch = (changed: () => void) => {
-  const query = matchMedia(SMALL_TOUCH);
-  query.addEventListener("change", changed);
-  return () => query.removeEventListener("change", changed);
-};
-const useSmallTouch = (): boolean =>
-  useSyncExternalStore(
-    watchSmallTouch,
-    () => matchMedia(SMALL_TOUCH).matches,
-    () => false,
-  );
 
 /** The corner of what can be seen, which iOS pans down the page when its keyboard opens. The picker hangs from it. */
 const SEEN_CORNER = { getBoundingClientRect: () => new DOMRect(0, window.visualViewport?.offsetTop ?? 0, 0, 0) };

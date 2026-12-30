@@ -1,8 +1,9 @@
-import { Badge, CopyButton, NavHeader, SkinSwitcher } from "@sibylline-labs/ui";
+import { Badge, CommandPaletteTrigger, CopyButton, NavHeader, SkinSwitcher } from "@sibylline-labs/ui";
 import { createFileRoute } from "@tanstack/react-router";
 import { version } from "../../../../packages/ui/package.json" with { type: "json" };
 import { Actions } from "../showcase/actions.tsx";
 import { Fields } from "../showcase/fields.tsx";
+import { ShowcasePalette } from "../showcase/palette.tsx";
 import { Surfaces } from "../showcase/surfaces.tsx";
 import { Tokens } from "../showcase/tokens.tsx";
 
@@ -23,7 +24,12 @@ const Showcase = () => (
       <NavHeader
         brand={<p className="type-h3 whitespace-nowrap">Sibylline UI</p>}
         items={PARTS}
-        actions={<Badge>{version}</Badge>}
+        actions={
+          <>
+            <Badge>{version}</Badge>
+            <CommandPaletteTrigger compact label="Search this page" />
+          </>
+        }
         preferences={<SkinSwitcher label="Skin" inUrl className="lg:w-88" />}
       />
     </div>
@@ -54,6 +60,7 @@ const Showcase = () => (
         MIT licensed. The GOV.UK skin is a study of GOV.UK Frontend and is not a government service.
       </p>
     </footer>
+    <ShowcasePalette parts={PARTS} />
   </>
 );
 
