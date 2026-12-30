@@ -1,0 +1,27 @@
+{
+  "name": "sibylline-ui",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run build && bun run --cwd apps/registry dev",
+    "build": "bun run --cwd packages/ui build",
+    "ci": "bun scripts/ci.ts",
+    "typecheck": "bunx tsc --noEmit",
+    "lint": "bunx oxlint --deny-warnings",
+    "lint:pragma": "bunx pragma lint . --strict",
+    "lint:rules": "ast-grep scan && ast-grep test --skip-snapshot-tests",
+    "test": "bun test packages apps"
+  },
+  "devDependencies": {
+    "@sibylline-labs/pragma": "2.0.0-alpha5",
+    "@types/bun": "1.5.0",
+    "cf": "1.3.0",
+    "oxlint": "1.99.0",
+    "typescript": "5.9.3"
+  }
+}

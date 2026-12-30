@@ -1,0 +1,20 @@
+id: no-pill-controls-css
+valid:
+  - '.tab { border-radius: var(--radius-sm); }'
+  - '.dot { border-radius: 50%; }'
+  - '.sheet { border-radius: 10px; }'
+  - ':root { --radius-sheet: 10px; --width-site: 82.5rem; }'
+  - '.a { @apply rounded-sm w-full; }'
+  - '/* 9999px */ .a { padding: 40px; }'
+invalid:
+  - '.tab { border-radius: 9999px; }'
+  - '.tab { border-radius: 24px; }'
+  - '.tab { border-radius: 2rem; }'
+  - '.tab { border-radius: 100vmax; }'
+  - '.tab { border-radius: calc(infinity * 1px); }'
+  - '.tab { border-top-left-radius: 999px; }'
+  - '.tab { border-start-start-radius: 999px; }'
+  - ':root { --radius-pill: 9999px; }'
+  - ':root { --corner: 9999px; }'
+  - '@theme { --radius-control: 999px; }'
+  - '.tab { @apply px-2 rounded-full; }'

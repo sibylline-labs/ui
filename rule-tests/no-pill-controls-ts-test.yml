@@ -1,0 +1,12 @@
+id: no-pill-controls-ts
+valid:
+  - 'const radii = { sm: "4px", sheet: "10px" };'
+  - 'const button = cva("rounded-sm w-full");'
+  - 'const zIndex = 9999;'
+  - '// rounded-full is banned'
+invalid:
+  - 'const button = cva("inline-flex rounded-full");'
+  - 'const radii = { full: "9999px" };'
+  - 'const item = `hover:rounded-full ${tone}`;'
+  - 'const style = { borderRadius: 999 };'
+  - 'const style = { borderRadius: "2rem" };'

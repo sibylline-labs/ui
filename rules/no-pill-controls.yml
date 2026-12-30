@@ -1,0 +1,79 @@
+# Tailwind's `rounded-full` is a static utility, so clearing the theme's radii does not remove it.
+# A round mark (a status dot, a radio's centre) is a square element with `rounded-[50%]`, which these
+# rules allow everywhere except on a control.
+id: no-pill-controls
+language: tsx
+severity: error
+message: "Controls are rectangles. Use a radius token (rounded-xs, -sm, -md, -lg, -sheet), never a pill."
+note: "A round mark is a square element with rounded-[50%]."
+files: ["apps/**/*.tsx", "packages/**/*.tsx"]
+ignores: ["**/dist/**"]
+rule:
+  any:
+    - matches: pill-class
+    - matches: pill-style
+    - all:
+        - any: [{ kind: string_fragment }, { kind: template_string }]
+        - regex: 'rounded(-[a-z]{1,2})?-\[[0-9.]+%\]'
+        - inside:
+            kind: jsx_attribute
+            stopBy: end
+            inside:
+              all:
+                - any: [{ kind: jsx_opening_element }, { kind: jsx_self_closing_element }]
+                - any:
+                    - has:
+                        field: name
+                        regex: '^(button|a|input|select|textarea|summary)$|(Button|Tab|Tabs|TabsList|Trigger|SegmentedControl|Item|Badge|Toggle|Chip|Link|Input|Select)$'
+                    - has:
+                        kind: jsx_attribute
+                        regex: '^role=.(button|tab|tablist|radio|radiogroup|switch|link).$'
+utils:
+  pill-class:
+    any: [{ kind: string_fragment }, { kind: template_string }]
+    regex: '(^|[\s:!`"])rounded(-[a-z]{1,2})?-(full\b|\[([1-9][0-9]{1,}(\.[0-9]+)?(px|rem|em)|[1-9](\.[0-9]+)?(rem|em)|[0-9.]+(vw|vh|vmax|vmin)|calc\([^\]]*infinity)[^\]]*\])'
+  pill-style:
+    kind: pair
+    has: { field: key, regex: '^["'']?border\w*Radius["'']?$' }
+    any:
+      - has: { field: value, kind: number, regex: '^[1-9][0-9]+(\.[0-9]+)?$' }
+      - has: { field: value, regex: '^["''`]([1-9][0-9]+(\.[0-9]+)?px|[1-9][0-9]*(\.[0-9]+)?r?em|[0-9.]+(vw|vh|vmax|vmin)|calc\(.*infinity)' }
+---
+id: no-pill-controls-ts
+language: typescript
+severity: error
+message: "Controls are rectangles. Use a radius token (rounded-xs, -sm, -md, -lg, -sheet), never a pill."
+files: ["apps/**/*.ts", "packages/**/*.ts"]
+ignores: ["**/dist/**"]
+rule:
+  any:
+    - matches: pill-class
+    - matches: pill-value
+utils:
+  pill-class:
+    any: [{ kind: string_fragment }, { kind: template_string }]
+    regex: '(^|[\s:!`"])rounded(-[a-z]{1,2})?-(full\b|\[([1-9][0-9]{1,}(\.[0-9]+)?(px|rem|em)|[1-9](\.[0-9]+)?(rem|em)|[0-9.]+(vw|vh|vmax|vmin)|calc\([^\]]*infinity)[^\]]*\])'
+  pill-value:
+    any:
+      - kind: string_fragment
+        regex: '^9{3,}(px)?$|^calc\(infinity'
+      - kind: pair
+        has: { field: key, regex: '^["'']?border\w*Radius["'']?$' }
+        any:
+          - has: { field: value, kind: number, regex: '^[1-9][0-9]+(\.[0-9]+)?$' }
+          - has: { field: value, regex: '^["''`]([1-9][0-9]+(\.[0-9]+)?px|[1-9][0-9]*(\.[0-9]+)?r?em)' }
+---
+id: no-pill-controls-css
+language: css
+severity: error
+message: "Controls are rectangles. Use a radius token (--radius-xs, -sm, -md, -lg, -sheet), never a pill."
+files: ["apps/**/*.css", "packages/**/*.css"]
+ignores: ["**/dist/**"]
+rule:
+  any:
+    - kind: declaration
+      regex: '^(border(-[a-z]+)*-radius|--[\w-]*(radius|pill|corner|round)[\w-]*)\s*:[^;]*(\b([2-9][0-9]|1[1-9]|[1-9][0-9]{2,})(\.[0-9]+)?px|\b[1-9][0-9]*(\.[0-9]+)?r?em|[0-9](vw|vh|vmax|vmin)|infinity)'
+    - kind: declaration
+      regex: '\b9{3,}px|infinity\s*\*'
+    - regex: '^@apply\b[^;]*\brounded(-[a-z]{1,2})?-full\b'
+      any: [{ kind: at_rule }, { kind: postcss_statement }]

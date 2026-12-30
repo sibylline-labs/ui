@@ -1,0 +1,9 @@
+/* What only a whole page has. A card leaves these to its host: a frame whose scheme differs from its host's is painted opaque. */
+@layer base {
+  :root {
+    color-scheme: var(--scheme);
+  }
+  body {
+    background-color: var(--color-ground);
+  }
+}

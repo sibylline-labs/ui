@@ -1,0 +1,7 @@
+/* The stylesheet for a page without Tailwind. With Tailwind, import `tailwind.css` in its place. */
+@layer theme, base, components, utilities;
+@import "./tokens/tokens.gen.css";
+@import "./fonts/fallback.css";
+@import "./fonts/faces.css";
+@import "./styles/base.css";
+@import "./styles/page.css";

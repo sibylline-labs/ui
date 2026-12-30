@@ -1,0 +1,8 @@
+[install]
+# SUPPLY-CHAIN HARDENING. DO NOT WEAKEN.
+# Bun enforces a 7-day release age floor (604800 seconds) for third-party packages.
+# Only Sibylline first-party packages are exempt; never add third-party names here.
+minimumReleaseAge = 604800
+minimumReleaseAgeExcludes = [
+  "@sibylline-labs/pragma",
+]
