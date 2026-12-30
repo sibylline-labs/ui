@@ -33,7 +33,7 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 
 `Field` names the control inside it. A control on its own takes an `aria-label`.
 
-`SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies before the first paint.
+`SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies, and is saved, before the first paint. An app that offers only some skins passes the same list to `SkinSwitcher`'s `skins` and to `skinBootScript(allowed)`, and the others are refused.
 
 ### Copy the source instead
 
@@ -54,6 +54,8 @@ The tokens come with it, in `styles/sibylline-tokens.css` at the root of your pr
 @import "tailwindcss";
 @import "../../styles/sibylline-tokens.css"; /* from src/styles */
 ```
+
+The faces come from `bunx shadcn add @sibylline/fonts`, which writes `styles/sibylline-fonts.css` with the three OFL faces inside it. Import it after the tokens. A page whose `font-src` is `'self'` without `data:` needs the files served from its own origin instead.
 
 | Skin | Character | Corners |
 |---|---|---|
@@ -103,7 +105,7 @@ bun run dev   # the showcase
 bun run ci    # every gate
 ```
 
-The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768 and 1280px in all four skins. It fails on sideways scroll, overlap, figures off one baseline, wrapped segments, pill corners and any axe-core WCAG 2.2 AA violation. `UI_SHOTS=<directory>` also writes the screenshots.
+The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768, 1024 and 1280px in all four skins. It fails on sideways scroll, overlap, figures off one baseline, wrapped segments, a word cut across two lines, pill corners and any axe-core WCAG 2.2 AA violation. `UI_SHOTS=<directory>` also writes the screenshots.
 
 To add a component: write it in `packages/ui/src/components/`, describe it in `apps/registry/scripts/registry.ts`, and show it in a `<Specimen>`. The build or the gate fails if one is missed.
 
