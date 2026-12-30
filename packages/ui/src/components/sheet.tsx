@@ -22,7 +22,8 @@ const panel = cva("m-0 flex max-w-none flex-col overflow-y-auto overscroll-conta
     side: {
       right: "h-dvh max-h-none w-[min(26rem,100vw)] border-l",
       left: "h-dvh max-h-none w-[min(26rem,100vw)] border-r",
-      bottom: "max-h-[85dvh] w-full rounded-t-sheet border-t",
+      // Never taller than the room above the keyboard, however the browser reports it.
+      bottom: "max-h-[min(85dvh,var(--available-height,100dvh),calc(100dvh-env(keyboard-inset-height,0px)))] w-full rounded-t-sheet border-t",
     },
   },
   defaultVariants: { side: "right" },

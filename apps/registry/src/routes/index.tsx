@@ -1,5 +1,6 @@
 import { Badge, CopyButton, NavHeader, SkinSwitcher } from "@sibylline-labs/ui";
 import { createFileRoute } from "@tanstack/react-router";
+import { version } from "../../../../packages/ui/package.json" with { type: "json" };
 import { Actions } from "../showcase/actions.tsx";
 import { Fields } from "../showcase/fields.tsx";
 import { Surfaces } from "../showcase/surfaces.tsx";
@@ -22,7 +23,7 @@ const Showcase = () => (
       <NavHeader
         brand={<p className="type-h3 whitespace-nowrap">Sibylline UI</p>}
         items={PARTS}
-        actions={<Badge>0.1.0</Badge>}
+        actions={<Badge>{version}</Badge>}
         preferences={<SkinSwitcher label="Skin" inUrl className="lg:w-88" />}
       />
     </div>

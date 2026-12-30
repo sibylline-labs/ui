@@ -35,6 +35,18 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 
 `SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies, and is saved, before the first paint. An app that offers only some skins passes the same list to `SkinSwitcher`'s `skins` and to `skinBootScript(allowed)`, and the others are refused.
 
+### Phones
+
+Give the page this viewport:
+
+```html
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+```
+
+With it, Chrome on Android resizes the page for the keyboard, so whatever is fixed to the foot of your page stays above the keys. Safari ignores it and lays the keyboard over the page. The components measure what is left in both.
+
+On a touch screen up to 640px wide, `Combobox` opens a picker that fills the screen above the keyboard, with the search focused. Its heading is `title`, else the `aria-label`, else the label of the `Field` around it. `closeLabel` and `clearLabel` name its two buttons. The field keeps its place on the page, as a button, while the picker is open.
+
 ### Copy the source instead
 
 Add the registry to your `components.json`, then install by name:

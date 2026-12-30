@@ -4,9 +4,9 @@
 export const CONTROL =
   "w-full min-w-0 rounded-sm border-(length:--control-width) border-control-line bg-panel px-3 font-sans text-body text-ink transition-colors duration-(--time-press) ease-out placeholder:text-ink-3 placeholder:opacity-100 hover:border-ink aria-invalid:border-danger data-invalid:border-danger data-disabled:cursor-not-allowed data-disabled:border-hairline-strong data-disabled:bg-sunken data-disabled:text-ink-3 sm:text-row";
 
-/** The list a field opens. On a small touch screen a combobox's list is a sheet, which places itself. */
+/** The list a field opens. Shown as a sheet it places itself, and is never taller than the room above the keyboard. */
 export const POPUP =
-  "z-50 m-0 overflow-y-auto overscroll-contain border border-control-line bg-raised p-1 font-sans text-ink shadow-lift data-[presentation=popover]:max-h-[min(22rem,var(--available-height))] data-[presentation=popover]:w-(--anchor-width) data-[presentation=popover]:rounded-md data-[presentation=popover]:transition-opacity data-[presentation=popover]:duration-(--time-press) data-[presentation=popover]:data-starting-style:opacity-0 data-[presentation=popover]:data-ending-style:opacity-0 data-[presentation=sheet]:max-h-[85dvh] data-[presentation=sheet]:w-full data-[presentation=sheet]:rounded-t-sheet data-[presentation=sheet]:p-4";
+  "z-50 m-0 overflow-y-auto overscroll-contain border border-control-line bg-raised p-1 font-sans text-ink shadow-lift data-[presentation=popover]:max-h-[min(22rem,var(--available-height))] data-[presentation=popover]:w-(--anchor-width) data-[presentation=popover]:rounded-md data-[presentation=popover]:transition-opacity data-[presentation=popover]:duration-(--time-press) data-[presentation=popover]:data-starting-style:opacity-0 data-[presentation=popover]:data-ending-style:opacity-0 data-[presentation=sheet]:max-h-[min(85dvh,var(--available-height,100dvh),calc(100dvh-env(keyboard-inset-height,0px)))] data-[presentation=sheet]:w-full data-[presentation=sheet]:rounded-t-sheet data-[presentation=sheet]:p-4";
 
 export const OPTION =
   "group/option flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xs px-3 py-2 text-body text-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3 data-highlighted:bg-segment data-highlighted:text-segment-ink sm:text-row";
