@@ -1,6 +1,7 @@
 /** Warm paper, black ink, one lime accent, forest where the accent is read, and deep teal bands. */
 import { radii } from "../scale.ts";
 import type { Register, Skin } from "../skin.ts";
+import { SKIN_LABELS } from "./names.ts";
 
 export const palette = {
   /** The page. Never pure white. */
@@ -20,6 +21,8 @@ export const palette = {
   night: "#0e1116",
   /** Alerts and data marks on teal and night. */
   coral: "#ff7b54",
+  /** A notice across the page. White on it is 7:1. */
+  crimson: "#a3142b",
 } as const;
 
 const light = {
@@ -45,6 +48,9 @@ const light = {
   ok: palette.forest,
   warn: "#8a5a00",
   danger: "#b92d1b",
+  notice: palette.crimson,
+  "notice-ink": palette.sheet,
+  scrim: "rgb(10 10 10 / 0.55)",
   focus: palette.forest,
   "focus-ink": palette.forest,
   "fall-near": "rgb(10 10 10 / 0.06)",
@@ -74,6 +80,9 @@ const dark = {
   ok: palette["lime-bright"],
   warn: "#f0c36b",
   danger: "#ff8a66",
+  notice: palette.crimson,
+  "notice-ink": palette.sheet,
+  scrim: "rgb(10 10 10 / 0.55)",
   focus: palette.lime,
   "focus-ink": palette.lime,
   "fall-near": "rgb(0 0 0 / 0.24)",
@@ -91,7 +100,7 @@ const paper = {
 } as const satisfies Register;
 
 export const sibylline = {
-  label: "Sibylline",
+  label: SKIN_LABELS.sibylline,
   marks: { primary: palette.lime, secondary: palette["lime-bright"], alert: palette.coral },
   registers: {
     paper,

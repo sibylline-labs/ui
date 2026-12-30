@@ -3,6 +3,7 @@
  * with a black line inside it. Only the masthead is dark. No crown, no crest and no GDS Transport: those belong to GOV.UK.
  */
 import type { Register, Skin } from "../skin.ts";
+import { SKIN_LABELS } from "./names.ts";
 import { sibylline } from "./sibylline.ts";
 
 const palette = {
@@ -45,6 +46,9 @@ const light = {
   ok: palette.green,
   warn: "#594d00",
   danger: palette.red,
+  notice: palette.red,
+  "notice-ink": palette.white,
+  scrim: "rgb(11 12 12 / 0.6)",
   focus: palette.yellow,
   "focus-ink": palette.black,
   "fall-near": "rgb(0 0 0 / 0)",
@@ -66,7 +70,7 @@ const arial = 'Arial, "Helvetica Neue", Helvetica, sans-serif';
 const heading = { weight: 700, tracking: "0em" } as const;
 
 export const govuk = {
-  label: "GOV.UK",
+  label: SKIN_LABELS.govuk,
   marks: { primary: palette.blue, secondary: palette.green, alert: palette.red },
   registers: {
     paper: white,

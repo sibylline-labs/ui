@@ -58,5 +58,6 @@ step("generated-sheets", "bun", "test", "packages/ui/test/tokens.test.ts");
 step("build", "bun", "run", "build");
 step("cf-build", "bun", "run", "--cwd", "apps/registry", "build");
 step("typecheck", "bunx", "tsc", "--noEmit");
-step("test", "bun", "test", "packages", "apps");
+// With a browser, so no more pages at once than a small runner can hold.
+step("test", "bun", "test", "--max-concurrency", "3", "packages", "apps");
 console.log("ALL CI GATES PASSED");

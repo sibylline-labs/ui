@@ -1,11 +1,14 @@
 /** British station signage after Kinneir and Calvert: cream, rail blue, flame red, and tight 2px corners. */
 import type { Register, Skin } from "../skin.ts";
+import { SKIN_LABELS } from "./names.ts";
 import { sibylline } from "./sibylline.ts";
 
 const palette = {
   cream: "#f8f7f4",
   flame: "#e2231a",
   rail: "#003a70",
+  /** Darker than flame, so a notice is not taken for the action. */
+  crimson: "#9e1410",
   charcoal: "#161d26",
   white: "#ffffff",
   /** Departure-board figures. */
@@ -36,6 +39,9 @@ const light = {
   ok: "#1a6b3c",
   warn: "#7a4f00",
   danger: "#b3160f",
+  notice: palette.crimson,
+  "notice-ink": palette.white,
+  scrim: "rgb(22 29 38 / 0.6)",
   focus: palette.rail,
   "focus-ink": palette.rail,
   "fall-near": "rgb(22 29 38 / 0.08)",
@@ -65,6 +71,9 @@ const dark = {
   ok: "#a5e6b8",
   warn: palette.amber,
   danger: "#ffb4ab",
+  notice: palette.crimson,
+  "notice-ink": palette.white,
+  scrim: "rgb(22 29 38 / 0.6)",
   focus: palette.amber,
   "focus-ink": palette.amber,
   "fall-near": "rgb(0 0 0 / 0.24)",
@@ -84,7 +93,7 @@ const band = {
 const heading = { weight: 600, tracking: "-0.03em" } as const;
 
 export const gbr = {
-  label: "GBR",
+  label: SKIN_LABELS.gbr,
   marks: { primary: palette.flame, secondary: palette.rail, alert: palette.amber },
   registers: {
     paper: { ...light, ground: palette.cream, sunken: "#efede7", panel: palette.white, raised: palette.white, stub: "#e9edf2" },

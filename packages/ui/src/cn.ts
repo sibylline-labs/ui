@@ -1,6 +1,6 @@
 import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
-import { easings, radii, shadows, typeRoles, widths } from "./tokens/index.ts";
+import { easings, radii, shadows, typeRoles, widths } from "./tokens/scale.ts";
 
 /**
  * Joins classes, and where two set the same property keeps the last. The theme's own names are registered from the tokens:
@@ -20,3 +20,6 @@ const merge = extendTailwindMerge({
 });
 
 export const cn = (...classes: ClassValue[]): string => merge(clsx(classes));
+
+/** A part's props with a plain class. The parts also take a function of their state, which cannot be merged with ours. */
+export type Styled<Props> = Omit<Props, "className"> & { readonly className?: string | undefined };

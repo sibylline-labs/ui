@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
-    "build": "cf build"
+    "dev": "bun scripts/registry.ts && vite dev",
+    "build": "bun scripts/registry.ts && cf build"
   },
   "dependencies": {
     "@sibylline-labs/ui": "workspace:*",
@@ -13,6 +13,7 @@
     "@tanstack/react-start": "1.168.60",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
+    "lucide-react": "1.38.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -22,6 +23,8 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.0.1",
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.1",
     "tailwindcss": "4.3.5",
     "vite": "8.3.5"
   }

@@ -7,5 +7,10 @@
 @import "./styles.css";
 @import "./tokens/theme.gen.css";
 
+/* The classes the components use. Tailwind skips `node_modules`, so without this they would not be made. */
+@source "./components";
+@source "./control.ts";
+@source "./control.js";
+
 /* Nothing sets `.dark`. A register carries polarity, so a `dark:` class in a copied component stays off. */
 @custom-variant dark (&:is(.dark *));

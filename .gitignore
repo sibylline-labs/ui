@@ -3,6 +3,7 @@ dist/
 build/
 .output/
 .cloudflare/
+*.gen.json
 .tanstack/
 .wrangler/
 coverage/

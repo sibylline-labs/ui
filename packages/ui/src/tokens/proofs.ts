@@ -24,6 +24,7 @@ const LABELS = [
   ["ink-3", "action-off"],
   ["ink", "action-2"],
   ["segment-ink", "segment"],
+  ["notice-ink", "notice"],
 ] as const satisfies readonly (readonly [keyof Register, keyof Register])[];
 
 function registerProofs(register: RegisterName, on: Register): Proof[] {

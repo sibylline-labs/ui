@@ -1,6 +1,6 @@
+import { SKIN_BOOT_SCRIPT } from "@sibylline-labs/ui";
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { SKIN_BOOT_SCRIPT } from "../lib/skin.ts";
 import appCss from "../styles/app.css?url";
 
 export const Route = createRootRoute({
@@ -9,7 +9,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Sibylline UI" },
-      { name: "description", content: "Design tokens and four switchable skins for Tailwind CSS v4 and @ui-sdk." },
+      { name: "description", content: "React components, design tokens and four switchable skins for Tailwind CSS v4 and @ui-sdk." },
     ],
     links: [
       { rel: "stylesheet", href: appCss },

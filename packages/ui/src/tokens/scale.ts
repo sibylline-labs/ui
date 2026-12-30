@@ -1,5 +1,7 @@
 /** Type, shape, depth and time that every skin starts from. Every size here is a role: pick the role, and the size follows. */
-import type { FontName, RadiusName } from "./skin.ts";
+
+export type RadiusName = "xs" | "sm" | "md" | "lg" | "sheet";
+export type FontName = "display" | "sans" | "mono";
 
 export interface TypeRole {
   readonly font: FontName;
