@@ -7,7 +7,8 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      // The keyboard resizes the page, so what is fixed to its foot stays above the keys.
+      { name: "viewport", content: "width=device-width, initial-scale=1, interactive-widget=resizes-content" },
       { title: "Sibylline UI" },
       { name: "description", content: "React components, design tokens and four switchable skins for Tailwind CSS v4 and @ui-sdk." },
     ],

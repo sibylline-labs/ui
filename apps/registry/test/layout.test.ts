@@ -254,7 +254,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await look("select");
       await shut();
 
-      await press("Show stations for From").click();
+      await (screen === "phone" ? page.getByRole("button", { name: /^From / }).tap() : press("Show stations for From").click());
       await page.getByRole("option", { name: "London Euston" }).waitFor();
       await look("combobox");
       await shut();
@@ -288,6 +288,89 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
     expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.context().close();
+  }, SLOW);
+
+  // admits: integration: whether the page moves, what a tap focuses and what fits above the keys exist only in a browser.
+  test.concurrent("on a phone one tap opens a picker above the keyboard, and the page behind it never moves", async () => {
+    const page = await open("phone");
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    const from = page.getByRole("button", { name: /^From / });
+    await from.scrollIntoViewIfNeeded();
+    const places = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(":is([data-specimen=combobox], [data-specimen=select]) [data-slot=field] > :is(label, button)")].map((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return [el.textContent, x, y, width, height];
+        }),
+      );
+    const before = await places();
+    expect((await from.boundingBox())?.height).toBe(44);
+
+    await from.tap();
+    const picker = page.getByRole("dialog", { name: "From" });
+    const search = picker.getByRole("combobox", { name: "From" });
+    await picker.waitFor();
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await picker.boundingBox()).toEqual({ x: 0, y: 0, width: 375, height: 812 });
+    expect(await places()).toEqual(before);
+    expect(await picker.getByRole("heading", { name: "From" }).isVisible()).toBe(true);
+    const hints = ["type", "inputmode", "enterkeyhint", "autocomplete", "autocorrect"];
+    expect(await search.evaluate((el, names) => names.map((name) => el.getAttribute(name)), hints)).toEqual(["search", "search", "search", "off", "off"]);
+
+    const wholeOptions = () =>
+      picker.getByRole("option").evaluateAll((all) => {
+        const list = all[0]?.closest("[role=listbox]")?.getBoundingClientRect();
+        return all.filter((el) => list && el.getBoundingClientRect().top >= list.top && el.getBoundingClientRect().bottom <= list.bottom).length;
+      });
+    // The keyboard resizes the page, as the viewport of this page asks.
+    await page.setViewportSize({ width: 375, height: 420 });
+    await page.waitForFunction(() => document.querySelector("[role=dialog]")?.getBoundingClientRect().height === 420);
+    expect(await wholeOptions()).toBeGreaterThanOrEqual(4);
+    expect(await picker.getByRole("button", { name: "Close" }).isVisible()).toBe(true);
+
+    // The keyboard lies over the page and pans it, as in Safari.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => 420 });
+      Object.defineProperty(visualViewport, "offsetTop", { configurable: true, get: () => 60 });
+      visualViewport?.dispatchEvent(new Event("resize"));
+    });
+    await page.waitForFunction(() => document.querySelector("[role=dialog]")?.getBoundingClientRect().top === 60);
+    expect(await picker.boundingBox()).toEqual({ x: 0, y: 60, width: 375, height: 420 });
+    expect(await wholeOptions()).toBeGreaterThanOrEqual(4);
+
+    // Putting the keyboard away blurs the search, and leaves the picker.
+    await search.blur();
+    await picker.getByRole("button", { name: "Clear" }).tap();
+    expect(await search.inputValue()).toBe("");
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await picker.getByRole("button", { name: "Clear" }).isVisible()).toBe(false);
+    await picker.getByRole("button", { name: "Close" }).tap();
+    await picker.waitFor({ state: "hidden" });
+    expect(await places()).toEqual(before);
+    const focused = async () => page.waitForFunction((el) => el === document.activeElement, await from.elementHandle(), { timeout: 2000 });
+    await focused();
+
+    await from.tap();
+    await search.fill("eus");
+    await picker.getByRole("option", { name: "London Euston" }).tap();
+    await picker.waitFor({ state: "hidden" });
+    expect(await from.innerText()).toBe("London Euston (EUS)");
+    await focused();
+
+    // Last, because it leaves the page in another skin.
+    await page.evaluate(() => {
+      Reflect.deleteProperty(visualViewport ?? {}, "height");
+      Reflect.deleteProperty(visualViewport ?? {}, "offsetTop");
+    });
+    await page.setViewportSize({ width: 375, height: 420 });
+    await from.tap();
+    await picker.waitFor();
+    expect(await audit(page, "picker-keyboard")).toEqual({});
+    expect(errors).toEqual([]);
     await page.context().close();
   }, SLOW);
 

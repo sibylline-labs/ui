@@ -1,6 +1,6 @@
 {
   "name": "@sibylline-labs/ui",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "React components, design tokens and four switchable skins (sibylline, fluid, gbr, govuk) on Tailwind CSS v4 and @ui-sdk, with WCAG 2.2 AA contrast proofs.",
   "type": "module",
   "license": "MIT",
