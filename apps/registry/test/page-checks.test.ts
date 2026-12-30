@@ -1,13 +1,14 @@
 /** Each check against a small page that has the fault and the same page put right, so no check can stop firing unseen. */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkPage, watch } from "@sibylline-labs/ui/testing";
 import type { Page } from "playwright-core";
-import { browser } from "./browser.ts";
+import { launch } from "./browser.ts";
 
 const SLOW = 30_000;
+const browser = await launch();
 const HEAD = `<!doctype html><meta name="viewport" content="width=device-width"><style>
   * { box-sizing: border-box } body { margin: 0; font: 16px/1.5 sans-serif } p, h1, h2 { margin: 0 }
   .row { display: grid; grid-template-columns: repeat(4, 1fr); width: 720px } .row > * { padding-left: 20px } .row > :first-child { padding-left: 0 }
@@ -76,7 +77,21 @@ async function type(focus: boolean): Promise<string[]> {
   return found;
 }
 
+/** Opens a list above the screen, which either lands on it a moment later or stays there. */
+async function list(lands: boolean): Promise<string[]> {
+  const page = await render(`<button onclick="const box = Object.assign(document.createElement('div'), { role: 'listbox', textContent: 'Leeds', style: 'position:fixed;top:-900px;height:40px' }); document.body.append(box); ${lands ? "setTimeout(() => { box.style.top = '80px' }, 60)" : ""}">Open</button>`);
+  const watched = await watch(page);
+  await page.getByRole("button", { name: "Open" }).tap();
+  await page.keyboard.press("ArrowDown");
+  if (!lands) await page.getByRole("listbox").evaluate(() => new Promise((late) => setTimeout(late, 600)));
+  const found = await watched.found();
+  await page.context().close();
+  return found;
+}
+
 describe.skipIf(browser === undefined)("the page checks", () => {
+  afterAll(() => browser?.close());
+
   for (const [fault, [says, broken, fixed]] of Object.entries(TWINS)) {
     // admits: integration: only a browser lays the page out, and a check that has never been seen to fail may never fire.
     test.concurrent(`${fault} is found, and is not found once it is put right`, async () => {
@@ -98,9 +113,15 @@ describe.skipIf(browser === undefined)("the page checks", () => {
     expect(await pick("height:24px")).toEqual([]);
   }, SLOW);
 
+  // admits: integration: a list is laid out off the screen before it is placed, and a fast test acts while it is there.
+  test.concurrent("a list still on its way to its place is not judged, and one left off the screen is", async () => {
+    expect(await list(true)).toEqual([]);
+    expect(await list(false)).toEqual([expect.stringContaining('opened off the screen: <div> "Leeds"')]);
+  }, SLOW);
+
   // admits: integration: a check that waits for the page to be still never runs on a page that never is.
   test.concurrent("the rest of the page is checked while one part of it is moving", async () => {
-    const page = await render(`<style>@keyframes go { to { transform: translateX(300px) } } i { display: block; animation: go 60s }</style><i>Loading</i>${ALERT.repeat(4)}`);
+    const page = await render(`<style>@keyframes go { to { transform: translateY(30px) } } i { display: block; animation: go 60s }</style><i>Loading</i>${ALERT.repeat(4)}`);
     expect(await checkPage(page)).toEqual([expect.stringContaining("the same sentence 4 times")]);
     await page.context().close();
   }, SLOW);

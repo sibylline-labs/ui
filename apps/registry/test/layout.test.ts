@@ -11,7 +11,7 @@ import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
 import type { Page } from "playwright-core";
 import { ITEMS } from "../src/registry.ts";
-import { browser } from "./browser.ts";
+import { launch } from "./browser.ts";
 import { serve } from "./serve.ts";
 
 const PORT = 4187;
@@ -26,6 +26,7 @@ const DESKTOP = { viewport: { width: 1280, height: 840 } } as const;
 const SCREENS = { phone: PHONE, tablet: TABLET, laptop: LAPTOP, desktop: DESKTOP } as const;
 type Screen = keyof typeof SCREENS;
 
+const browser = await launch();
 let server: Awaited<ReturnType<typeof serve>> | undefined;
 
 /** The largest radius any skin gives. */
@@ -64,7 +65,7 @@ const settle = (page: Page): Promise<void> =>
     for (let frames = 0; frames < 240 && still < 5; frames += 1) {
       await frame();
       const now = places();
-      still = now === last && document.getAnimations().every(({ playState, effect }) => playState !== "running" || effect?.getTiming().iterations === Number.POSITIVE_INFINITY) ? still + 1 : 0;
+      still = now === last && document.getAnimations().every(({ playState, effect, timeline }) => playState !== "running" || timeline !== document.timeline || effect?.getTiming().iterations === Number.POSITIVE_INFINITY) ? still + 1 : 0;
       last = now;
     }
   });

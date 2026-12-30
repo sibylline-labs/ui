@@ -41,7 +41,7 @@ interface Result {
 /* oxlint-disable unicorn/consistent-function-scoping */
 
 /** What is wrong with the page as it stands. It runs in the page, so its helpers live inside it. */
-function pageDefects({ maxRadius }: CheckOptions): string[] {
+function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = []): string[] {
   const found = new Set<string>();
   const width = document.documentElement.clientWidth;
   const squash = (text: string | null | undefined) => (text ?? "").trim().replaceAll(/\s+/g, " ");
@@ -53,10 +53,11 @@ function pageDefects({ maxRadius }: CheckOptions): string[] {
   // What is open over the page, or pinned to the screen, lies over the rest on purpose. Each is judged by itself.
   const layer = (el: Element) => el.closest(":popover-open, :modal") ?? up(el, ({ position }) => position === "fixed" || position === "sticky") ?? document.body;
   // What is on its way somewhere is judged when it arrives. Everything else is judged now.
+  // An animation tied to a scroll position is not on its way: it runs for as long as it exists.
   const PLACE = /^(transform|translate|scale|rotate|top|right|bottom|left|inset|width|height|margin|padding|max|min|flex|grid|gap)/;
-  const moving = document.getAnimations().flatMap(({ playState, effect }) =>
-    playState === "running" && effect instanceof KeyframeEffect && effect.target && effect.getTiming().iterations !== Number.POSITIVE_INFINITY && effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => PLACE.test(key))) ? [effect.target] : [],
-  );
+  const moving = [...landing, ...document.getAnimations().flatMap(({ playState, effect, timeline }) =>
+    playState === "running" && timeline === document.timeline && effect instanceof KeyframeEffect && effect.target && effect.getTiming().iterations !== Number.POSITIVE_INFINITY && effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => PLACE.test(key))) ? [effect.target] : [],
+  )];
   const seen = (el: Element) =>
     !moving.some((at) => at.contains(el)) &&
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
@@ -91,10 +92,10 @@ function pageDefects({ maxRadius }: CheckOptions): string[] {
   }
 
   for (const el of document.querySelectorAll("[role=dialog], [role=listbox], [data-slot=toast]")) {
-    if (!el.checkVisibility() || !up(el, ({ position }) => position === "fixed" || position === "absolute")) continue;
+    if (!seen(el) || !up(el, ({ position }) => position === "fixed" || position === "absolute")) continue;
     const box = el.getBoundingClientRect();
     // A list with nothing in it has no height, and stands beside the message that says so.
-    if (squash(el.textContent) !== "" && (box.top < -1 || box.bottom > innerHeight + 1 || box.height < 2)) found.add(`opened off the screen: ${name(el)}`);
+    if (squash(el.textContent) !== "" && (box.top < -1 || box.bottom > innerHeight + 1 || box.height < 2)) found.add(`opened off the screen: ${name(el)} at ${Math.round(box.left)}, ${Math.round(box.top)}, ${Math.round(box.width)} by ${Math.round(box.height)}px`);
   }
 
   // Controls, and each run of text, must not lie across one another.
@@ -252,8 +253,28 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
     const what = title(opened.find((el) => el.hasAttribute("aria-label")) ?? (opened[0] as Element));
     return [...lost.slice(0, 3).map((it) => `opening ${what} took away ${it}`), ...(moved ? [`opening ${what} moved ${moved}`] : [])];
   };
+  // What opens is laid out somewhere off the screen before it is put in its place, and nobody sees it there.
+  const landed = new Map<Element, { box: string; frames: number; since: number }>();
+  const track = () => {
+    const layers = open();
+    for (const el of landed.keys()) if (!layers.includes(el)) landed.delete(el);
+    for (const el of layers) {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const box = `${x} ${y} ${width} ${height}`;
+      const was = landed.get(el);
+      landed.set(el, was?.box === box ? { ...was, frames: was.frames + 1 } : { box, frames: 0, since: was?.since ?? Date.now() });
+    }
+    requestAnimationFrame(track);
+  };
+  track();
+  const landing = () =>
+    open().filter((el) => {
+      const { frames, since } = landed.get(el) ?? { frames: 0, since: Date.now() };
+      const { top, bottom } = el.getBoundingClientRect();
+      return frames < 2 || ((bottom <= 0 || top >= innerHeight) && Date.now() - since < 500);
+    });
   const check = (next: string): Result => {
-    const result = { step: last.step, at: Date.now(), found: [...disturbed(), ...defects(settings)] };
+    const result = { step: last.step, at: Date.now(), found: [...disturbed(), ...defects(settings, landing())] };
     last = mark(next);
     return result;
   };
@@ -275,8 +296,11 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
 }
 /* oxlint-enable unicorn/consistent-function-scoping */
 
-/** Everything that looks broken on the page as it stands. An empty list is a pass. */
-export const checkPage = (page: Pick<Page, "evaluate">, options: CheckOptions = {}): Promise<string[]> => page.evaluate(pageDefects, options);
+/** Everything that looks broken on the page once it is still. An empty list is a pass. */
+export async function checkPage(page: Pick<Page, "evaluate">, options: CheckOptions = {}): Promise<string[]> {
+  await settled(page);
+  return page.evaluate(`(${pageDefects.toString()})(${JSON.stringify(options)})`);
+}
 
 /** Keeps the last picture the browser painted. A screenshot taken during a scroll shows a gap that is not on the page. */
 async function film(page: Page, directory: string): Promise<(step: string, at: number) => void> {
@@ -332,6 +356,6 @@ const settled = (page: Pick<Page, "evaluate">): Promise<void> =>
     let still = 0;
     for (let frames = 0; frames < 240 && still < 5; frames += 1) {
       await new Promise((painted) => requestAnimationFrame(painted));
-      still = document.getAnimations().some(({ playState, effect }) => playState === "running" && effect?.getTiming().iterations !== Number.POSITIVE_INFINITY) ? 0 : still + 1;
+      still = document.getAnimations().some(({ playState, effect, timeline }) => playState === "running" && timeline === document.timeline && effect?.getTiming().iterations !== Number.POSITIVE_INFINITY) ? 0 : still + 1;
     }
   });

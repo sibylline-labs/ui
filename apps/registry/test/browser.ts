@@ -25,14 +25,15 @@ function cachedChromiumShell(): string | undefined {
   return undefined;
 }
 
-/** Chrome, or the nearest thing installed. Without one the browser tests are skipped here and fail in CI. */
-export const browser: Browser | undefined = await chromium
-  .launch({ channel: "chrome" })
-  .catch(() => chromium.launch())
-  .catch((error: unknown) => {
-    const executablePath = cachedChromiumShell();
-    if (executablePath) return chromium.launch({ executablePath });
-    if (process.env["CI"]) throw error;
-    console.warn("The browser gate is skipped: Google Chrome is not installed.");
-    return undefined;
-  });
+/** Chrome, or the nearest thing installed. Without one the browser tests are skipped here and fail in CI. Each file closes its own. */
+export const launch = (): Promise<Browser | undefined> =>
+  chromium
+    .launch({ channel: "chrome" })
+    .catch(() => chromium.launch())
+    .catch((error: unknown) => {
+      const executablePath = cachedChromiumShell();
+      if (executablePath) return chromium.launch({ executablePath });
+      if (process.env["CI"]) throw error;
+      console.warn("The browser gate is skipped: Google Chrome is not installed.");
+      return undefined;
+    });
