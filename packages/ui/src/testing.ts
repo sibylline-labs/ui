@@ -129,7 +129,7 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     if (el.matches("input, textarea") || drawn(getComputedStyle(el))) add(el, el.getBoundingClientRect());
     else for (const mark of el.querySelectorAll("svg, img")) add(el, mark.getBoundingClientRect());
   }
-  const repeats = new Map<string, number>();
+  const repeats = new Map<string, number[]>();
   const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const { currentNode: node } = texts;
@@ -178,12 +178,16 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     }
   });
 
-  // One message said once for each row it applies to.
+  // One message said once for each row it applies to, so that they are read together. A page may say where its figures
+  // come from under each one, a screen or more apart.
   for (const el of document.querySelectorAll("p, [role=alert], [role=status]")) {
     const text = squash(el.textContent);
-    if (text.length > 60 && seen(el) && !el.querySelector("p")) repeats.set(text, (repeats.get(text) ?? 0) + 1);
+    if (text.length > 60 && seen(el) && !el.querySelector("p")) repeats.set(text, [...(repeats.get(text) ?? []), el.getBoundingClientRect().top]);
   }
-  for (const [text, times] of repeats) if (times > 2) found.add(`the same sentence ${times} times: "${text.slice(0, 40)}"`);
+  for (const [text, tops] of repeats) {
+    const times = Math.max(...tops.map((top) => tops.filter((other) => other >= top && other < top + innerHeight).length));
+    if (times > 2) found.add(`the same sentence ${times} times: "${text.slice(0, 40)}"`);
+  }
 
   const past = Math.round(document.documentElement.scrollHeight - Math.max(foot, innerHeight));
   if (foot > 0 && past > 160) found.add(`the page runs ${past}px past its last content`);
@@ -249,17 +253,23 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
   const open = () => [...document.querySelectorAll(LAYER)].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height > 1 && over(el));
   const label = (el: Element) => (el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.textContent ?? "").trim().replaceAll(/\s+/g, " ").slice(0, 40);
   const title = (el: Element) => `<${el.tagName.toLowerCase()}> "${label(el)}"`;
-  interface Place { el: Element; title: string; x: number; y: number; w: number; h: number }
-  interface Mark { step: string; layers: Set<Element>; places: Place[]; x: number; y: number; view: string }
+  interface Place { el: Element; title: string; x: number; y: number; w: number; h: number; scrolled: { x: number; y: number } }
+  interface Mark { step: string; layers: Set<Element>; places: Place[]; view: string }
+  /** How far everything that holds `el` has been scrolled: the page, and each list or sheet inside it. */
+  const scrolled = (el: Element) => {
+    const by = { x: 0, y: 0 };
+    for (let at = el.parentElement; at; at = at.parentElement) [by.x, by.y] = [by.x + at.scrollLeft, by.y + at.scrollTop];
+    return by;
+  };
   const places = (layers: Element[]): Place[] =>
     [...document.querySelectorAll("button, a, input, select, textarea, label, h1, h2, h3, h4, p, img")]
-      .filter((el) => el.checkVisibility() && !layers.some((at) => at.contains(el)))
+      .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !layers.some((at) => at.contains(el)))
       .map((el) => ({ el, title: title(el), box: el.getBoundingClientRect() }))
       .filter(({ box }) => box.width > 1 && box.height > 1)
-      .map(({ el, title: named, box }) => ({ el, title: named, x: box.x, y: box.y, w: box.width, h: box.height }));
+      .map(({ el, title: named, box }) => ({ el, title: named, x: box.x, y: box.y, w: box.width, h: box.height, scrolled: scrolled(el) }));
   const mark = (step: string): Mark => {
     const layers = open();
-    return { step, layers: new Set(layers), places: places(layers), x: scrollX, y: scrollY, view: `${innerWidth}x${innerHeight}` };
+    return { step, layers: new Set(layers), places: places(layers), view: `${innerWidth}x${innerHeight}` };
   };
   const OPENED = "the page opened";
   let last = mark(OPENED);
@@ -272,6 +282,9 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
     if (opened.length === 0 || last.step === OPENED || last.view !== `${innerWidth}x${innerHeight}`) return [];
     const now = places(layers);
     const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+    // What has just been added to the page pushes down what comes after it. The page did that, and not what opened.
+    const known = new Set(last.places.map(({ el }) => el));
+    const added = now.filter(({ el }) => !known.has(el)).map(({ y }) => y);
     const lost: string[] = [];
     let moved: string | undefined;
     for (const was of last.places) {
@@ -279,8 +292,9 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
       const there = was.el.isConnected && was.el.checkVisibility() && box.width > 1 && box.height > 1;
       if (there && !opened.some((at) => at.contains(was.el))) {
         // Still on the screen, or still on the page after a scroll: either way it has not moved.
-        const still = (near(box.x, was.x) && near(box.y, was.y)) || (near(box.x + scrollX, was.x + last.x) && near(box.y + scrollY, was.y + last.y));
-        if (!still) moved ??= `${was.title} by ${Math.round(box.x - was.x)}, ${Math.round(box.y - was.y)}px`;
+        const by = scrolled(was.el);
+        const still = (near(box.x, was.x) && near(box.y, was.y)) || (near(box.x + by.x, was.x + was.scrolled.x) && near(box.y + by.y, was.y + was.scrolled.y));
+        if (!still && !added.some((y) => y < box.y)) moved ??= `${was.title} by ${Math.round(box.x - was.x)}, ${Math.round(box.y - was.y)}px`;
       } else if (!now.some(({ el, x, y, w, h }) => el.tagName === was.el.tagName && near(x, was.x) && near(y, was.y) && near(w, was.w) && near(h, was.h))) {
         lost.push(was.title);
       }
