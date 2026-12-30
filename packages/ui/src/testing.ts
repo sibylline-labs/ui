@@ -77,7 +77,7 @@ function pageDefects({ maxRadius }: CheckOptions): string[] {
     if (box.width < 2 || box.height < 2 || !seen(el)) continue;
     const style = getComputedStyle(el);
     // What holds something off the screen is off it too, so only the outermost is named.
-    if (outside(box) && !(el instanceof SVGElement) && !(el.parentElement && el.parentElement !== document.body && outside(el.parentElement.getBoundingClientRect())) && !up(el, ({ overflowX }) => /auto|scroll|hidden|clip/.test(overflowX))) found.add(`off the screen: ${name(el)}`);
+    if (outside(box) && !(el instanceof SVGElement) && !(el.parentElement && el.parentElement !== document.body && outside(el.parentElement.getBoundingClientRect())) && !el.closest("[aria-hidden=true]") && !up(el, ({ overflowX }) => /auto|scroll/.test(overflowX))) found.add(`off the screen: ${name(el)}`);
     const corner = style.borderTopLeftRadius;
     const radius = corner.endsWith("%") ? (Number.parseFloat(corner) / 100) * Math.min(box.width, box.height) : Number.parseFloat(corner);
     const [long, short] = [Math.max(box.width, box.height), Math.min(box.width, box.height)];

@@ -23,6 +23,7 @@ const figures = (inset: string) => `<div class=row><p>Received 447</p><p>Filed 4
 /** What each fault is called, the page that has it, and the page without it. */
 const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fixed: string]>> = {
   "a form wider than the phone": ["the page scrolls sideways", '<main style="width:640px"><h1>Set a limit</h1></main>', '<main style="max-width:640px"><h1>Set a limit</h1></main>'],
+  "a button cut off by the box around it": ['off the screen: <button> "Store"', '<main style="overflow:hidden"><button style="margin-left:360px">Store</button></main>', '<main style="overflow:hidden"><button style="margin-left:36px">Store</button></main>'],
   "a pill": ["a pill (999px)", '<button style="border-radius:999px;border:0">Show all</button>', '<button style="border-radius:6px;border:0">Show all</button>'],
   "a label too long for its button": ["its label is wider than it", '<button style="width:60px;white-space:nowrap">Find trains</button>', '<button style="white-space:nowrap">Find trains</button>'],
   "a long address across its neighbour": ["overlap: ", pairs(""), pairs("overflow-wrap:anywhere")],
