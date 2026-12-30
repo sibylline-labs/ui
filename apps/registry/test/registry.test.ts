@@ -45,3 +45,16 @@ test("only /r/ is the registry's", () => {
   expect(get("/r/tokens.json", "OPTIONS")?.status).toBe(204);
   expect(get("/r/tokens.json", "POST")?.status).toBe(405);
 });
+
+// admits: integration: a font item that ships a face without its bytes or licence only fails as a system fallback in the reader's app.
+test("the fonts item carries every face's bytes and each licence", async () => {
+  const { files: [file] } = await item("fonts");
+  expect(file.target).toBe("~/styles/sibylline-fonts.css");
+  for (const family of ["DM Sans", "Playfair Display", "JetBrains Mono"]) {
+    expect(file.content).toContain(`font-family: "${family}";`);
+    expect(file.content).toContain(`font-family: "${family} Fallback";`);
+  }
+  expect(file.content.match(/url\("data:font\/woff2;base64,[A-Za-z0-9+/=]{1000,}"\)/g)).toHaveLength(4);
+  expect(file.content).toContain("SIL OPEN FONT LICENSE Version 1.1");
+  expect(file.content).not.toMatch(/url\("(?!data:)/);
+});

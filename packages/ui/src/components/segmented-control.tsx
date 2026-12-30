@@ -8,14 +8,14 @@ import type { Option } from "../control.ts";
 
 const frame = cva("relative grid w-full min-w-0 gap-1 rounded-sm border border-control-line bg-sunken p-1", {
   variants: {
-    /** One row of equal columns at every width, or for long labels a list on a phone. It never wraps. */
+    /** One row of equal columns at every width, or for long labels a list on a phone. A column is never narrower than its longest word. */
     stack: { false: "auto-cols-fr grid-flow-col", true: "md:auto-cols-fr md:grid-flow-col" },
   },
   defaultVariants: { stack: false },
 });
 
 const segment = cva(
-  "relative flex min-w-0 cursor-pointer items-center justify-center rounded-xs px-1.5 text-center font-sans text-ui font-semibold text-ink-2 transition-colors duration-(--time-press) ease-out [overflow-wrap:anywhere] hover:text-ink focus-visible:z-10 data-checked:bg-segment data-checked:text-segment-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3 sm:px-3",
+  "relative flex cursor-pointer items-center justify-center rounded-xs px-1.5 text-center font-sans text-ui font-semibold text-ink-2 transition-colors duration-(--time-press) ease-out hover:text-ink focus-visible:z-10 data-checked:bg-segment data-checked:text-segment-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3 sm:px-3",
   { variants: { size: { sm: "min-h-8 py-1", md: "min-h-9 py-1.5" } }, defaultVariants: { size: "md" } },
 );
 

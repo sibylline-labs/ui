@@ -11,6 +11,7 @@ const PARTS = [
   { href: "#surfaces", label: "Surfaces" },
   { href: "#registers", label: "Registers" },
   { href: "#contrast", label: "Contrast" },
+  { href: "#install", label: "Install" },
 ];
 
 const INSTALL = "bunx shadcn add https://ui.sibylline.group/r/tokens.json";
@@ -35,7 +36,7 @@ const Showcase = () => (
         <div data-specimen="skin-switcher" className="max-w-copy">
           <SkinSwitcher label="Skin of this page" inUrl />
         </div>
-        <pre className="reg-night whitespace-pre-wrap rounded-md p-4 type-code [overflow-wrap:anywhere]">
+        <pre id="install" className="reg-night scroll-mt-24 whitespace-pre-wrap rounded-md p-4 type-code [overflow-wrap:anywhere]">
           <code>{INSTALL}</code>
         </pre>
         <div>

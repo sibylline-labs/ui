@@ -28,7 +28,10 @@ export interface NavHeaderProps {
 
 const LINK = "flex items-center text-ink-2 no-underline hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink";
 
-/** The bar across the top. Below `lg` its links and preferences move into a sheet. */
+/**
+ * The bar across the top. Below `lg` its links and preferences move into a sheet. From `lg` to `xl` the links take a row of their
+ * own under the brand and preferences, so six links and a pair of switchers fit at 1024px. From `xl` all of it is one row.
+ */
 export function NavHeader({
   brand,
   items,
@@ -45,9 +48,9 @@ export function NavHeader({
   return (
     <>
       <header className={cn("reg-masthead", className)}>
-        <div className="mx-auto flex min-h-16 max-w-site items-center gap-4 px-4 sm:px-6">
-          <div className="mr-auto min-w-0 lg:mr-4">{brand}</div>
-          <nav aria-label={navLabel} className="mr-auto hidden self-stretch lg:flex">
+        <div className="mx-auto flex max-w-site flex-wrap items-center gap-x-4 px-4 sm:px-6">
+          <div className="mr-auto flex min-h-16 min-w-0 items-center xl:mr-4">{brand}</div>
+          <nav aria-label={navLabel} className="order-last hidden min-h-12 w-full self-stretch border-t border-hairline lg:flex xl:order-none xl:mr-auto xl:min-h-16 xl:w-auto xl:border-t-0">
             {items.map(({ href, label }) => (
               <a
                 key={href}
@@ -60,8 +63,8 @@ export function NavHeader({
             ))}
           </nav>
           {preferences !== undefined && <div className="hidden shrink-0 lg:block">{preferences}</div>}
-          {actions !== undefined && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-          <Button size="icon" aria-label={menuLabel} aria-haspopup="dialog" onClick={() => setOpen(true)} className="lg:hidden">
+          {actions !== undefined && <div className="flex min-h-16 shrink-0 items-center gap-2">{actions}</div>}
+          <Button size="icon" aria-label={menuLabel} aria-haspopup="dialog" onClick={() => setOpen(true)} className="my-3 lg:hidden">
             <Menu aria-hidden="true" />
           </Button>
         </div>
