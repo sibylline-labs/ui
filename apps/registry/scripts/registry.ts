@@ -61,6 +61,7 @@ const SHARED: Readonly<Record<string, readonly [name: string, description: strin
   "control.ts": ["sibylline-control", "The one look of a field, its list and its options."],
   "interlock.ts": ["sibylline-interlock", "The behaviour of the two-step guard."],
   "match.ts": ["sibylline-match", "Which options a query finds, best first."],
+  "meta.ts": ["sibylline-meta", "The head of a page: its title, social card, canonical address, viewport and icons."],
   "seal.ts": ["sibylline-seal", "Draws a rosette from an id."],
   "skin.ts": ["sibylline-skin", "Reads, applies and saves the page's skin."],
   "tokens/scale.ts": ["sibylline-scale", "The names and values of the type, corner, shadow and time scales."],
