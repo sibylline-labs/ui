@@ -1,0 +1,126 @@
+/** Each check against a small page that has the fault and the same page put right, so no check can stop firing unseen. */
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkPage, watch } from "@sibylline-labs/ui/testing";
+import type { Page } from "playwright-core";
+import { browser } from "./browser.ts";
+
+const SLOW = 30_000;
+const HEAD = `<!doctype html><meta name="viewport" content="width=device-width"><style>
+  * { box-sizing: border-box } body { margin: 0; font: 16px/1.5 sans-serif } p, h1, h2 { margin: 0 }
+  .row { display: grid; grid-template-columns: repeat(4, 1fr); width: 720px } .row > * { padding-left: 20px } .row > :first-child { padding-left: 0 }
+  .sheet { position: fixed; inset: auto 0 0; background: #fff; padding: 16px }
+  .away { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+</style>`;
+const ALERT = "<p role=alert>This account could not be read, because it belongs to a team you have not joined yet.</p>";
+const ADDRESS = "https://example.com/northwind/web/pull/412/files?diff=split&view=1&notification=NT_kwDOABCDEF123456";
+const pairs = (style: string) => `<dl style="display:grid;grid-template-columns:140px 140px;font-size:13px">
+  <dd style="margin:0;${style}">${ADDRESS}</dd><dd style="margin:0">Harness</dd></dl>`;
+const figures = (inset: string) => `<div class=row><p>Received 447</p><p>Filed 440</p><p style="padding-left:${inset}">Pending 4</p><p>Failed 3</p></div>`;
+
+/** What each fault is called, the page that has it, and the page without it. */
+const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fixed: string]>> = {
+  "a form wider than the phone": ["the page scrolls sideways", '<main style="width:640px"><h1>Set a limit</h1></main>', '<main style="max-width:640px"><h1>Set a limit</h1></main>'],
+  "a pill": ["a pill (999px)", '<button style="border-radius:999px;border:0">Show all</button>', '<button style="border-radius:6px;border:0">Show all</button>'],
+  "a label too long for its button": ["its label is wider than it", '<button style="width:60px;white-space:nowrap">Find trains</button>', '<button style="white-space:nowrap">Find trains</button>'],
+  "a long address across its neighbour": ["overlap: ", pairs(""), pairs("overflow-wrap:anywhere")],
+  "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), ALERT],
+  "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
+  "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
+  "a word cut in two": ['a word is broken across lines: "Sibylline"', '<h1 style="width:80px;overflow-wrap:anywhere">Sibylline</h1>', '<h1 style="overflow-wrap:anywhere">Sibylline</h1>'],
+};
+
+const picker = (taken: string) => `<main style="padding:16px"><h1>Find a train</h1>
+  <label for=from>From</label><div id=field style="${taken}"><input id=from placeholder="Station"></div><button id=open>Choose a station</button><h2>Popular routes</h2></main>
+  <script>document.getElementById("open").onclick = () => {
+    const sheet = Object.assign(document.createElement("div"), { className: "sheet", role: "dialog", ariaLabel: "Stations" });
+    sheet.innerHTML = "<h2>Stations</h2><button>Leeds</button>";
+    document.body.append(sheet);
+    if (!document.getElementById("field").style.height) sheet.prepend(document.getElementById("from"));
+  }</script>`;
+
+async function render(html: string, before?: (page: Page) => Promise<void>): Promise<Page> {
+  if (!browser) throw new Error("no browser");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  await before?.(page);
+  await page.route("http://twins.test/**", (route) => route.fulfill({ contentType: "text/html", body: HEAD + html }));
+  await page.goto("http://twins.test/");
+  return page;
+}
+
+/** Opens the sheet, picks a station, and says what was found on the way. */
+async function pick(taken: string): Promise<string[] | undefined> {
+  let watched: Awaited<ReturnType<typeof watch>> | undefined;
+  const page = await render(picker(taken), async (blank) => {
+    watched = await watch(blank);
+  });
+  await page.getByRole("button", { name: "Choose a station" }).tap();
+  await page.getByRole("button", { name: "Leeds" }).tap();
+  const found = await watched?.found();
+  await page.context().close();
+  return found;
+}
+
+/** Types a word, with or without tapping the field first. */
+async function type(focus: boolean): Promise<string[]> {
+  const page = await render("<label for=q>Search</label><input id=q>");
+  const watched = await watch(page);
+  if (focus) await page.getByLabel("Search").tap();
+  await page.keyboard.type("york");
+  const found = await watched.found();
+  await page.context().close();
+  return found;
+}
+
+describe.skipIf(browser === undefined)("the page checks", () => {
+  for (const [fault, [says, broken, fixed]] of Object.entries(TWINS)) {
+    // admits: integration: only a browser lays the page out, and a check that has never been seen to fail may never fire.
+    test.concurrent(`${fault} is found, and is not found once it is put right`, async () => {
+      const wide = /figure|address/.test(fault) ? { width: 1024, height: 768 } : { width: 390, height: 844 };
+      const [bad, good] = await Promise.all([render(broken), render(fixed)]);
+      await Promise.all([bad.setViewportSize(wide), good.setViewportSize(wide)]);
+      expect(await checkPage(bad)).toContainEqual(expect.stringContaining(says));
+      expect(await checkPage(good)).toEqual([]);
+      await Promise.all([bad.context().close(), good.context().close()]);
+    }, SLOW);
+  }
+
+  // admits: integration: what a dialog does to the page behind it exists only between two real states of a browser.
+  test.concurrent("a sheet that takes the field it was opened from is found, and one that leaves it alone is not", async () => {
+    expect(await pick("")).toEqual([
+      expect.stringContaining('after a tap on <button> "Choose a station": opening <div> "Stations" took away <input> "Station"'),
+      expect.stringMatching(/opening <div> "Stations" moved <button> "Choose a station" by 0, -\d+px/),
+    ]);
+    expect(await pick("height:24px")).toEqual([]);
+  }, SLOW);
+
+  // admits: integration: a check that waits for the page to be still never runs on a page that never is.
+  test.concurrent("the rest of the page is checked while one part of it is moving", async () => {
+    const page = await render(`<style>@keyframes go { to { transform: translateX(300px) } } i { display: block; animation: go 60s }</style><i>Loading</i>${ALERT.repeat(4)}`);
+    expect(await checkPage(page)).toEqual([expect.stringContaining("the same sentence 4 times")]);
+    await page.context().close();
+  }, SLOW);
+
+  // admits: integration: which element has the focus when a key arrives exists only in a browser.
+  test.concurrent("letters typed with nothing focused are found, and letters typed into a field are not", async () => {
+    expect(await type(false)).toContainEqual(expect.stringContaining('"y" was typed with nothing focused'));
+    expect(await type(true)).toEqual([]);
+  }, SLOW);
+
+  // admits: boundary-io: the pictures cross the browser's debugging protocol and the disk before anyone looks at them.
+  test.concurrent("a picture is kept of each state, named for the step before it", async () => {
+    const room = mkdtempSync(join(tmpdir(), "page-checks-"));
+    const page = await render("<button>One</button> <button>Two</button>");
+    const watched = await watch(page, { frames: room });
+    await page.getByRole("button", { name: "One" }).tap();
+    await page.getByRole("button", { name: "Two" }).tap();
+    expect(await watched.found()).toEqual([]);
+    expect(watched.states()).toBe(3);
+    expect(readdirSync(room).toSorted()).toEqual(["001-the-page-opened.png", "002-a-tap-on-button-one.png", "003-a-tap-on-button-two.png"]);
+    await page.context().close();
+    rmSync(room, { recursive: true });
+  }, SLOW);
+});
