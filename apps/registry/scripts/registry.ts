@@ -4,6 +4,7 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { FACES } from "@sibylline-labs/ui/fonts";
 import { SKIN_NAMES, skins, themeCss, tokensCss } from "@sibylline-labs/ui/tokens";
 import manifest from "../../../packages/ui/package.json" with { type: "json" };
 
@@ -11,6 +12,7 @@ const HOME = "https://ui.sibylline.group";
 const SOURCE = resolve(import.meta.dir, "../../../packages/ui/src");
 const OUT = resolve(import.meta.dir, "../src/registry.gen.json");
 const TOKENS_CSS = "~/styles/sibylline-tokens.css";
+const FONTS_CSS = "~/styles/sibylline-fonts.css";
 
 export interface RegistryItem {
   readonly name: string;
@@ -137,6 +139,34 @@ const sheet = (name: string, heading: string, description: string, css: string):
   files: [{ path: `registry/${name}.css`, type: "registry:file", target: TOKENS_CSS, content: css + themeCss() + base }],
 });
 
+const FONT_DOCS = `The faces are in styles/sibylline-fonts.css, with their bytes inside it, so nothing is fetched from another host.
+In your stylesheet, after the tokens:
+  @import "<the way there>/styles/sibylline-fonts.css";
+A page whose Content-Security-Policy sets font-src 'self' without data: needs the files served from your own origin instead.`;
+
+/** The three faces the tokens name, as one stylesheet with each file inside it, and each licence ahead of them. */
+function fontsItem(): RegistryItem {
+  const folder = join(SOURCE, "fonts");
+  const licences = readdirSync(folder)
+    .filter((file) => file.startsWith("OFL-"))
+    .toSorted()
+    .map((file) => readFileSync(join(folder, file), "utf8").trim())
+    .join("\n\n");
+  const faces = FACES.map(
+    ({ family, file, weight, style }) =>
+      `@font-face {\n  font-family: "${family}";\n  src: url("data:font/woff2;base64,${readFileSync(join(folder, file)).toString("base64")}") format("woff2");\n  font-weight: ${weight};\n  font-style: ${style};\n  font-display: swap;\n}\n`,
+  );
+  const css = [`/*\nDM Sans, Playfair Display and JetBrains Mono, under the SIL Open Font License 1.1.\n\n${licences}\n*/\n`, ...faces, readFileSync(join(folder, "fallback.css"), "utf8")].join("\n");
+  return {
+    name: "fonts",
+    type: "registry:file",
+    title: "Fonts",
+    description: "DM Sans, Playfair Display and JetBrains Mono, self-hosted under the SIL Open Font License, with metric-matched fallbacks.",
+    docs: FONT_DOCS,
+    files: [{ path: "registry/fonts.css", type: "registry:file", target: FONTS_CSS, content: css }],
+  };
+}
+
 export const registryItems = (): RegistryItem[] => [
   sheet(
     "tokens",
@@ -144,6 +174,7 @@ export const registryItems = (): RegistryItem[] => [
     "The registers, type roles and Tailwind v4 theme of all four skins, switched by data-skin on the html element.",
     tokensCss(),
   ),
+  fontsItem(),
   ...SKIN_NAMES.map((name) =>
     sheet(
       `skin-${name}`,

@@ -6,10 +6,16 @@ import { DEFAULT_SKIN, isSkinName, SKIN_NAMES, type SkinName } from "./tokens/sk
 const KEY = "sibylline-ui:skin";
 
 /**
- * Runs in `<head>` before first paint, so a saved or shared skin never flashes the default. `<html data-skin>` is then the
- * one source of truth: the stylesheet reads it for tokens, and `useSkin` for the switcher.
+ * The script for `<head>`, which runs before first paint, so a saved or shared skin never flashes the default. `<html data-skin>`
+ * is then the one source of truth: the stylesheet reads it for tokens, and `useSkin` for the switcher. A `?skin=` that names one
+ * of `allowed` is applied and saved, so a shared link keeps its skin on the next load. Any other name, in the address or in
+ * storage, is ignored. Pass the same list as `SkinSwitcher`'s `skins` when the app offers only some.
  */
-export const SKIN_BOOT_SCRIPT = `(function(){var a=${JSON.stringify(SKIN_NAMES)},v=new URLSearchParams(location.search).get("skin");try{if(a.indexOf(v)<0)v=localStorage.getItem("${KEY}")}catch(e){}if(a.indexOf(v)>-1)document.documentElement.dataset.skin=v})()`;
+export const skinBootScript = (allowed: readonly SkinName[] = SKIN_NAMES): string =>
+  `(function(){var a=${JSON.stringify(allowed)},v=new URLSearchParams(location.search).get("skin");try{if(a.indexOf(v)<0)v=localStorage.getItem("${KEY}");else localStorage.setItem("${KEY}",v)}catch(e){}if(a.indexOf(v)>-1)document.documentElement.dataset.skin=v})()`;
+
+/** `skinBootScript` for every skin. */
+export const SKIN_BOOT_SCRIPT = skinBootScript();
 
 export interface SetSkinOptions {
   /** Puts the skin in the address, so the page can be shared as seen. An address that already names one is always kept true. */

@@ -56,7 +56,7 @@ utils:
   pill-value:
     any:
       - kind: string_fragment
-        regex: '^9{3,}(px)?$|^calc\(infinity'
+        regex: '^9{3,}px$|^calc\(infinity'
       - kind: pair
         has: { field: key, regex: '^["'']?border\w*Radius["'']?$' }
         any:

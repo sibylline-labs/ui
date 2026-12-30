@@ -19,8 +19,9 @@ const SHOTS = process.env["UI_SHOTS"];
 
 const PHONE = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true } as const;
 const TABLET = { viewport: { width: 768, height: 1024 }, hasTouch: true } as const;
+const LAPTOP = { viewport: { width: 1024, height: 768 } } as const;
 const DESKTOP = { viewport: { width: 1280, height: 840 } } as const;
-const SCREENS = { phone: PHONE, tablet: TABLET, desktop: DESKTOP } as const;
+const SCREENS = { phone: PHONE, tablet: TABLET, laptop: LAPTOP, desktop: DESKTOP } as const;
 type Screen = keyof typeof SCREENS;
 
 const browser: Browser | undefined = await chromium.launch({ channel: "chrome" }).catch((error: unknown) => {
@@ -130,6 +131,20 @@ function layoutDefects(): string[] {
     if (Math.max(...widths) - Math.min(...widths) > 1) found.push(`unequal segments: ${name(group)}`);
     const [tops, lefts] = [new Set(cells.map(({ top }) => Math.round(top))), new Set(cells.map(({ left }) => Math.round(left)))];
     if (tops.size > 1 && lefts.size > 1) found.push(`the segments wrapped: ${name(group)}`);
+    // A word that is cut across two lines has a client rect on each. Only a space may end a line.
+    for (const cell of group.querySelectorAll("[role=radio]")) {
+      if (!seen(cell)) continue;
+      const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      while (words.nextNode()) {
+        const { currentNode: node } = words;
+        for (const { 0: word, index } of (node.textContent ?? "").matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.setEnd(node, index + word.length);
+          if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.push(`a word is broken across lines: "${word}" in ${name(group)}`);
+        }
+      }
+    }
   }
   return found;
 }
@@ -268,7 +283,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     const trigger = page.getByRole("button", { name: "Menu", exact: true });
     await trigger.click();
     const menu = page.getByRole("dialog", { name: "Menu" });
-    expect(await menu.getByRole("link").allInnerTexts()).toEqual(["Actions", "Fields", "Surfaces", "Registers", "Contrast"]);
+    expect(await menu.getByRole("link").allInnerTexts()).toEqual(["Actions", "Fields", "Surfaces", "Registers", "Contrast", "Install"]);
     expect(await audit(page, "menu")).toEqual({});
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
@@ -315,10 +330,24 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await bare.goto(`${HOME}?skin=gbr`);
     expect(await bare.evaluate(() => document.documentElement.dataset["skin"])).toBe("gbr");
     expect(await skin()).toBe("govuk");
+    expect(await bare.evaluate(() => localStorage.getItem("sibylline-ui:skin"))).toBe("gbr");
     await page.getByRole("radiogroup", { name: "Skin of this page" }).getByRole("radio", { name: "Fluid" }).click();
     expect(new URL(page.url()).searchParams.get("skin")).toBe("fluid");
     await page.goto(`${HOME}?skin=nonsense`);
     expect(await skin()).toBe("fluid");
+    await page.context().close();
+  }, SLOW);
+
+  // admits: integration: a check that has never been seen to fail may never fire, and a cut word is only seen as client rects.
+  test.concurrent("a word cut across two lines is found", async () => {
+    const page = await open("desktop");
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<div role="radiogroup" aria-label="Narrow" style="width:40px"><span role="radio" aria-checked="true" style="display:block;overflow-wrap:anywhere">Sibylline</span></div>',
+      );
+    });
+    expect(await page.evaluate(layoutDefects)).toContainEqual(expect.stringContaining('a word is broken across lines: "Sibylline"'));
     await page.context().close();
   }, SLOW);
 

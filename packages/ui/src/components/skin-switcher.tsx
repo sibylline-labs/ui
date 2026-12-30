@@ -13,7 +13,7 @@ export interface SkinSwitcherProps {
   readonly className?: string;
 }
 
-/** Sets `data-skin` on `<html>` and saves it. Put `SKIN_BOOT_SCRIPT` in `<head>`, or a saved skin shows late. */
+/** Sets `data-skin` on `<html>` and saves it. Put `SKIN_BOOT_SCRIPT` in `<head>`, or a saved skin shows late. An app that offers a few skins passes the same list to `skinBootScript`. */
 export const SkinSwitcher = ({ label = "Skin", skins = SKIN_NAMES, inUrl = false, ...props }: SkinSwitcherProps) => (
   <SegmentedControl
     {...props}
