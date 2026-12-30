@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.output/
+.cloudflare/
+.tanstack/
+.wrangler/
+coverage/
+playwright-report/
+test-results/
+*.local
+.env
+.env.*
+.secret.env
+.dev.vars
+*.log
+.DS_Store
