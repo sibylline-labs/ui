@@ -180,7 +180,7 @@ export function Combobox<Value extends string>({
           />
           <ComboboxTrigger
             aria-label={toggleLabel}
-            className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-sm text-ink-2 hover:text-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3"
+            className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-sm text-ink-2 hover:text-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3 data-disabled:hover:text-ink-3"
           >
             <ChevronsUpDown aria-hidden="true" className="size-4" />
           </ComboboxTrigger>
