@@ -171,7 +171,7 @@ const html = `<style>${await cardStyles("fluid")}</style>${await faceBlocks("flu
 
 ## Page checks
 
-Call `watch` once in a Playwright test, before the page loads. It checks every state the journey passes through: after each tap and each key press, and again at the end.
+Call `watch` once in a Playwright test, before the page loads. It checks every state the journey passes through: after each tap and each key press, before the test goes to another page, and again at the end.
 
 ```ts
 import { watch } from "@sibylline-labs/ui/testing";
@@ -184,7 +184,7 @@ expect(await watched.found()).toEqual([]);
 
 | It finds | For example |
 |---|---|
-| Something behind a dialog, list or menu that moved or went missing when it opened | `after a tap on <button> "From": opening <div> "Stations" took away <input> "Station"` |
+| Something behind a dialog, list or menu that moved or went missing when it opened | `/plan, after a tap on <button> "From": opening <div> "Stations" took away <input> "Station"` |
 | A page wider than the screen, or content off it | `the page scrolls sideways: 640 > 390` |
 | Text or controls lying across one another | `overlap: <dd> "https://example.com/…" and <dd> "Harness"` |
 | A label wider than its control, a word cut in two, a pill | `a word is broken across lines: "Sibylline" in <h1> "Sibylline"` |
