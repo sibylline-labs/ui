@@ -20,7 +20,7 @@ export const Switch = ({ label, description, className, ...props }: SwitchProps)
     </div>
     <UiSwitch
       {...props}
-      className="group/switch relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-sm border border-control-line bg-sunken p-[3px] transition-colors duration-(--time-press) hover:border-ink data-checked:border-segment data-checked:bg-segment data-disabled:cursor-not-allowed data-disabled:border-hairline-strong"
+      className="group/switch relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-sm border border-control-line bg-sunken p-[3px] transition-colors duration-(--time-press) hover:border-ink data-checked:border-segment data-checked:bg-segment data-checked:hover:border-segment data-disabled:cursor-not-allowed data-disabled:border-hairline-strong data-disabled:hover:border-hairline-strong"
     >
       <SwitchThumb className="block size-5 rounded-xs bg-ink-2 transition-[translate,background-color] duration-(--time-press) ease-out group-data-checked/switch:translate-x-5 group-data-checked/switch:bg-segment-ink group-data-disabled/switch:bg-ink-3" />
     </UiSwitch>

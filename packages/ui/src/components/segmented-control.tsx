@@ -15,7 +15,7 @@ const frame = cva("relative grid w-full min-w-0 gap-1 rounded-sm border border-c
 });
 
 const segment = cva(
-  "relative flex cursor-pointer items-center justify-center rounded-xs px-1.5 text-center font-sans text-ui font-semibold text-ink-2 transition-colors duration-(--time-press) ease-out hover:text-ink focus-visible:z-10 data-checked:bg-segment data-checked:text-segment-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3 sm:px-3",
+  "relative flex cursor-pointer items-center justify-center rounded-xs px-1.5 text-center font-sans text-ui font-semibold text-ink-2 transition-colors duration-(--time-press) ease-out hover:text-ink focus-visible:z-10 data-checked:bg-segment data-checked:text-segment-ink data-checked:hover:text-segment-ink data-disabled:cursor-not-allowed data-disabled:text-ink-3 data-disabled:hover:text-ink-3 sm:px-3",
   { variants: { size: { sm: "min-h-8 py-1", md: "min-h-9 py-1.5" } }, defaultVariants: { size: "md" } },
 );
 

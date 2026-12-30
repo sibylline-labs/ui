@@ -17,7 +17,7 @@ export const Checkbox = ({ label, description, className, ...props }: CheckboxPr
   <UiField className={cn("flex items-start gap-3 py-2", className)}>
     <UiCheckbox
       {...props}
-      className="group/check grid size-7 shrink-0 cursor-pointer place-items-center rounded-xs border-(length:--control-width) border-control-line bg-panel text-segment-ink transition-colors duration-(--time-press) hover:border-ink aria-invalid:border-danger data-checked:border-segment data-checked:bg-segment data-disabled:cursor-not-allowed data-disabled:border-hairline-strong data-indeterminate:border-segment data-indeterminate:bg-segment"
+      className="group/check grid size-7 shrink-0 cursor-pointer place-items-center rounded-xs border-(length:--control-width) border-control-line bg-panel text-segment-ink transition-colors duration-(--time-press) hover:border-ink aria-invalid:border-danger data-checked:border-segment data-checked:bg-segment data-checked:hover:border-segment data-disabled:cursor-not-allowed data-disabled:border-hairline-strong data-disabled:hover:border-hairline-strong data-indeterminate:border-segment data-indeterminate:bg-segment data-indeterminate:hover:border-segment"
     >
       <CheckboxIndicator>
         <Check aria-hidden="true" className="size-4.5 stroke-3 group-data-indeterminate/check:hidden" />

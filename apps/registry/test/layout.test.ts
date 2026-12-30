@@ -549,4 +549,53 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bunx shadcn add @sibylline-labs/button");
     await close(page);
   }, SLOW);
+
+  // admits: integration: CSS :hover specificity against data-checked, skin token resolution and painted WCAG contrast exist only in a browser.
+  test.concurrent("a hovered selected segment keeps segment-ink contrast in every skin", async () => {
+    const page = await open("desktop");
+    const checked = page.locator("[data-specimen=segmented-control] [data-checked]").first();
+    await checked.scrollIntoViewIfNeeded();
+    const checkAllSkins = async (): Promise<void> => {
+      for (const skin of SKIN_NAMES) {
+        await wear(page, skin);
+        await page.mouse.move(0, 0);
+        await settle(page);
+        const before = await checked.evaluate((el) => {
+          const resolve = (token: string): string => {
+            const probe = document.createElement("canvas").getContext("2d");
+            const raw = getComputedStyle(el).getPropertyValue(token).trim();
+            if (!probe || !raw) return "";
+            probe.fillStyle = raw;
+            probe.fillRect(0, 0, 1, 1);
+            const { data } = probe.getImageData(0, 0, 1, 1);
+            return `rgb(${data[0] ?? 0}, ${data[1] ?? 0}, ${data[2] ?? 0})`;
+          };
+          return {
+            color: getComputedStyle(el).color,
+            segmentInk: resolve("--color-segment-ink"),
+            ink: resolve("--color-ink"),
+          };
+        });
+        await checked.hover();
+        await settle(page);
+        const hovered = await checked.evaluate((el) => ({
+          color: getComputedStyle(el).color,
+          matchesHover: el.matches(":hover"),
+        }));
+        expect(hovered.matchesHover).toBe(true);
+        expect(hovered.color).toBe(before.color);
+        expect(hovered.color).toBe(before.segmentInk);
+        expect(hovered.color).not.toBe(before.ink);
+        expect(await axeDefects(page)).toEqual([]);
+      }
+    };
+
+    await checkAllSkins();
+    // Mirror consumer stylesheets whose data-checked variant has lower specificity than :hover (e.g. :where([data-checked])).
+    await page.addStyleTag({
+      content: "@layer utilities { @media (hover: hover) { .hover\\:text-ink:hover { color: var(--color-ink); } } }",
+    });
+    await checkAllSkins();
+    await close(page);
+  }, SLOW);
 });

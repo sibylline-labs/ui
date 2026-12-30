@@ -2,7 +2,7 @@
 
 /** 17px text on a phone, because iOS zooms the page into a field that is smaller than 16px. */
 export const CONTROL =
-  "w-full min-w-0 rounded-sm border-(length:--control-width) border-control-line bg-panel px-3 font-sans text-body text-ink transition-colors duration-(--time-press) ease-out placeholder:text-ink-3 placeholder:opacity-100 hover:border-ink aria-invalid:border-danger data-invalid:border-danger data-disabled:cursor-not-allowed data-disabled:border-hairline-strong data-disabled:bg-sunken data-disabled:text-ink-3 sm:text-row";
+  "w-full min-w-0 rounded-sm border-(length:--control-width) border-control-line bg-panel px-3 font-sans text-body text-ink transition-colors duration-(--time-press) ease-out placeholder:text-ink-3 placeholder:opacity-100 hover:border-ink aria-invalid:border-danger data-invalid:border-danger data-disabled:cursor-not-allowed data-disabled:border-hairline-strong data-disabled:hover:border-hairline-strong data-disabled:bg-sunken data-disabled:text-ink-3 sm:text-row";
 
 /** The list a field opens. Shown as a sheet it places itself, and is never taller than the room above the keyboard. */
 export const POPUP =
