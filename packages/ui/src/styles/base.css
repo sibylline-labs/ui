@@ -1,0 +1,69 @@
+/* What every surface starts from, down to the parts a browser draws. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+    margin: 0;
+  }
+  :root {
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-text-size-adjust: 100%;
+    /* The faces carry the weights they are used at. Without this a browser would smear one to fake a bold. */
+    font-synthesis: none;
+  }
+  :where(:root, .reg-paper, .reg-bone, .reg-band, .reg-teal, .reg-night, .reg-masthead) {
+    color: var(--color-ink);
+    accent-color: var(--color-accent);
+    caret-color: var(--color-accent);
+    scrollbar-color: var(--color-rule) transparent;
+  }
+  :where(.reg-paper, .reg-bone, .reg-band, .reg-teal, .reg-night, .reg-masthead) {
+    background-color: var(--color-ground);
+  }
+  .reg-masthead {
+    border-bottom: var(--stripe);
+  }
+  ::selection {
+    background-color: var(--color-action);
+    color: var(--color-action-ink);
+  }
+  :focus-visible {
+    outline: var(--focus-width) solid var(--color-focus);
+    outline-offset: var(--focus-offset);
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    color: inherit;
+    /* Said here because Tailwind's reset takes it off, and colour alone would not mark a link. */
+    text-decoration-line: underline;
+    text-decoration-color: var(--color-rule);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+    transition:
+      color var(--time-press) var(--ease-out),
+      text-decoration-color var(--time-press) var(--ease-out);
+  }
+  a:hover {
+    color: var(--color-accent);
+    text-decoration-color: currentColor;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

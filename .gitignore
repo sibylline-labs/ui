@@ -15,3 +15,5 @@ test-results/
 .dev.vars
 *.log
 .DS_Store
+.claude/worktrees/
+data/scratch/

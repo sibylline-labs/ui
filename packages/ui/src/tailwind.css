@@ -1,0 +1,11 @@
+/*
+ * The stylesheet for a page built with Tailwind v4, and the only one it imports. The theme comes last: it clears Tailwind's
+ * default colours, sizes, corners and shadows, and a second `@import "tailwindcss"` after it would bring them back.
+ */
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "./styles.css";
+@import "./tokens/theme.gen.css";
+
+/* Nothing sets `.dark`. A register carries polarity, so a `dark:` class in a copied component stays off. */
+@custom-variant dark (&:is(.dark *));
