@@ -10,6 +10,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import type { Page } from "playwright-core";
 
 export interface CheckOptions {
@@ -18,7 +19,10 @@ export interface CheckOptions {
 }
 
 export interface WatchOptions extends CheckOptions {
-  /** A directory to write a picture of each state to. Chromium only. */
+  /**
+   * A directory to write a picture of each state to, and at the end of the rest of the page, a screen at a time.
+   * Without it, each page gets a directory of its own in `UI_FRAMES` when that is set. Chromium only.
+   */
   readonly frames?: string;
 }
 
@@ -54,7 +58,7 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
   const layer = (el: Element) => el.closest(":popover-open, :modal") ?? up(el, ({ position }) => position === "fixed" || position === "sticky") ?? document.body;
   // What is on its way somewhere is judged when it arrives. Everything else is judged now.
   // An animation tied to a scroll position is not on its way: it runs for as long as it exists.
-  const PLACE = /^(transform|translate|scale|rotate|top|right|bottom|left|inset|width|height|margin|padding|max|min|flex|grid|gap)/;
+  const PLACE = /^(opacity|transform|translate|scale|rotate|top|right|bottom|left|inset|width|height|margin|padding|max|min|flex|grid|gap)/;
   const moving = [...landing, ...document.getAnimations().flatMap(({ playState, effect, timeline }) =>
     playState === "running" && timeline === document.timeline && effect instanceof KeyframeEffect && effect.target && effect.getTiming().iterations !== Number.POSITIVE_INFINITY && effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => PLACE.test(key))) ? [effect.target] : [],
   )];
@@ -62,17 +66,21 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     !moving.some((at) => at.contains(el)) &&
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
     !up(el, ({ clipPath, clip, position }) => clipPath.startsWith("inset(50%") || clipPath.startsWith("inset(100%") || (position === "absolute" && /^rect\((0px,? ?){4}\)$|^rect\((1px,? ?){4}\)$/.test(clip)));
-  // By any box around it, as text cut short in a row is also cut by the list the row scrolls in. Nothing cuts what is fixed.
-  const clippedOut = (el: Element, box: DOMRect) => {
+  // What shows of a box, once every box around it has cut it: text cut short in a row is also cut by the list the row
+  // scrolls in. A line cut through its height is not read, so it does not show. Nothing cuts what is fixed.
+  const shows = (el: Element, box: DOMRect): DOMRect | undefined => {
+    let { left, right } = box;
     for (let at: Element | null = el; at && at !== document.body; at = at.parentElement) {
       const { overflowX, overflowY, position } = getComputedStyle(at);
       if (/auto|scroll|hidden|clip/.test(overflowY + overflowX)) {
         const view = at.getBoundingClientRect();
-        if (box.bottom > view.bottom + 1 || box.top < view.top - 1 || box.left > view.right || box.right < view.left) return true;
+        if (box.bottom > view.bottom + 1 || box.top < view.top - 1) return undefined;
+        [left, right] = [Math.max(left, view.left), Math.min(right, view.right)];
+        if (right < left) return undefined;
       }
-      if (position === "fixed") return false;
+      if (position === "fixed") break;
     }
-    return false;
+    return new DOMRect(left, box.top, right - left, box.height);
   };
 
   if (document.documentElement.scrollWidth > width) found.add(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);
@@ -84,17 +92,20 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     if (box.width < 2 || box.height < 2 || !seen(el)) continue;
     const style = getComputedStyle(el);
     // What holds something off the screen is off it too, so only the outermost is named.
-    if (outside(box) && !(el instanceof SVGElement) && !(el.parentElement && el.parentElement !== document.body && outside(el.parentElement.getBoundingClientRect())) && !el.closest("[aria-hidden=true]") && !up(el, ({ overflowX }) => /auto|scroll/.test(overflowX))) found.add(`off the screen: ${name(el)}`);
+    if (outside(box) && !(el instanceof SVGElement) && !(el.parentElement && el.parentElement !== document.body && outside(el.parentElement.getBoundingClientRect())) && !el.closest("[aria-hidden=true]") && !up(el, ({ overflowX, textOverflow }) => /auto|scroll/.test(overflowX) || textOverflow === "ellipsis")) found.add(`off the screen: ${name(el)}`);
     const corner = style.borderTopLeftRadius;
     const radius = corner.endsWith("%") ? (Number.parseFloat(corner) / 100) * Math.min(box.width, box.height) : Number.parseFloat(corner);
     const [long, short] = [Math.max(box.width, box.height), Math.min(box.width, box.height)];
-    const rounded = maxRadius === undefined ? short >= 14 && long - short > 1 && radius >= short / 2 - 0.5 : radius > maxRadius || (corner.endsWith("%") && radius > 0 && long - short > 1);
+    // A corner given in per cent is how a round mark is drawn, and it is round only on a square.
+    const rounded = maxRadius === undefined ? short >= 14 && long - short > 1 && radius >= short / 2 - 0.5 : corner.endsWith("%") ? radius > 0 && long - short > 1 : radius > maxRadius;
     if (rounded) found.add(`a pill (${corner}): ${name(el)}`);
     // Typed text may run past its field. A label may not.
     if (style.textOverflow !== "ellipsis" && (el.matches("select") || (el instanceof HTMLInputElement && el.value === "" && el.placeholder !== "")) && el.scrollWidth > el.clientWidth + 1) found.add(`its label is wider than it: ${name(el)}`);
     if (el instanceof HTMLTableElement && el.parentElement && el.offsetWidth > el.parentElement.clientWidth + 1 && !/auto|scroll/.test(getComputedStyle(el.parentElement).overflowX)) found.add(`a table is wider than its box: ${name(el)}`);
     const painted = el.matches("img, svg, canvas, video, button, input, select, textarea, footer") || style.backgroundImage !== "none";
-    if (painted && layer(el) === document.body && !clippedOut(el, box)) foot = Math.max(foot, box.bottom + scrollY);
+    if (painted && layer(el) === document.body && shows(el, box)) foot = Math.max(foot, box.bottom + scrollY);
+    // A bar that keeps to the foot of the screen comes to rest at the foot of what holds it.
+    if (style.position === "sticky" && style.bottom !== "auto") foot = Math.max(foot, (el.parentElement ?? el).getBoundingClientRect().bottom + scrollY);
   }
 
   for (const el of document.querySelectorAll("[role=dialog], [role=listbox], [data-slot=toast]")) {
@@ -107,9 +118,17 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
   // Controls, and each run of text, must not lie across one another.
   const boxes: { el: Element; box: DOMRect; layer: Element }[] = [];
   const add = (el: Element, box: DOMRect) => {
-    if (box.width > 1 && box.height > 1 && !clippedOut(el, box)) boxes.push({ el, box, layer: layer(el) });
+    const part = shows(el, box);
+    if (part && part.width > 1 && part.height > 1) boxes.push({ el, box: part, layer: layer(el) });
   };
-  for (const el of document.body.querySelectorAll("a, button, input:not([aria-hidden]), textarea, [role=option]")) if (seen(el)) add(el, el.getBoundingClientRect());
+  // A control with no edge or ground of its own shows only what it holds. The room around that is for a finger.
+  const drawn = ({ backgroundColor, backgroundImage, borderTopWidth, borderLeftWidth, borderTopColor, boxShadow }: CSSStyleDeclaration) =>
+    !/^rgba\(.*, 0\)$|^transparent$/.test(backgroundColor) || backgroundImage !== "none" || boxShadow !== "none" || (Number.parseFloat(borderTopWidth) > 0 && Number.parseFloat(borderLeftWidth) > 0 && !/^rgba\(.*, 0\)$|^transparent$/.test(borderTopColor));
+  for (const el of document.body.querySelectorAll("a, button, input:not([aria-hidden]), textarea, [role=option]")) {
+    if (!seen(el)) continue;
+    if (el.matches("input, textarea") || drawn(getComputedStyle(el))) add(el, el.getBoundingClientRect());
+    else for (const mark of el.querySelectorAll("svg, img")) add(el, mark.getBoundingClientRect());
+  }
   const repeats = new Map<string, number>();
   const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
@@ -119,11 +138,13 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     const range = document.createRange();
     range.selectNodeContents(node);
     const box = range.getBoundingClientRect();
-    add(el, box);
+    // Line by line, as the box around a run that wraps also holds what comes before and after it.
+    // Its box has room for the tallest letter and the lowest tail there could be, so a sixth at each end is no part of it.
+    for (const { x, y, width: across, height } of range.getClientRects()) add(el, new DOMRect(x, y + height / 6, across, (height * 2) / 3));
     const control = el.closest("button, [role=option], [role=tab], [role=radio]");
     const edge = control?.getBoundingClientRect();
-    if (control && edge && getComputedStyle(el).textOverflow !== "ellipsis" && (box.right > edge.right + 1 || box.left < edge.left - 1)) found.add(`its label is wider than it: ${name(control)}`);
-    if (layer(el) === document.body && !clippedOut(el, box)) foot = Math.max(foot, box.bottom + scrollY);
+    if (control && edge && !up(el, ({ textOverflow }) => textOverflow === "ellipsis") && (box.right > edge.right + 1 || box.left < edge.left - 1)) found.add(`its label is wider than it: ${name(control)}`);
+    if (layer(el) === document.body && shows(el, box)) foot = Math.max(foot, box.bottom + scrollY);
 
     // A word that is cut across two lines has a client rect on each. Only a space or a hyphen may end a line.
     if (!el.closest("h1, h2, h3, h4, button, a, label, th, [role=tab], [role=radio]") || getComputedStyle(el).hyphens === "auto") continue;
@@ -133,6 +154,13 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
       if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.add(`a word is broken across lines: "${word}" in ${name(el)}`);
     }
   }
+  // In a drawing, a card laid over another hides the words under it.
+  const hidden = (under: Element, over: Element) =>
+    [...(under.closest("svg")?.querySelectorAll("rect") ?? [])].some((card) => {
+      const [inner, outer] = [under.getBoundingClientRect(), card.getBoundingClientRect()];
+      const after = Boolean(under.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && Boolean(card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return after && getComputedStyle(card).fill !== "none" && outer.left <= inner.left && outer.right >= inner.right && outer.top <= inner.top && outer.bottom >= inner.bottom;
+    });
   boxes.sort((a, b) => a.box.top - b.box.top);
   boxes.forEach((a, i) => {
     for (const b of boxes.slice(i + 1)) {
@@ -140,7 +168,7 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
       const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
       const down = Math.min(a.box.bottom, b.box.bottom) - b.box.top;
       if (across <= 2 || down <= Math.min(a.box.height, b.box.height) * 0.25) continue;
-      if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el) || hidden(a.el, b.el) || hidden(b.el, a.el)) continue;
       // The arrow of a combobox lies in the end of its field, which keeps that room clear.
       const field = [a, b].find(({ el }) => el.matches("[data-slot=combobox-input]"));
       if (field?.el.parentElement?.contains(a.el) && field.el.parentElement.contains(b.el)) continue;
@@ -201,7 +229,8 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     const widths = cells.map((cell) => cell.width);
     if ((group.matches("[role=radiogroup]") || getComputedStyle(group).display === "grid") && Math.max(...widths) - Math.min(...widths) > 1.5) found.add(`unequal segments: ${name(group)}`);
     const [tops, lefts] = [new Set(cells.map(({ top }) => Math.round(top))), new Set(cells.map(({ left }) => Math.round(left)))];
-    if (tops.size > 1 && lefts.size > 1) found.add(`the segments wrapped: ${name(group)}`);
+    // Separate buttons may wrap. The parts of one control, drawn in a frame, may not.
+    if (tops.size > 1 && lefts.size > 1 && drawn(getComputedStyle(group))) found.add(`the segments wrapped: ${name(group)}`);
   }
   return [...found];
 }
@@ -308,13 +337,42 @@ export async function checkPage(page: Pick<Page, "evaluate">, options: CheckOpti
   return page.evaluate(`(${pageDefects.toString()})(${JSON.stringify(options)})`);
 }
 
+/** One block of a PNG: its length, what it is, what it holds, and a checksum. */
+function chunk(type: string, data: Uint8Array): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+  size.writeUInt32BE(data.length);
+  sum.writeUInt32BE(crc32(body));
+  return Buffer.concat([size, body, sum]);
+}
+
+/** The top left of a PNG. A row of pixels is written in terms of what is left of it and above it, so its end may be cut off. */
+function crop(png: Buffer, width: number, height: number): Buffer {
+  const [wide, high, depth, colour] = [png.readUInt32BE(16), png.readUInt32BE(20), png[24] ?? 8, png[25] ?? 6];
+  if (width >= wide && height >= high) return png;
+  const parts: Buffer[] = [];
+  for (let at = 8; at < png.length; ) {
+    const size = png.readUInt32BE(at);
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") parts.push(png.subarray(at + 8, at + 8 + size));
+    at += size + 12;
+  }
+  const pixel = ((colour === 6 ? 4 : 3) * depth) / 8;
+  const rows = inflateSync(Buffer.concat(parts));
+  const [across, down] = [Math.min(width, wide), Math.min(height, high)];
+  const kept = Array.from({ length: down }, (_, y) => rows.subarray(y * (wide * pixel + 1), y * (wide * pixel + 1) + across * pixel + 1));
+  const head = Buffer.from(png.subarray(16, 29));
+  head.writeUInt32BE(across, 0);
+  head.writeUInt32BE(down, 4);
+  return Buffer.concat([png.subarray(0, 8), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(kept))), chunk("IEND", new Uint8Array())]);
+}
+
 /** Keeps the last picture the browser painted. A screenshot taken during a scroll shows a gap that is not on the page. */
 async function film(page: Page, directory: string): Promise<(step: string, at: number) => void> {
   mkdirSync(directory, { recursive: true });
   const session = await page.context().newCDPSession(page);
-  let painted: { data: string; at: number }[] = [];
+  let painted: { data: string; at: number; window: number }[] = [];
   session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
-    painted.push({ data, at: (metadata.timestamp ?? 0) * 1000 });
+    painted.push({ data, at: (metadata.timestamp ?? 0) * 1000, window: metadata.deviceWidth });
     void session.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
   });
   await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
@@ -326,12 +384,58 @@ async function film(page: Page, directory: string): Promise<(step: string, at: n
     painted = painted.slice(Math.max(0, upto.length - 1));
     taken += 1;
     const slug = step.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "").slice(0, 60);
-    writeFileSync(join(directory, `${String(taken).padStart(3, "0")}-${slug}.png`), Buffer.from(frame.data, "base64"));
+    const png = Buffer.from(frame.data, "base64");
+    // Chrome's window is never narrower than 500px, and a phone's page is painted at its left.
+    const scale = png.readUInt32BE(16) / frame.window;
+    const size = page.viewportSize();
+    writeFileSync(join(directory, `${String(taken).padStart(3, "0")}-${slug}.png`), size ? crop(png, Math.round(size.width * scale), Math.round(size.height * scale)) : png);
   };
 }
 
+/** A directory of this page's own in `UI_FRAMES`, so one setting films a whole run, whatever its tests are called. */
+function roomFor(page: Page): string | undefined {
+  const run = process.env["UI_FRAMES"];
+  if (!run) return undefined;
+  mkdirSync(run, { recursive: true });
+  const size = page.viewportSize();
+  for (let n = 1; ; n += 1) {
+    const room = join(run, `${String(n).padStart(3, "0")}-${size ? `${size.width}x${size.height}` : "window"}`);
+    try {
+      mkdirSync(room);
+      return room;
+    } catch (error) {
+      // Another page has it, perhaps in a test file running beside this one.
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    }
+  }
+}
+
+/** Scrolls the page, or the box that scrolls in an app with a fixed frame, and says where it was and is. */
+const scroll = (page: Page, to?: number) =>
+  page.evaluate((top) => {
+    const root = document.scrollingElement ?? document.documentElement;
+    const inner = [...document.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.clientHeight > innerHeight / 2 && el.checkVisibility());
+    const box = root.scrollHeight > root.clientHeight + 1 ? root : (inner.toSorted((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? root);
+    const was = box.scrollTop;
+    if (top !== undefined) box.scrollTo({ top, behavior: "instant" });
+    return { was, more: box.scrollTop + box.clientHeight < box.scrollHeight - 1, screen: Math.max(120, box.clientHeight - 90) };
+  }, to);
+
+/** Pictures the rest of the page, a screen at a time, then puts it back where it was. */
+async function walk(page: Page, shoot: (step: string, at: number) => void): Promise<void> {
+  const { was, more, screen } = await scroll(page);
+  let going = more || was > 1;
+  for (let top = was > 1 ? 0 : screen, screens = 0; going && screens < 20; top += screen, screens += 1) {
+    going = (await scroll(page, top)).more;
+    await settled(page);
+    await page.waitForTimeout(120);
+    shoot("further down the page", Date.now());
+  }
+  await scroll(page, was);
+}
+
 /** Checks the page after every tap and key press from now on, across navigations. */
-export async function watch(page: Page, { frames, ...options }: WatchOptions = {}): Promise<Watched> {
+export async function watch(page: Page, { frames = roomFor(page), ...options }: WatchOptions = {}): Promise<Watched> {
   let states = 0;
   const defects = new Map<string, string>();
   const shoot = frames ? await film(page, frames) : undefined;
@@ -351,6 +455,7 @@ export async function watch(page: Page, { frames, ...options }: WatchOptions = {
     async found() {
       await settled(page);
       take(await page.evaluate(`window[${JSON.stringify(`${REPORT}Check`)}]("the last step")`));
+      if (shoot) await walk(page, shoot);
       return [...defects.values()];
     },
   };

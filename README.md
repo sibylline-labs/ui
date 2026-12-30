@@ -194,9 +194,11 @@ expect(await watched.found()).toEqual([]);
 | Letters typed with nothing focused | `"y" was typed with nothing focused` |
 
 - `maxRadius` reports any corner larger than it. Without it, only a fully rounded box counts as a pill.
-- `frames` names a directory for a picture of each state. It needs Chromium.
+- `frames` names a directory for a picture of each state, and of the rest of the page once the journey ends. It needs Chromium.
+- `UI_FRAMES=<directory>` does the same for every watched page of a test run, with no change to the tests.
 - `checkPage(page)` checks one state, for a test that has no journey.
-- What is moving is left out until it arrives. The rest of the page is still checked.
+- What is moving or fading is left out until it arrives. The rest of the page is still checked.
+- Text is judged by what shows of it: a line cut short with an ellipsis stops there, and a borderless button is only its label and its icon.
 
 It measures, so it cannot tell you that a page is dull, that a button is missing, or that a line is two pixels too long. Look at the page as well.
 
