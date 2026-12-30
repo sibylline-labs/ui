@@ -1,6 +1,6 @@
 /** Each check against a small page that has the fault and the same page put right, so no check can stop firing unseen. */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkPage, watch } from "@sibylline-labs/ui/testing";
@@ -21,6 +21,14 @@ const pairs = (style: string) => `<dl style="display:grid;grid-template-columns:
   <dd style="margin:0;${style}">${ADDRESS}</dd><dd style="margin:0">Harness</dd></dl>`;
 const figures = (inset: string) => `<div class=row><p>Received 447</p><p>Filed 440</p><p style="padding-left:${inset}">Pending 4</p><p>Failed 3</p></div>`;
 
+const cell = (cut: string) => `<div style="display:grid;grid-template-columns:120px 120px"><div style="white-space:nowrap;${cut}"><a href="#">The 09:18 to Leeds calls at Garforth</a></div><span>On time</span></div>`;
+// A run that wraps has a box as wide as the paragraph, with the next run inside it.
+const code = (nudge: string) => `<div style="width:260px">Run <code>bun run typecheck --watch</code> and then <code style="${nudge}">bun run lint</code> before you push.</div>`;
+// Without an edge, the room above and below a button's label is not seen.
+const beside = (edge: string) => `<div style="position:relative;width:260px"><p>northwind/web</p><p style="text-align:right">14 hours ago</p><button style="position:absolute;right:0;top:-12px;height:48px;padding:0 8px;${edge}"><span style="display:block;margin-bottom:12px;line-height:1">Refresh</span></button></div>`;
+// Set tight, a large figure has a box that reaches past it, into a line it does not touch.
+const price = (line: number) => `<div style="font-size:160px;line-height:${line}px">3</div><p style="font-size:24px">per seat, each month</p>`;
+const drawing = (fill: string) => `<svg width="300" height="80"><text x="20" y="40">Next session</text><rect x="4" y="10" width="280" height="50" fill="${fill}" stroke="#000" /><text x="20" y="40">Later session</text></svg>`;
 const rows = (overflow: string) => `<div style="height:40px;overflow:${overflow}">${'<p style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Leeds to York, calling at Garforth</p>'.repeat(3)}</div><button>Actions</button>`;
 
 /** What each fault is called, the page that has it, and the page without it. */
@@ -30,6 +38,11 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "a pill": ["a pill (999px)", '<button style="border-radius:999px;border:0">Show all</button>', '<button style="border-radius:6px;border:0">Show all</button>'],
   "a label too long for its button": ["its label is wider than it", '<button style="width:60px;white-space:nowrap">Find trains</button>', '<button style="white-space:nowrap">Find trains</button>'],
   "a long address across its neighbour": ["overlap: ", pairs(""), pairs("overflow-wrap:anywhere")],
+  "a heading that runs past its cell": ["overlap: ", cell("overflow:visible"), cell("overflow:hidden;text-overflow:ellipsis")],
+  "two runs of code on one spot": ["overlap: ", code("position:absolute;left:40px;top:0"), code("")],
+  "a button with an edge over the line below it": ["overlap: ", beside("border:1px solid"), beside("border:0;background:none")],
+  "a price that runs into what it buys": ["overlap: ", price(40), price(120)],
+  "two labels on one spot of a drawing": ["overlap: ", drawing("none"), drawing("#fff")],
   "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), ALERT],
   "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
   "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
@@ -144,8 +157,34 @@ describe.skipIf(browser === undefined)("the page checks", () => {
     await page.getByRole("button", { name: "Two" }).tap();
     expect(await watched.found()).toEqual([]);
     expect(watched.states()).toBe(3);
-    expect(readdirSync(room).toSorted()).toEqual(["001-the-page-opened.png", "002-a-tap-on-button-one.png", "003-a-tap-on-button-two.png"]);
+    const shots = readdirSync(room).toSorted();
+    expect(shots).toEqual(["001-the-page-opened.png", "002-a-tap-on-button-one.png", "003-a-tap-on-button-two.png"]);
+    // The page, and none of the wider window it is painted in.
+    for (const shot of shots) {
+      const png = readFileSync(join(room, shot));
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([390, 844]);
+    }
     await page.context().close();
     rmSync(room, { recursive: true });
+  }, SLOW);
+
+  // admits: boundary-io: a run is filmed from one setting, and what lies below the screen is painted only when it is scrolled to.
+  test.concurrent("one setting films each page of a run in a directory of its own, down to its foot, and leaves it where it was", async () => {
+    const run = mkdtempSync(join(tmpdir(), "page-checks-"));
+    const screens = '<section style="height:900px;background:#eee"><h2>Leeds</h2></section><section style="height:900px"><h2>York</h2></section><p>Garforth</p>';
+    const pages = await Promise.all([render(screens), render(`<main style="height:100vh;overflow-y:auto">${screens}</main>`)]);
+    process.env["UI_FRAMES"] = run;
+    const starting = pages.map((page) => watch(page));
+    delete process.env["UI_FRAMES"];
+    for (const watched of await Promise.all(starting)) expect(await watched.found()).toEqual([]);
+    expect(readdirSync(run).toSorted()).toEqual(["001-390x844", "002-390x844"]);
+    for (const room of readdirSync(run)) {
+      const shots = readdirSync(join(run, room)).toSorted();
+      expect(shots).toEqual(["001-the-page-opened.png", "002-further-down-the-page.png", "003-further-down-the-page.png"]);
+      expect(new Set(shots.map((shot) => Bun.hash(readFileSync(join(run, room, shot))))).size).toBe(3);
+    }
+    expect(await Promise.all(pages.map((page) => page.evaluate(() => scrollY + (document.querySelector("main")?.scrollTop ?? 0))))).toEqual([0, 0]);
+    await Promise.all(pages.map((page) => page.context().close()));
+    rmSync(run, { recursive: true });
   }, SLOW);
 });
