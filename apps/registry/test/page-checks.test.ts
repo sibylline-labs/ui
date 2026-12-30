@@ -43,7 +43,7 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "a button with an edge over the line below it": ["overlap: ", beside("border:1px solid"), beside("border:0;background:none")],
   "a price that runs into what it buys": ["overlap: ", price(40), price(120)],
   "two labels on one spot of a drawing": ["overlap: ", drawing("none"), drawing("#fff")],
-  "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), ALERT],
+  "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), `<div style="padding-top:900px">${ALERT}</div>`.repeat(4)],
   "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
   "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
   "a row that runs out of its list and under the bar below": ["overlap: ", rows("visible"), rows("auto")],
@@ -78,6 +78,22 @@ async function pick(taken: string): Promise<string[] | undefined> {
   await page.getByRole("button", { name: "Choose a station" }).tap();
   await page.getByRole("button", { name: "Leeds" }).tap();
   const found = await watched?.found();
+  await page.context().close();
+  return found;
+}
+
+/** Mints a token from the foot of a list, which `also` does something to as the dialog opens, and says what was found. */
+async function mint(also: string): Promise<string[]> {
+  const page = await render(`<main id=list style="height:300px;overflow:auto"><p id=first>First token</p><div style="height:200px"></div><h2>Mint a token</h2><button id=mint>Mint</button><div style="height:300px"></div></main>
+    <script>document.getElementById("mint").onclick = () => {
+      const [list, first] = [document.getElementById("list"), document.getElementById("first")];
+      ${also}
+      document.body.append(Object.assign(document.createElement("div"), { className: "sheet", role: "dialog", ariaLabel: "Copy it now", innerHTML: "<button>Copy</button>" }));
+    }</script>`);
+  const watched = await watch(page);
+  await page.getByRole("button", { name: "Mint" }).tap();
+  await page.getByRole("button", { name: "Copy" }).tap();
+  const found = await watched.found();
   await page.context().close();
   return found;
 }
@@ -127,6 +143,13 @@ describe.skipIf(browser === undefined)("the page checks", () => {
       expect.stringMatching(/opening <div> "Stations" moved <button> "Choose a station" by 0, -\d+px/),
     ]);
     expect(await pick("height:24px")).toEqual([]);
+  }, SLOW);
+
+  // admits: integration: why something moved, a dialog or the page's own news, shows only in the states either side of it.
+  test.concurrent("a dialog that shifts the page is found, and a page that gained a row or scrolled its list is not", async () => {
+    expect(await mint('first.style.marginTop = "60px";')).toEqual([expect.stringMatching(/opening <div> "Copy it now" moved <p> "First token" by 0, \d+px/)]);
+    expect(await mint('first.insertAdjacentHTML("beforebegin", "<p>Second token</p>");')).toEqual([]);
+    expect(await mint("list.scrollTop = 40;")).toEqual([]);
   }, SLOW);
 
   // admits: integration: a list is laid out off the screen before it is placed, and a fast test acts while it is there.
