@@ -83,6 +83,10 @@ test("a search is one list, where pins, use, the page and the focus settle a tie
   expect(found(palette.getSnapshot(), "open")).toEqual(["d", "b", "c", "a", "e"]);
   palette.pin("e");
   expect(found(palette.getSnapshot(), "open").at(-1)).toBe("e");
+  palette.unpin("b");
+  palette.setContext("page", {});
+  palette.record("b");
+  expect(found(palette.getSnapshot(), "open")).toEqual(["b", "a", "c", "d", "e"]);
   expect(found(palette.getSnapshot(), "zzz")).toEqual([]);
 });
 
@@ -98,6 +102,9 @@ test("use fades, and a reset forgets one command or every one", () => {
   expect(recent()).toEqual(["recent", "print", "help", "home"]);
   palette.resetRanking("help");
   expect(recent()).toEqual(["recent", "print", "home"]);
+  palette.register("more", ["1", "2", "3", "4", "5"].map((id) => ({ id, label: id })));
+  for (const id of ["1", "2", "3", "4", "5"]) palette.record(id);
+  expect(recent()).toHaveLength(6);
   palette.pin("help");
   palette.resetAllRankings();
   expect(recent()).toBeUndefined();
@@ -160,6 +167,11 @@ test.each(["storage", "getItem", "setItem"])("where %p throws, pins and use last
   palette.open();
   palette.pin("print");
   expect(palette.getSnapshot()).toMatchObject({ open: true, pinnedIds: ["home", "print"], usage: { help: { count: 1 } } });
+  palette.setStorageKey("test:another-account");
+  expect(palette.getSnapshot()).toMatchObject({ pinnedIds: [], usage: {} });
+  palette.pin("help");
+  palette.setStorageKey();
+  expect(palette.getSnapshot().pinnedIds).toEqual(["home", "print"]);
 });
 
 const NESTED: readonly PaletteCommand[] = [
@@ -211,10 +223,14 @@ test("a page that is fetched waits, fails, tries again, and ignores an answer it
   calls[1]?.resolve([{ id: "late", label: "Late" }]);
   await Bun.sleep(0);
   expect(top()?.status).toBe("loading");
+  expect(top()?.loaded).toBeUndefined();
   calls[2]?.resolve([{ id: "lner", label: "LNER 1E05" }]);
   await Bun.sleep(0);
   expect(top()?.status).toBe("ready");
   expect(pageEntries(palette.getSnapshot()).map(({ key }) => key)).toEqual(["trains/lner"]);
+  palette.register("app", [{ id: "broken", label: "Broken", items: refuse }]);
+  palette.open("broken");
+  expect(top()?.status).toBe("failed");
 });
 
 // admits: algorithmic: two parts of an app register at once, and one that updates must neither jump the queue nor drop the other.
@@ -228,8 +244,109 @@ test("a source replaces only its own commands and keeps its place, and an open p
   expect(ids()).toEqual(["theme", "print"]);
   expect(pageEntries(palette.getSnapshot()).map(({ key }) => key)).toEqual(["theme/light"]);
   palette.register("b", [{ id: "theme", label: "Colours" }]);
-  expect(palette.getSnapshot().commands).toEqual([{ id: "theme", label: "Colours" }]);
-  palette.register("b", []);
-  palette.register("a", []);
-  expect(ids()).toEqual([]);
+  palette.open();
+  expect(pageEntries(palette.getSnapshot())).toEqual([{ key: "theme", command: { id: "theme", label: "Colours" } }]);
+});
+
+// admits: algorithmic: effects run from the inside out on a first load and the other way on a visit, and the page has to win both times.
+test("of two that speak of one thing the inner one stands, whichever spoke last", () => {
+  const { palette } = room();
+  const app = { scope: "app" };
+  const page = { scope: "bookings" };
+  const names = () => pageEntries(palette.getSnapshot()).map(({ command }) => command.label);
+  palette.setContext("page", page, 2);
+  palette.setContext("app", app, 1);
+  expect(palette.getSnapshot().scope).toBe("bookings");
+  palette.register("page", [{ id: "help", label: "Help with a booking" }], 2);
+  const leave = palette.register("app", [{ id: "help", label: "Help" }, { id: "home", label: "Home" }], 1);
+  expect(names()).toEqual(["Help with a booking", "Home"]);
+  // An app that draws again gives its commands afresh, and then takes away the ones it gave before.
+  palette.register("app", [{ id: "home", label: "Start" }], 1);
+  leave();
+  expect(names()).toEqual(["Start", "Help with a booking"]);
+});
+
+// admits: algorithmic: a page can lose the command that opened it, and has to keep its name.
+test("a page keeps its name when what opened it goes away", () => {
+  const { palette } = room();
+  const leave = palette.register("app", NESTED);
+  palette.open("theme");
+  leave();
+  expect(pageTrail(palette.getSnapshot())).toEqual(["Theme"]);
+  expect(pageEntries(palette.getSnapshot())).toEqual([]);
+});
+
+/** A palette open on some commands, and one run of `home` that ends when the test says. */
+function running() {
+  const made = room();
+  let finish: () => void = refuse;
+  let fail: (why: Error) => void = refuse;
+  let starts = 0;
+  const start = (keepOpen?: boolean) =>
+    made.palette.run("home", () => new Promise<void>((resolve, reject) => {
+      starts += 1;
+      [finish, fail] = [resolve, reject];
+    }), keepOpen);
+  made.palette.register("app", [...COMMANDS, ...NESTED]);
+  made.palette.open();
+  return { ...made, start, starts: () => starts, finish: () => finish(), fail: (why: Error) => fail(why) };
+}
+
+// admits: algorithmic: a refund pressed twice must be sent once, from any key and even if the palette was closed and opened between.
+test("a command that is working does not start again, and closes the palette when it is done", async () => {
+  const { palette, start, starts, finish } = running();
+  const end = start();
+  expect(palette.getSnapshot().runs).toEqual({ home: "working" });
+  expect(start()).toBeUndefined();
+  palette.close();
+  palette.open();
+  expect(start()).toBeUndefined();
+  expect(starts()).toBe(1);
+  finish();
+  expect(await end).toEqual({ failed: false });
+  expect(palette.getSnapshot()).toMatchObject({ open: true, runs: {}, usage: { home: { count: 1 } } });
+  const again = start();
+  finish();
+  await again;
+  expect(palette.getSnapshot().open).toBe(false);
+});
+
+// admits: algorithmic: a slow command ends after the user has gone on, and must not shut what they are doing now.
+test.each<[string, (palette: ReturnType<typeof createPalette>) => void]>([
+  ["typed something else", (palette) => palette.setQuery("print")],
+  ["opened a page", (palette) => palette.push("theme")],
+  ["closed it and opened it again", (palette) => { palette.close(); palette.open(); }],
+])("a command that ends after the user %s leaves the palette as it is", async (_, goOn) => {
+  const { palette, start, finish, fail } = running();
+  const end = start();
+  goOn(palette);
+  const { query, pages } = palette.getSnapshot();
+  finish();
+  await end;
+  expect(palette.getSnapshot()).toMatchObject({ open: true, query, pages });
+  palette.open();
+  const second = start();
+  goOn(palette);
+  fail(new Error("offline"));
+  expect(await second).toMatchObject({ failed: true, seen: false });
+});
+
+// admits: algorithmic: a failure comes back as a rejection or as a throw, and either way is said, uncounted, and can be tried again.
+test("a command that fails says so where it was run, until it is run again or the palette is opened afresh", async () => {
+  const { palette, start, finish, fail } = running();
+  const why = new Error("offline");
+  const end = start();
+  fail(why);
+  expect(await end).toEqual({ failed: true, error: why, seen: true });
+  expect(palette.getSnapshot()).toMatchObject({ open: true, runs: { home: "failed" }, usage: {} });
+  const again = start(true);
+  expect(palette.getSnapshot().runs).toEqual({ home: "working" });
+  finish();
+  await again;
+  expect(palette.getSnapshot()).toMatchObject({ open: true, runs: {} });
+  expect(await palette.run("help", () => { throw why; })).toEqual({ failed: true, error: why, seen: true });
+  palette.open();
+  expect(palette.getSnapshot().runs).toEqual({});
+  expect(palette.run("help", () => {})).toBeUndefined();
+  expect(palette.getSnapshot().open).toBe(false);
 });

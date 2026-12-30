@@ -68,7 +68,7 @@ Mount one palette near the root, beside `Toaster`. ⌘K or Ctrl+K opens it, and 
 import { CommandPalette, CommandPaletteTrigger, palette, Toaster, useCommandContext, useCommands } from "@sibylline-labs/ui";
 
 const COMMANDS = [
-  { id: "wallet", label: "Open wallet", group: "Go to", shortcut: "mod+shift+w", onSelect: () => navigate("/wallet") },
+  { id: "wallet", label: "Open wallet", group: "Go to", shortcut: "mod+e", onSelect: () => navigate("/wallet") },
   { id: "station", label: "Departures from", group: "Trains", items: () => fetchStations() }, // a page of its own
 ];
 
@@ -82,21 +82,23 @@ function Booking({ booking }) {
 }
 ```
 
-`palette` is the same palette from outside React: `palette.open()`, `palette.open("station")`, `palette.togglePin("wallet")`.
+Where an app and a page inside it give a command the same `id`, or both name a scope, the page's stands. `palette` is the same palette from outside React: `palette.open()`, `palette.open("station")`, `palette.togglePin("wallet")`.
 
 | Key | Does |
 |---|---|
-| ⌘K | Opens the palette, and inside it opens and shuts the Action Panel of the highlighted command |
+| ⌘K | Opens the palette, over a dialog too, and inside it opens and shuts the Action Panel of the highlighted command |
 | ↵, ⇧↵ | Runs `onSelect`, or `onSecondarySelect` |
 | ⌘⇧P, ⌘⇧C | Pins the command, and copies its `copyText` or `cliCommand` |
 | ⌫ in an empty search | Goes back a page, to what was typed there |
 | Esc | Empties the search, then goes back a page, then closes. In the Action Panel it answers the panel first |
 
-With nothing typed, commands with `focusMatch` come first while something is in focus. Then come the pins, those whose `scope` is this page, the last five used, and the rest by `group`. A search ranks all of them by how well they match, and lifts the same ones. A use counts half as much after 72 hours. The Action Panel resets the ranking of one command or of all of them, and a pin stays until it is taken out.
+The Action Panel has every one of these, for a phone and for a browser that keeps a key to itself, as Firefox does ⌘⇧P.
+
+With nothing typed, commands with `focusMatch` come first while something is in focus. Then come the pins, those whose `scope` is this page, the five used most of late, and the rest by `group`. A search ranks all of them by how well they match, and lifts the same ones. A use counts half as much after 72 hours. The Action Panel resets the ranking of one command or of all of them, and a pin stays until it is taken out.
 
 Pins and ranking are kept in `localStorage` under `storageKey`, for the last 250 commands used. Where storage is blocked they last as long as the page. A command's `id` is what they are kept by, so give it one that stays the same.
 
-`onSelect` may return a promise. The command shows that it is working, and the palette closes when it is done or says that it failed. `actions` adds your own entries to the Action Panel, `keepOpen` leaves the palette open afterwards, and `labels` replaces its words. Copying is confirmed by a toast.
+`onSelect` may return a promise. The command shows that it is working and does not start twice. When it is done the palette closes, unless you have gone on to something else in it. When it fails its row says so, or a toast if you have left, and the error goes to `reportError`. The palette gives the focus back as it closes, so a command that moves it does so in a `setTimeout`. `actions` adds your own entries to the Action Panel, `keepOpen` leaves the palette open afterwards, and `labels` replaces its words. Copying is confirmed by a toast.
 
 ### Phones
 

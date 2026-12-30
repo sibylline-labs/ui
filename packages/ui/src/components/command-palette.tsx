@@ -73,6 +73,7 @@ const LABELS = {
   pin: "Pin",
   unpin: "Unpin",
   isPinned: "Pinned",
+  isUnpinned: "Unpinned",
   copyCommand: "Copy command",
   copyLink: "Copy link",
   copied: "Copied",
@@ -148,21 +149,22 @@ interface Action {
 }
 
 /** Keeps a shortcut of the highlighted command live while the Action Panel is shut. */
-function ActionShortcut({ keys, run, layer }: { readonly keys: string; readonly run: () => void; readonly layer: RefObject<Element | null> }) {
-  useShortcut(keys, run, { layer });
+function ActionShortcut({ keys, run, layer }: { readonly keys: string; readonly run: Action["run"]; readonly layer: RefObject<Element | null> }) {
+  useShortcut(keys, () => void run(), { layer });
   return null;
 }
 
 /** How a command that takes its time is getting on. */
-const Outcome = ({ pending, error, labels }: { readonly pending: boolean; readonly error: unknown; readonly labels: CommandPaletteLabels }) =>
-  pending ? (
-    <span className={OPTION_HINT}>{labels.pending}…</span>
-  ) : (
-    error !== undefined && <span className="text-note font-semibold text-danger group-data-highlighted/option:text-segment-ink">{labels.failed}</span>
-  );
+const Outcome = ({ how, labels }: { readonly how: PaletteSnapshot["runs"][string] | undefined; readonly labels: CommandPaletteLabels }) =>
+  how === "working" ? (
+    <span className={cn(OPTION_HINT, "shrink-0")}>{labels.pending}…</span>
+  ) : how === "failed" ? (
+    <span className="shrink-0 text-note font-semibold text-danger group-data-highlighted/option:text-segment-ink">{labels.failed}</span>
+  ) : null;
 
 interface ActionPanelProps {
   readonly heading: string;
+  readonly how: PaletteSnapshot["runs"][string] | undefined;
   readonly actions: readonly Action[];
   readonly labels: CommandPaletteLabels;
   readonly open: boolean;
@@ -171,7 +173,7 @@ interface ActionPanelProps {
 }
 
 /** Everything that can be done with the highlighted command. */
-function ActionPanel({ heading, actions, labels, open, onOpenChange, search }: ActionPanelProps) {
+function ActionPanel({ heading, how, actions, labels, open, onOpenChange, search }: ActionPanelProps) {
   const hint = useShortcutHint("mod+k");
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -192,23 +194,19 @@ function ActionPanel({ heading, actions, labels, open, onOpenChange, search }: A
         finalFocus={() => search.current}
         className={cn(PANEL, "max-h-[min(26rem,var(--available-height))] w-[min(22rem,calc(100vw-1rem))] rounded-md border")}
       >
-        <PopoverTitle className="truncate border-b border-hairline px-4 py-2 text-ui font-semibold text-ink-2">{heading}</PopoverTitle>
+        <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-2">
+          <PopoverTitle className="truncate text-ui font-semibold text-ink-2">{heading}</PopoverTitle>
+          <Outcome how={how} labels={labels} />
+        </div>
         <Command className="flex min-h-0 flex-1 flex-col">
           <CommandList className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
             {actions.map(({ id, label, icon, shortcut, keys, disabled = false, run }) => (
               <CommandItem key={id} value={id} label={label} disabled={disabled} {...(shortcut === undefined ? {} : { shortcut })} onSelect={run} className={OPTION}>
-                {(state) => (
-                  <>
-                    <span className="flex min-w-0 items-center gap-3">
-                      <CommandItemIcon className="grid size-4 shrink-0 place-items-center [&_svg]:size-4">{icon}</CommandItemIcon>
-                      <CommandItemText>{label}</CommandItemText>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <Outcome {...state} labels={labels} />
-                      {(shortcut ?? keys) !== undefined && <CommandShortcut shortcut={shortcut ?? keys ?? ""} className={cn(OPTION_HINT, "pointer-coarse:hidden")} />}
-                    </span>
-                  </>
-                )}
+                <span className="flex min-w-0 items-center gap-3">
+                  <CommandItemIcon className="grid size-4 shrink-0 place-items-center [&_svg]:size-4">{icon}</CommandItemIcon>
+                  <CommandItemText>{label}</CommandItemText>
+                </span>
+                {(shortcut ?? keys) !== undefined && <CommandShortcut shortcut={shortcut ?? keys ?? ""} className={cn(OPTION_HINT, "shrink-0 pointer-coarse:hidden")} />}
               </CommandItem>
             ))}
           </CommandList>
@@ -232,7 +230,7 @@ interface BodyProps {
 
 function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
   const snapshot = usePalette();
-  const { query, pages, scope, focus, pinnedIds, usage } = snapshot;
+  const { query, pages, scope, focus, pinnedIds, usage, runs } = snapshot;
   const [panel, setPanel] = useState(false);
   const [said, setSaid] = useState("");
   const enter = useShortcutHint("enter");
@@ -258,18 +256,33 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
   const at =
     (moved?.view === view ? shown.find(({ key }) => key === moved.key) : undefined) ?? shown.find(({ command }) => command.disabled !== true);
 
+  const howOf = (key: string | undefined) => (key !== undefined && Object.hasOwn(runs, key) ? runs[key] : undefined);
   const run = ({ key, command }: PaletteEntry, handler: CommandHandler | undefined): void | Promise<void> => {
-    const finish = (): void => {
+    if (handler === undefined && command.items !== undefined) {
       palette.record(key);
-      if (handler === undefined && command.items !== undefined) palette.push(command.id);
-      else if (command.keepOpen === true) setPanel(false);
-      else palette.close();
+      return palette.push(command.id);
+    }
+    const work = () => {
+      if (handler !== undefined) return handler({ command, query, scope, focus });
+      if (command.href !== undefined) location.assign(command.href);
     };
-    const given = handler?.({ command, query, scope, focus });
-    if (given instanceof Promise) return given.then(finish);
-    if (handler === undefined && command.items === undefined && command.href !== undefined) location.assign(command.href);
-    return finish();
+    if (command.keepOpen === true) setPanel(false);
+    return palette.run(key, work, command.keepOpen)?.then((end) => {
+      if (!end.failed) return;
+      // Nobody else has caught it, so whatever watches the page for errors should hear of it.
+      reportError(end.error);
+      if (end.seen) setSaid(`${command.label}: ${labels.failed}`);
+      else toast.error(labels.failed, { description: command.label });
+    });
   };
+  /** For a button that goes away when it is pressed, which would take the focus and a phone's keyboard with it. */
+  const andSearch = (act: () => void) => ({
+    onPointerDown: (event: { preventDefault: () => void }) => event.preventDefault(),
+    onClick: () => {
+      search.current?.focus({ preventScroll: true });
+      act();
+    },
+  });
   const copy = async (text: string): Promise<void> => {
     palette.close();
     try {
@@ -306,7 +319,7 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
         shortcut,
         run: () => run({ key, command }, onSelect),
       })),
-      { id: "pin", label: pinned ? labels.unpin : labels.pin, icon: pinned ? <PinOff /> : <Pin />, shortcut: "mod+shift+p", run: rerank(() => palette.togglePin(key), pinned ? labels.unpin : labels.isPinned) },
+      { id: "pin", label: pinned ? labels.unpin : labels.pin, icon: pinned ? <PinOff /> : <Pin />, shortcut: "mod+shift+p", run: rerank(() => palette.togglePin(key), pinned ? labels.isUnpinned : labels.isPinned) },
       ...(copyText === undefined ? [] : [{ id: "copy", label: labels.copyCommand, icon: <Terminal />, shortcut: "mod+shift+c", run: () => copy(copyText) }]),
       ...(href === undefined ? [] : [{ id: "link", label: labels.copyLink, icon: <Link />, run: () => copy(new URL(href, location.href).href) }]),
       { id: "reset", label: labels.reset, icon: <RotateCcw />, disabled: !Object.hasOwn(usage, key), run: rerank(() => palette.resetRanking(key), labels.wasReset) },
@@ -349,7 +362,7 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
           {page === undefined ? (
             <Search aria-hidden="true" className="ml-4 size-4 shrink-0 text-ink-3" />
           ) : (
-            <Button variant="ghost" size="icon" aria-label={labels.back} className="ml-1" onClick={palette.pop}>
+            <Button variant="ghost" size="icon" aria-label={labels.back} className="ml-1" {...andSearch(palette.pop)}>
               <ArrowLeft aria-hidden="true" />
             </Button>
           )}
@@ -371,7 +384,7 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
           {({ empty }) => (page?.status === "loading" ? `${labels.loading}…` : page?.status === "failed" ? labels.loadFailed : empty ? labels.empty : null)}
         </CommandEmpty>
         {page?.status === "failed" && (
-          <Button size="sm" className="mx-4 self-start" onClick={palette.retry}>
+          <Button size="sm" className="mx-4 self-start" {...andSearch(palette.retry)}>
             {labels.retry}
           </Button>
         )}
@@ -380,7 +393,7 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
             <CommandGroup key={`${kind} ${label ?? ""}`}>
               {(kind !== "group" || label !== undefined) && <CommandGroupLabel className={HEADING}>{kind === "group" ? label : heading[kind]}</CommandGroupLabel>}
               {entries.map((entry) => (
-                <Row key={entry.key} entry={entry} query={query} pinned={pinnedIds.includes(entry.key)} labels={labels} onSelect={(other) => run(entry, (other && entry.command.onSecondarySelect) || (entry.command.items === undefined ? entry.command.onSelect : undefined))} />
+                <Row key={entry.key} entry={entry} query={query} pinned={pinnedIds.includes(entry.key)} how={howOf(entry.key)} labels={labels} onSelect={(other) => run(entry, (other && entry.command.onSecondarySelect) || (entry.command.items === undefined ? entry.command.onSelect : undefined))} />
               ))}
             </CommandGroup>
           ))}
@@ -401,14 +414,10 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
             <kbd className={KEYS}>{enter.text}</kbd>
           </p>
         )}
-        <ActionPanel heading={at?.command.label ?? ""} actions={actions} labels={labels} open={panel} onOpenChange={setPanel} search={search} />
+        <ActionPanel heading={at?.command.label ?? ""} how={howOf(at?.key)} actions={actions} labels={labels} open={panel} onOpenChange={setPanel} search={search} />
       </div>
       {!panel &&
-        actions.map(({ id, label, shortcut, run: act }) =>
-          shortcut === undefined ? null : (
-            <ActionShortcut key={id} keys={shortcut} layer={layer} run={() => void Promise.resolve(act()).catch(() => toast.error(labels.failed, { description: label }))} />
-          ),
-        )}
+        actions.map(({ id, shortcut, run: act }) => (shortcut === undefined ? null : <ActionShortcut key={id} keys={shortcut} run={act} layer={layer} />))}
       <p role="status" className="sr-only">
         {said}
       </p>
@@ -420,11 +429,12 @@ interface RowProps {
   readonly entry: PaletteEntry;
   readonly query: string;
   readonly pinned: boolean;
+  readonly how: PaletteSnapshot["runs"][string] | undefined;
   readonly labels: CommandPaletteLabels;
   readonly onSelect: (other: boolean) => void | Promise<void>;
 }
 
-const Row = ({ entry: { key, command }, query, pinned, labels, onSelect }: RowProps) => (
+const Row = ({ entry: { key, command }, query, pinned, how, labels, onSelect }: RowProps) => (
   <CommandItem
     value={key}
     label={command.label}
@@ -433,29 +443,25 @@ const Row = ({ entry: { key, command }, query, pinned, labels, onSelect }: RowPr
     onSelect={(event) => onSelect("shiftKey" in event && event.shiftKey === true)}
     className={OPTION}
   >
-    {(state) => (
-      <>
-        <span className="flex min-w-0 items-center gap-3">
-          {command.icon !== undefined && (
-            <CommandItemIcon className="grid size-4 shrink-0 place-items-center text-ink-2 group-data-highlighted/option:text-segment-ink [&_svg]:size-4">
-              {command.icon}
-            </CommandItemIcon>
-          )}
-          <span className="grid min-w-0 sm:flex sm:items-baseline sm:gap-2">
-            <CommandItemText className="sm:shrink-0">{() => marked(command.label, query)}</CommandItemText>
-            {command.subtitle !== undefined && (
-              <span className="truncate text-ui font-normal text-ink-2 group-data-highlighted/option:text-segment-ink">{command.subtitle}</span>
-            )}
-          </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          <Outcome {...state} labels={labels} />
-          {command.shortcut !== undefined && <CommandShortcut className={cn(OPTION_HINT, "pointer-coarse:hidden")} />}
-          {pinned && <Pin aria-label={labels.isPinned} className="size-3.5" />}
-          {command.items !== undefined && <ChevronRight aria-hidden="true" className="size-4" />}
-        </span>
-      </>
-    )}
+    <span className="flex min-w-0 items-center gap-3">
+      {command.icon !== undefined && (
+        <CommandItemIcon className="grid size-4 shrink-0 place-items-center text-ink-2 group-data-highlighted/option:text-segment-ink [&_svg]:size-4">
+          {command.icon}
+        </CommandItemIcon>
+      )}
+      <span className="grid min-w-0 sm:flex sm:items-baseline sm:gap-2">
+        <CommandItemText className="sm:shrink-0">{() => marked(command.label, query)}</CommandItemText>
+        {command.subtitle !== undefined && (
+          <span className="truncate text-ui font-normal text-ink-2 group-data-highlighted/option:text-segment-ink">{command.subtitle}</span>
+        )}
+      </span>
+    </span>
+    <span className="flex shrink-0 items-center gap-2">
+      <Outcome how={how} labels={labels} />
+      {command.shortcut !== undefined && <CommandShortcut className={cn(OPTION_HINT, "pointer-coarse:hidden")} />}
+      {pinned && <Pin aria-label={labels.isPinned} className="size-3.5" />}
+      {command.items !== undefined && <ChevronRight aria-hidden="true" className="size-4" />}
+    </span>
   </CommandItem>
 );
 
@@ -470,10 +476,9 @@ export function CommandPalette({ storageKey, limit = 100, labels: given }: Comma
   const layer = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const labels: CommandPaletteLabels = { ...LABELS, ...given };
-  useLayoutEffect(() => {
-    if (storageKey !== undefined) palette.setStorageKey(storageKey);
-  }, [storageKey]);
-  useShortcut("mod+k", () => palette.open(), { description: labels.title });
+  useLayoutEffect(() => palette.setStorageKey(storageKey), [storageKey]);
+  // From whatever holds the focus, so that a dialog or a sheet already open does not keep the palette from opening over it.
+  useShortcut("mod+k", () => palette.open(), { description: labels.title, layer: () => document.activeElement ?? document.body, when: () => !palette.getSnapshot().open });
   return (
     <Dialog
       controller={palette.dialog}

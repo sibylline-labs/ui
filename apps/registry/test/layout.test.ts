@@ -409,8 +409,40 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     expect(await palette.getByText("Edinburgh to York").count()).toBe(0);
     await page.keyboard.type("hold");
     await page.keyboard.press("Enter");
-    await palette.getByText("Failed. Try again").waitFor();
-    expect(await palette.isVisible()).toBe(true);
+    await palette.getByRole("status").getByText("Hold a seat: Failed. Try again").waitFor({ state: "attached" });
+    expect(await palette.getByRole("option", { name: /Failed\. Try again/ }).isVisible()).toBe(true);
+
+    // One that ends once the user has gone on leaves them where they are, and one that fails then still says so.
+    await page.keyboard.press("Enter");
+    await palette.getByText("Working…").waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("delays");
+    await page.locator("[data-slot=toast]").getByText("Hold a seat").waitFor();
+    await page.keyboard.press("Enter");
+    await palette.getByText("Working…").waitFor();
+    await page.keyboard.press("Escape");
+    await page.keyboard.type("skin");
+    await page.getByText("No delays").waitFor();
+    expect(await palette.getByRole("combobox").inputValue()).toBe("skin");
+    await close(page);
+  }, SLOW);
+
+  // admits: integration: a modal holds the page's shortcuts and its focus, and only a browser stacks one over another.
+  test.concurrent("the palette opens over a dialog, and gives it back", async () => {
+    const page = await open("desktop");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const question = page.getByRole("dialog", { name: "Cancel this booking?" });
+    await page.locator("[data-specimen=dialog]").getByRole("button").first().click();
+    await question.waitFor();
+    await page.keyboard.press("ControlOrMeta+k");
+    await palette.waitFor();
+    await page.keyboard.type("go to fields");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox", { name: "Search actions" }).waitFor();
+    for (let back = 0; back < 3; back += 1) await page.keyboard.press("Escape");
+    await palette.waitFor({ state: "hidden" });
+    expect(await question.isVisible()).toBe(true);
+    expect(await question.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await close(page);
   }, SLOW);
 
@@ -446,9 +478,15 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await palette.getByRole("option", { name: /^Install a component/ }).tap();
     await palette.getByText("This list did not load.").waitFor();
     expect(await audit(page, "palette-failed")).toEqual({});
+    // Each of these goes away when it is tapped, and must leave the focus, and so the keyboard, with the search.
+    const search = palette.getByRole("combobox");
     await palette.getByRole("button", { name: "Try again" }).tap();
     await palette.getByRole("option", { name: /^Badge/ }).waitFor();
+    await page.keyboard.type("bad");
+    expect(await search.inputValue()).toBe("bad");
     await palette.getByRole("button", { name: "Back" }).tap();
+    await page.keyboard.type("go");
+    expect(await search.inputValue()).toBe("go");
     await palette.getByRole("option", { name: "Go to install" }).tap();
     await palette.waitFor({ state: "hidden" });
     expect(new URL(page.url()).hash).toBe("#install");

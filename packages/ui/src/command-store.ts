@@ -3,7 +3,7 @@
 import { fuzzyScore } from "@ui-sdk/core/text-match";
 import { createCommandController } from "@ui-sdk/react/command";
 import { createDialogController } from "@ui-sdk/react/dialog";
-import { type ReactNode, useEffect, useId } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 
 /** The one thing the user is looking at: an open record, a selected row. Plain text, so it can be copied and sent. */
 export interface CommandFocus {
@@ -32,7 +32,7 @@ export interface CommandRun extends CommandContext {
   readonly query: string;
 }
 
-/** When it returns a promise the command is pending until that settles. The palette then closes, or says that it failed. */
+/** When it returns a promise the command is working until that settles, and does not start again meanwhile. */
 export type CommandHandler = (run: CommandRun) => void | Promise<void>;
 
 /** A second thing to do with a command, in its Action Panel. */
@@ -56,7 +56,7 @@ export interface PaletteCommand {
   readonly keywords?: readonly string[];
   readonly group?: string;
   readonly icon?: ReactNode;
-  /** Shown beside it, and runs it while the palette is open. */
+  /** Shown beside it, and runs it while it is in the list. Bind it yourself for the rest of the page. */
   readonly shortcut?: string;
   /** The pages it belongs to. On one of them it comes before the rest. */
   readonly scope?: string | readonly string[];
@@ -126,15 +126,15 @@ export function frecency(use: Usage | undefined, now: number): number {
 }
 
 /** Letters scattered over a sentence or a heading mean nothing, so there only a run of them counts. */
-const run = (score: number): number => (score >= 0.6 ? score : 0);
+const unbroken = (score: number): number => (score >= 0.6 ? score : 0);
 
 /** How well a command answers what was typed, from 0 for not at all to 1. */
 export function matchScore({ label, keywords = [], subtitle = "", group = "" }: PaletteCommand, query: string): number {
   return Math.max(
     fuzzyScore(label, query),
     ...keywords.map((word) => 0.95 * fuzzyScore(word, query)),
-    0.8 * run(fuzzyScore(subtitle, query)),
-    0.7 * run(fuzzyScore(group, query)),
+    0.8 * unbroken(fuzzyScore(subtitle, query)),
+    0.7 * unbroken(fuzzyScore(group, query)),
   );
 }
 
@@ -145,8 +145,8 @@ export interface RankInput extends CommandContext, Ranking {
 }
 
 /**
- * What the palette shows, in order. With nothing typed: what acts on the focus, the pins, this page's, the last few used, then
- * the rest as they were registered. Each command shows once, in the first of these that has it. Once something is typed, one
+ * What the palette shows, in order. With nothing typed: what acts on the focus, the pins, this page's, the few used most of late,
+ * then the rest as they were registered. Each command shows once, in the first of these that has it. Once something is typed, one
  * list, best first.
  */
 export function rankCommands({ entries, query, scope, focus, pinnedIds, usage, now }: RankInput): readonly RankedGroup[] {
@@ -209,8 +209,9 @@ function readRanking(text: string | null): Ranking {
 }
 
 export interface PalettePage {
-  /** The id of the command that opened it. */
+  /** The id of the command that opened it, and what it was called then. */
   readonly id: string;
+  readonly label: string;
   /** What was typed on the page before, which going back puts back. */
   readonly before: string;
   readonly status: "ready" | "loading" | "failed";
@@ -222,33 +223,47 @@ export interface PaletteSnapshot extends CommandContext, Ranking {
   readonly open: boolean;
   readonly query: string;
   readonly pages: readonly PalettePage[];
-  /** Every registered command. Where two share an id the later one stands. */
+  /** Every registered command, by when what registered it was first drawn. */
   readonly commands: readonly PaletteCommand[];
+  /** How the commands that take their time are getting on, by path. One that is done is not here. */
+  readonly runs: Readonly<Record<string, "working" | "failed">>;
   /** When the ranking was last read, which is what its ages are measured from. */
   readonly now: number;
 }
 
-const CLOSED: PaletteSnapshot = { open: false, query: "", pages: [], commands: [], now: 0, ...NOTHING };
+const CLOSED: PaletteSnapshot = { open: false, query: "", pages: [], commands: [], runs: {}, now: 0, ...NOTHING };
 
 /** The commands of the page on top, or of the first `depth` pages. */
 function commandsAt({ commands, pages }: PaletteSnapshot, depth = pages.length): readonly PaletteCommand[] {
   let level = commands;
   for (const { id, loaded } of pages.slice(0, depth)) {
-    const items = loaded ?? level.find((command) => command.id === id)?.items;
+    const items = loaded ?? level.findLast((command) => command.id === id)?.items;
     level = typeof items === "function" ? [] : (items ?? []);
   }
   return level;
 }
 
-/** The commands of the page on top, each under its path. */
+/** The commands of the page on top, each under its path. Where two share an id the later one stands, in the place of the first. */
 export function pageEntries(snapshot: PaletteSnapshot): readonly PaletteEntry[] {
   const path = snapshot.pages.map(({ id }) => `${id}/`).join("");
-  return commandsAt(snapshot).map((command) => ({ key: path + command.id, command }));
+  return [...new Map(commandsAt(snapshot).map((command) => [command.id, { key: path + command.id, command }])).values()];
 }
 
 /** The labels of the open pages, first to last. */
 export const pageTrail = (snapshot: PaletteSnapshot): readonly string[] =>
-  snapshot.pages.map(({ id }, depth) => commandsAt(snapshot, depth).find((command) => command.id === id)?.label ?? id);
+  snapshot.pages.map(({ id, label }, depth) => commandsAt(snapshot, depth).findLast((command) => command.id === id)?.label ?? label);
+
+/** How a run ended. `seen` is whether the user was still where they started it, and so saw how it went. */
+export type RunEnd = { readonly failed: false } | { readonly failed: true; readonly error: unknown; readonly seen: boolean };
+
+let turns = 0;
+/** Something given to the palette, and its turn. A page is drawn after the app around it, however the user came to it. */
+interface Given<Value> {
+  readonly turn: number;
+  readonly value: Value;
+}
+const inTurn = <Value,>(given: ReadonlyMap<string, Given<Value>>): readonly Value[] =>
+  [...given.values()].toSorted((a, b) => a.turn - b.turn).map(({ value }) => value);
 
 export interface PaletteOptions {
   /** Where pins and ranking are kept. It may throw, as a browser's does when storage is blocked. */
@@ -261,10 +276,10 @@ export interface PaletteOptions {
 export function createPalette({ storage = () => localStorage, storageKey = "sibylline-ui:palette", now = Date.now }: PaletteOptions = {}) {
   let state = CLOSED;
   let key = storageKey;
-  /** Set once storage has refused, so that what it still holds does not undo what was done since. */
-  let refused = false;
-  const sources = new Map<string, readonly PaletteCommand[]>();
-  const contexts = new Map<string, CommandContext>();
+  /** What storage has refused to hold, by key. From then on this is what counts, and not what storage still has. */
+  const memory = new Map<string, Ranking>();
+  const sources = new Map<string, Given<readonly PaletteCommand[]>>();
+  const contexts = new Map<string, Given<CommandContext>>();
   const listeners = new Set<() => void>();
 
   const set = (change: Partial<PaletteSnapshot>): void => {
@@ -274,21 +289,21 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
 
   // Read before every use, because another tab may have written since.
   const ranking = (): Ranking => {
-    if (refused) return state;
     try {
-      return readRanking(storage().getItem(key));
+      return memory.get(key) ?? readRanking(storage().getItem(key));
     } catch {
-      refused = true;
-      return state;
+      memory.set(key, NOTHING);
+      return NOTHING;
     }
   };
   const rank = (change: (from: Ranking) => Partial<Ranking>): void => {
     const from = ranking();
     const { pinnedIds, usage } = { ...from, ...change(from) };
     try {
-      if (!refused) storage().setItem(key, JSON.stringify({ pinnedIds, usage }));
+      if (memory.has(key)) memory.set(key, { pinnedIds, usage });
+      else storage().setItem(key, JSON.stringify({ pinnedIds, usage }));
     } catch {
-      refused = true;
+      memory.set(key, { pinnedIds, usage });
     }
     set({ pinnedIds, usage, now: now() });
   };
@@ -296,14 +311,26 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
   const pin = (id: string): void => rank(({ pinnedIds }) => ({ pinnedIds: pinnedIds.includes(id) ? pinnedIds : [...pinnedIds, id] }));
   const unpin = (id: string): void => rank(({ pinnedIds }) => ({ pinnedIds: pinnedIds.filter((one) => one !== id) }));
 
+  const give = <Value,>(to: Map<string, Given<Value>>, source: string, value: Value, turn: number | undefined, changed: () => void) => {
+    const given = { turn: turn ?? to.get(source)?.turn ?? (turns += 1), value };
+    to.set(source, given);
+    changed();
+    return () => {
+      if (to.get(source) !== given) return;
+      to.delete(source);
+      changed();
+    };
+  };
+
   /** Puts an answer on the very page that asked for it, which may have gone, or been opened again since. */
-  const answer = (asked: PalettePage, change: Partial<PalettePage>): void =>
-    set({ pages: state.pages.map((page) => (page === asked ? { ...page, ...change } : page)) });
+  const answer = (asked: PalettePage, change: Partial<PalettePage>): void => {
+    if (state.pages.includes(asked)) set({ pages: state.pages.map((page) => (page === asked ? { ...page, ...change } : page)) });
+  };
 
   const push = (id: string): void => {
-    const items = commandsAt(state).find((command) => command.id === id)?.items;
-    if (items === undefined) return;
-    const page = { id, before: state.query };
+    const { items, label } = commandsAt(state).findLast((command) => command.id === id) ?? {};
+    if (items === undefined || label === undefined) return;
+    const page = { id, label, before: state.query };
     const show = (top: PalettePage) => set({ query: "", pages: [...state.pages, top] });
     if (typeof items !== "function") return show({ ...page, status: "ready" });
     try {
@@ -328,17 +355,62 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
   /** Opens it afresh, at its first page or at the page of a command there. */
   const open = (page?: string): void => {
     const { pinnedIds, usage } = ranking();
-    set({ open: true, query: "", pages: [], pinnedIds, usage, now: now() });
+    const runs = Object.fromEntries(Object.entries(state.runs).filter(([, how]) => how === "working"));
+    set({ open: true, query: "", pages: [], runs, pinnedIds, usage, now: now() });
     if (page !== undefined) push(page);
   };
   const close = (): void => {
     if (state.open) set({ open: false });
   };
 
+  /** Counts one use. */
+  const record = (id: string): void =>
+    rank(({ usage }) => {
+      const at = now();
+      const used = { ...usage, [id]: { count: weight(usageOf(usage, id), at) + 1, lastUsedAt: at } };
+      const kept = Object.entries(used).toSorted(([, a], [, b]) => b.lastUsedAt - a.lastUsedAt).slice(0, REMEMBERED);
+      return { usage: Object.fromEntries(kept) };
+    });
+
+  /**
+   * Does what a command does, one at a time for each command, and counts the use. The palette then closes, unless the user has
+   * gone on to something else in it. With nothing to wait for it gives nothing back.
+   */
+  const run = (id: string, work: () => void | Promise<void>, keepOpen = false): Promise<RunEnd> | undefined => {
+    if (Object.hasOwn(state.runs, id) && state.runs[id] === "working") return undefined;
+    const { pages, query } = state;
+    const seen = () => state.open && state.pages === pages && state.query === query;
+    const mark = (how?: "working" | "failed") => {
+      const { [id]: _, ...others } = state.runs;
+      set({ runs: how === undefined ? others : { ...others, [id]: how } });
+    };
+    const done = (): RunEnd => {
+      mark();
+      record(id);
+      if (!keepOpen && seen()) close();
+      return { failed: false };
+    };
+    const fail = (error: unknown): RunEnd => {
+      mark("failed");
+      return { failed: true, error, seen: seen() };
+    };
+    try {
+      const given = work();
+      if (given instanceof Promise) {
+        mark("working");
+        return given.then(done, fail);
+      }
+    } catch (error) {
+      return Promise.resolve(fail(error));
+    }
+    done();
+    return undefined;
+  };
+
   return {
     /** For a `DialogTrigger` anywhere on the page. */
     dialog: createDialogController(),
-    /** Runs the highlighted command and focuses the search, while the palette is open. */
+    /** Runs the highlighted command, while the palette is open. */
     list: createCommandController(),
     open,
     close,
@@ -354,41 +426,30 @@ export function createPalette({ storage = () => localStorage, storageKey = "siby
       if (top) push(top.id);
     },
     setQuery: (query: string) => set({ query }),
-    /** Puts a source's commands in place of those it gave before. Giving none takes the source away. */
-    register: (source: string, commands: readonly PaletteCommand[]): void => {
-      if (commands.length === 0) sources.delete(source);
-      else sources.set(source, commands);
-      set({ commands: [...new Map([...sources.values()].flat().map((command) => [command.id, command])).values()] });
-    },
-    /** Says where the user is and what they are looking at. Where two sources speak of one thing, the later stands. */
-    setContext: (source: string, context: CommandContext): void => {
-      if (context.scope === undefined && context.focus === undefined) contexts.delete(source);
-      else contexts.set(source, context);
-      const all = [...contexts.values()];
-      set({
-        scope: all.findLast(({ scope }) => scope !== undefined)?.scope,
-        focus: all.findLast(({ focus }) => focus !== undefined)?.focus,
-      });
-    },
+    /** Puts a source's commands in place of those it gave before, and gives back what takes them away. */
+    register: (source: string, commands: readonly PaletteCommand[], turn?: number): (() => void) =>
+      give(sources, source, commands, turn, () => set({ commands: inTurn(sources).flat() })),
+    /** Says where the user is and what they are looking at, and gives back what unsays it. Of two that speak of one thing, the later stands. */
+    setContext: (source: string, context: CommandContext, turn?: number): (() => void) =>
+      give(contexts, source, context, turn, () => {
+        const all = inTurn(contexts);
+        set({
+          scope: all.findLast(({ scope }) => scope !== undefined)?.scope,
+          focus: all.findLast(({ focus }) => focus !== undefined)?.focus,
+        });
+      }),
+    run,
     pin,
     unpin,
     togglePin: (id: string): void => (ranking().pinnedIds.includes(id) ? unpin(id) : pin(id)),
-    /** Counts one use. The palette calls it when a command has run. */
-    record: (id: string): void =>
-      rank(({ usage }) => {
-        const at = now();
-        const used = { ...usage, [id]: { count: weight(usageOf(usage, id), at) + 1, lastUsedAt: at } };
-        const kept = Object.entries(used).toSorted(([, a], [, b]) => b.lastUsedAt - a.lastUsedAt).slice(0, REMEMBERED);
-        return { usage: Object.fromEntries(kept) };
-      }),
+    record,
     /** Forgets how often a command was used. A pin is a choice, and stays. */
     resetRanking: (id: string): void => rank(({ usage }) => ({ usage: Object.fromEntries(Object.entries(usage).filter(([one]) => one !== id)) })),
     resetAllRankings: (): void => rank(() => ({ usage: {} })),
-    /** Keeps pins and ranking under another key, such as one for each account. */
-    setStorageKey: (next: string): void => {
+    /** Keeps pins and ranking under another key, such as one for each account. With none it goes back to the first. */
+    setStorageKey: (next: string = storageKey): void => {
       if (next === key) return;
       key = next;
-      refused = false;
       const { pinnedIds, usage } = ranking();
       set({ pinnedIds, usage, now: now() });
     },
@@ -406,16 +467,18 @@ export type Palette = ReturnType<typeof createPalette>;
 /** The page's one palette. Call it from anywhere, as `toast()` is. `<CommandPalette />` is where it shows. */
 export const palette: Palette = createPalette();
 
+/** Taken when a component is first drawn, because effects run from the inside out and drawing does not. */
+const useTurn = (): number => useState(() => (turns += 1))[0];
+
 /** Offers commands while the component is on the page. Keep a long list in a constant or `useMemo`, so it is not given afresh on each render. */
 export function useCommands(sourceId: string, commands: readonly PaletteCommand[]): void {
-  useEffect(() => palette.register(sourceId, commands), [sourceId, commands]);
-  // Apart from the above, so that new commands take the place of the old ones and do not go to the end.
-  useEffect(() => () => palette.register(sourceId, []), [sourceId]);
+  const turn = useTurn();
+  useEffect(() => palette.register(sourceId, commands, turn), [sourceId, commands, turn]);
 }
 
-/** Says which page this is and what is open on it, while the component is on the page. */
+/** Says which page this is and what is open on it, while the component is on the page. Inside another that says so too, this one stands. */
 export function useCommandContext({ scope, focus }: CommandContext): void {
   const source = useId();
-  useEffect(() => palette.setContext(source, { scope, focus }), [source, scope, focus]);
-  useEffect(() => () => palette.setContext(source, {}), [source]);
+  const turn = useTurn();
+  useEffect(() => palette.setContext(source, { scope, focus }, turn), [source, scope, focus, turn]);
 }
