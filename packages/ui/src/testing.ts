@@ -62,11 +62,17 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     !moving.some((at) => at.contains(el)) &&
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
     !up(el, ({ clipPath, clip, position }) => clipPath.startsWith("inset(50%") || clipPath.startsWith("inset(100%") || (position === "absolute" && /^rect\((0px,? ?){4}\)$|^rect\((1px,? ?){4}\)$/.test(clip)));
+  // By any box around it, as text cut short in a row is also cut by the list the row scrolls in. Nothing cuts what is fixed.
   const clippedOut = (el: Element, box: DOMRect) => {
-    const clip = up(el, ({ overflowY, overflowX }) => /auto|scroll|hidden|clip/.test(overflowY + overflowX));
-    if (!clip || clip === document.body || clip === document.documentElement) return false;
-    const view = clip.getBoundingClientRect();
-    return box.bottom > view.bottom + 1 || box.top < view.top - 1 || box.left > view.right || box.right < view.left;
+    for (let at: Element | null = el; at && at !== document.body; at = at.parentElement) {
+      const { overflowX, overflowY, position } = getComputedStyle(at);
+      if (/auto|scroll|hidden|clip/.test(overflowY + overflowX)) {
+        const view = at.getBoundingClientRect();
+        if (box.bottom > view.bottom + 1 || box.top < view.top - 1 || box.left > view.right || box.right < view.left) return true;
+      }
+      if (position === "fixed") return false;
+    }
+    return false;
   };
 
   if (document.documentElement.scrollWidth > width) found.add(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);

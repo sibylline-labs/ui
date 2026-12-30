@@ -21,6 +21,8 @@ const pairs = (style: string) => `<dl style="display:grid;grid-template-columns:
   <dd style="margin:0;${style}">${ADDRESS}</dd><dd style="margin:0">Harness</dd></dl>`;
 const figures = (inset: string) => `<div class=row><p>Received 447</p><p>Filed 440</p><p style="padding-left:${inset}">Pending 4</p><p>Failed 3</p></div>`;
 
+const rows = (overflow: string) => `<div style="height:40px;overflow:${overflow}">${'<p style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Leeds to York, calling at Garforth</p>'.repeat(3)}</div><button>Actions</button>`;
+
 /** What each fault is called, the page that has it, and the page without it. */
 const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fixed: string]>> = {
   "a form wider than the phone": ["the page scrolls sideways", '<main style="width:640px"><h1>Set a limit</h1></main>', '<main style="max-width:640px"><h1>Set a limit</h1></main>'],
@@ -31,6 +33,7 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), ALERT],
   "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
   "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
+  "a row that runs out of its list and under the bar below": ["overlap: ", rows("visible"), rows("auto")],
   "a word cut in two": ['a word is broken across lines: "Sibylline"', '<h1 style="width:80px;overflow-wrap:anywhere">Sibylline</h1>', '<h1 style="overflow-wrap:anywhere">Sibylline</h1>'],
 };
 
