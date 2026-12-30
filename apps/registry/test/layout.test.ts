@@ -4,13 +4,14 @@
  * `UI_SHOTS=<directory>` also writes a screenshot of each state, to look at.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { checkPage, watch, type Watched } from "@sibylline-labs/ui/testing";
 import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
-import { type Browser, chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
 import { ITEMS } from "../src/registry.ts";
+import { launch } from "./browser.ts";
 import { serve } from "./serve.ts";
 
 const PORT = 4187;
@@ -25,158 +26,22 @@ const DESKTOP = { viewport: { width: 1280, height: 840 } } as const;
 const SCREENS = { phone: PHONE, tablet: TABLET, laptop: LAPTOP, desktop: DESKTOP } as const;
 type Screen = keyof typeof SCREENS;
 
-function cachedChromiumShell(): string | undefined {
-  const roots = [
-    process.env["PLAYWRIGHT_BROWSERS_PATH"],
-    join(homedir(), ".cache", "ms-playwright"),
-    join(homedir(), "Library", "Caches", "ms-playwright"),
-  ].filter((dir): dir is string => typeof dir === "string" && dir.length > 0 && existsSync(dir));
-  for (const root of roots) {
-    const dirs = readdirSync(root).filter((name) => name.startsWith("chromium_headless_shell-")).toSorted().toReversed();
-    for (const dir of dirs) {
-      for (const sub of [
-        "chrome-headless-shell-linux64/chrome-headless-shell",
-        "chrome-headless-shell-mac-arm64/chrome-headless-shell",
-        "chrome-headless-shell-mac-x64/chrome-headless-shell",
-      ]) {
-        const candidate = join(root, dir, sub);
-        if (existsSync(candidate)) return candidate;
-      }
-    }
-  }
-  return undefined;
-}
-
-const browser: Browser | undefined = await chromium
-  .launch({ channel: "chrome" })
-  .catch(() => chromium.launch())
-  .catch((error: unknown) => {
-    const executablePath = cachedChromiumShell();
-    if (executablePath) return chromium.launch({ executablePath });
-    if (process.env["CI"]) throw error;
-    console.warn("The browser gate is skipped: Google Chrome is not installed.");
-    return undefined;
-  });
+const browser = await launch();
 let server: Awaited<ReturnType<typeof serve>> | undefined;
+
+/** The largest radius any skin gives. */
+const CORNERS = { maxRadius: 10 } as const;
+const journeys = new WeakMap<Page, Watched>();
 
 async function open(screen: Screen, path = ""): Promise<Page> {
   if (!browser) throw new Error("no browser");
   const context = await browser.newContext({ ...SCREENS[screen], reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
+  journeys.set(page, await watch(page, { ...CORNERS, ...(SHOTS ? { frames: join(SHOTS, `journey-${crypto.randomUUID().slice(0, 8)}`) } : {}) }));
   await page.goto(HOME + path, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
-
-/** What is wrong with the layout as it stands. It runs in the page, so its helpers live inside it. */
-/* oxlint-disable unicorn/consistent-function-scoping */
-function layoutDefects(): string[] {
-  const found: string[] = [];
-  const width = document.documentElement.clientWidth;
-  if (document.documentElement.scrollWidth > width) found.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);
-
-  const name = (el: Element) => `<${el.tagName.toLowerCase()}> "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}"`;
-  const up = (el: Element, is: (style: CSSStyleDeclaration) => boolean): Element | null => {
-    for (let at: Element | null = el; at; at = at.parentElement) if (is(getComputedStyle(at))) return at;
-    return null;
-  };
-  // An open dialog or list lies over the page on purpose, so each is judged by itself.
-  const layer = (el: Element) => el.closest(":popover-open, :modal") ?? document.body;
-  const seen = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !up(el, ({ clipPath }) => clipPath !== "none");
-
-  for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
-    const box = el.getBoundingClientRect();
-    if (box.width < 2 || box.height < 2 || !seen(el)) continue;
-    const scrolls = up(el, ({ overflowX }) => /auto|scroll/.test(overflowX));
-    if ((box.right > width + 1 || box.left < -1) && !scrolls && !(el instanceof SVGElement)) found.push(`off the screen: ${name(el)}`);
-    const { borderTopLeftRadius: corner, textOverflow } = getComputedStyle(el);
-    const radius = corner.endsWith("%") ? (Number.parseFloat(corner) / 100) * Math.min(box.width, box.height) : Number.parseFloat(corner);
-    if (radius > 10 || (corner.endsWith("%") && Math.abs(box.width - box.height) > 1)) found.push(`a pill (${corner}): ${name(el)}`);
-    if (el.matches("button, a, [role=option]") && el.scrollWidth > el.clientWidth + 1 && textOverflow !== "ellipsis") found.push(`its label is wider than it: ${name(el)}`);
-  }
-
-  for (const el of document.querySelectorAll("[role=dialog], [role=listbox], [data-slot=toast]")) {
-    if (!el.checkVisibility()) continue;
-    const box = el.getBoundingClientRect();
-    if (box.top < -1 || box.bottom > innerHeight + 1 || box.height < 2) found.push(`opened off the screen: ${name(el)}`);
-  }
-
-  // Controls, and each run of text, must not lie across one another.
-  const boxes: { el: Element; box: DOMRect; layer: Element }[] = [];
-  for (const el of document.body.querySelectorAll("a, button, input:not([aria-hidden]), textarea, [role=option]")) {
-    if (seen(el)) boxes.push({ el, box: el.getBoundingClientRect(), layer: layer(el) });
-  }
-  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (texts.nextNode()) {
-    const { currentNode: node } = texts;
-    const el = node.parentElement;
-    if (!el || !node.textContent?.trim() || el.closest("script, style") || !seen(el)) continue;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    boxes.push({ el, box: range.getBoundingClientRect(), layer: layer(el) });
-  }
-  const hidden = (el: Element, box: DOMRect) => {
-    const clip = up(el, ({ overflowY }) => /auto|scroll|hidden/.test(overflowY));
-    if (!clip || clip === document.body || clip === document.documentElement) return false;
-    const view = clip.getBoundingClientRect();
-    return box.bottom > view.bottom + 1 || box.top < view.top - 1;
-  };
-  const shown = boxes.filter(({ el, box }) => box.width > 1 && box.height > 1 && !hidden(el, box));
-  shown.forEach((a, i) => {
-    for (const b of shown.slice(i + 1)) {
-      if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      // The arrow of a combobox lies in the end of its field, which keeps that room clear.
-      if (a.el.matches("[data-slot=combobox-input]") && a.el.parentElement?.contains(b.el)) continue;
-      // Runs of one paragraph share its lines.
-      const paragraph = a.el.closest("p, dt, h1, h2, h3, code");
-      if (paragraph?.contains(b.el)) continue;
-      const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
-      const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
-      if (across > 2 && down > Math.min(a.box.height, b.box.height) * 0.25) found.push(`overlap: ${name(a.el)} and ${name(b.el)}`);
-    }
-  });
-
-  // An inline-block of no height sits on the baseline, so its foot is where the figures stand.
-  const baseline = (el: Element) => {
-    const mark = el.appendChild(document.createElement("span"));
-    mark.style.display = "inline-block";
-    const { bottom } = mark.getBoundingClientRect();
-    mark.remove();
-    return bottom;
-  };
-  for (const strip of document.querySelectorAll("dl:has([data-metric])")) {
-    const rows = new Map<number, number[]>();
-    for (const value of strip.querySelectorAll("[data-metric]")) {
-      const top = Math.round(value.parentElement?.getBoundingClientRect().top ?? 0);
-      rows.set(top, [...(rows.get(top) ?? []), baseline(value)]);
-    }
-    for (const row of rows.values()) if (Math.max(...row) - Math.min(...row) > 0.5) found.push(`figures off one baseline: ${row.join(", ")}`);
-  }
-
-  for (const group of document.querySelectorAll("[role=radiogroup]")) {
-    const cells = [...group.querySelectorAll("[role=radio]")].filter(seen).map((cell) => cell.getBoundingClientRect());
-    const widths = cells.map((cell) => cell.width);
-    if (Math.max(...widths) - Math.min(...widths) > 1) found.push(`unequal segments: ${name(group)}`);
-    const [tops, lefts] = [new Set(cells.map(({ top }) => Math.round(top))), new Set(cells.map(({ left }) => Math.round(left)))];
-    if (tops.size > 1 && lefts.size > 1) found.push(`the segments wrapped: ${name(group)}`);
-    // A word that is cut across two lines has a client rect on each. Only a space may end a line.
-    for (const cell of group.querySelectorAll("[role=radio]")) {
-      if (!seen(cell)) continue;
-      const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-      while (words.nextNode()) {
-        const { currentNode: node } = words;
-        for (const { 0: word, index } of (node.textContent ?? "").matchAll(/\S+/g)) {
-          const range = document.createRange();
-          range.setStart(node, index);
-          range.setEnd(node, index + word.length);
-          if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.push(`a word is broken across lines: "${word}" in ${name(group)}`);
-        }
-      }
-    }
-  }
-  return found;
-}
-/* oxlint-enable unicorn/consistent-function-scoping */
 
 async function axeDefects(page: Page): Promise<string[]> {
   await page.evaluate(axe.source);
@@ -200,23 +65,34 @@ const settle = (page: Page): Promise<void> =>
     for (let frames = 0; frames < 240 && still < 5; frames += 1) {
       await frame();
       const now = places();
-      still = now === last && document.getAnimations().every(({ playState, effect }) => playState !== "running" || effect?.getTiming().iterations === Number.POSITIVE_INFINITY) ? still + 1 : 0;
+      still = now === last && document.getAnimations().every(({ playState, effect, timeline }) => playState !== "running" || timeline !== document.timeline || effect?.getTiming().iterations === Number.POSITIVE_INFINITY) ? still + 1 : 0;
       last = now;
     }
   });
 /* oxlint-enable unicorn/consistent-function-scoping */
 
+/** Ends a journey. Every state it passed through has to stand clean, whatever the test was about. */
+async function close(page: Page): Promise<void> {
+  expect(await journeys.get(page)?.found()).toEqual([]);
+  await page.context().close();
+}
+
 type Found = Partial<Record<SkinName, string[]>>;
 
-/** The page in every skin. A skin with nothing wrong is left out, so `{}` is a pass. */
+async function wear(page: Page, skin: SkinName): Promise<void> {
+  await page.evaluate((name) => {
+    document.documentElement.dataset["skin"] = name;
+  }, skin);
+  await settle(page);
+}
+
+/** The page in every skin, left in the one it came in. A skin with nothing wrong is left out, so `{}` is a pass. */
 async function audit(page: Page, state: string): Promise<Found> {
   const found: Found = {};
+  const worn = await page.evaluate(() => document.documentElement.dataset["skin"] as SkinName);
   for (const skin of SKIN_NAMES) {
-    await page.evaluate((name) => {
-      document.documentElement.dataset["skin"] = name;
-    }, skin);
-    await settle(page);
-    const defects = [...(await page.evaluate(layoutDefects)), ...(await axeDefects(page))];
+    await wear(page, skin);
+    const defects = [...(await checkPage(page, CORNERS)), ...(await axeDefects(page))];
     if (defects.length > 0) found[skin] = defects;
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true });
@@ -224,6 +100,7 @@ async function audit(page: Page, state: string): Promise<Found> {
       await page.screenshot({ path: join(SHOTS, `${state}-${width}-${skin}.png`), fullPage: state === "page" });
     }
   }
+  await wear(page, worn);
   return found;
 }
 
@@ -242,7 +119,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     test.concurrent(`every component stands clean at ${screen} width in every skin`, async () => {
       const page = await open(screen);
       expect(await audit(page, "page")).toEqual({});
-      await page.context().close();
+      await close(page);
     }, SLOW);
 
     // admits: integration: what opens is placed by script against the screen, so it has its own overflow, scrim and contrast.
@@ -288,7 +165,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await page.getByText("Payment refused").first().waitFor();
       await look("armed-and-toasts");
       expect(states).toEqual({});
-      await page.context().close();
+      await close(page);
     }, SLOW);
   }
 
@@ -297,7 +174,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     const page = await open("desktop");
     const shown = await page.locator("[data-specimen]").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset["specimen"]));
     expect(shown.toSorted()).toEqual(ITEMS.filter(({ type }) => type === "registry:ui").map(({ name }) => name).toSorted());
-    await page.context().close();
+    await close(page);
   }, SLOW);
 
   // admits: integration: focus moving into a modal and back to what opened it exists only in a browser.
@@ -311,7 +188,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
     expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
-    await page.context().close();
+    await close(page);
   }, SLOW);
 
   // admits: integration: whether the page moves, what a tap focuses and what fits above the keys exist only in a browser.
@@ -384,7 +261,6 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     expect(await from.innerText()).toBe("London Euston (EUS)");
     await focused();
 
-    // Last, because it leaves the page in another skin.
     await page.evaluate(() => {
       Reflect.deleteProperty(visualViewport ?? {}, "height");
       Reflect.deleteProperty(visualViewport ?? {}, "offsetTop");
@@ -394,7 +270,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await picker.waitFor();
     expect(await audit(page, "picker-keyboard")).toEqual({});
     expect(errors).toEqual([]);
-    await page.context().close();
+    await close(page);
   }, SLOW);
 
   // admits: integration: typing, the highlighted option and what the field holds after it run through a real input.
@@ -410,7 +286,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await from.press("Escape");
     await from.blur();
     expect(await from.inputValue()).toBe("London Euston (EUS)");
-    await page.context().close();
+    await close(page);
   }, SLOW);
 
   // admits: integration: the second press has to do nothing until the first, whatever the markup says.
@@ -424,7 +300,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await fire.click();
     await guard.getByText("Released 1 time").waitFor();
     expect(await fire.isDisabled()).toBe(true);
-    await page.context().close();
+    await close(page);
   }, SLOW);
 
   // admits: integration: the script in the head, storage and the address only meet in a browser.
@@ -441,20 +317,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     expect(new URL(page.url()).searchParams.get("skin")).toBe("fluid");
     await page.goto(`${HOME}?skin=nonsense`);
     expect(await skin()).toBe("fluid");
-    await page.context().close();
-  }, SLOW);
-
-  // admits: integration: a check that has never been seen to fail may never fire, and a cut word is only seen as client rects.
-  test.concurrent("a word cut across two lines is found", async () => {
-    const page = await open("desktop");
-    await page.evaluate(() => {
-      document.body.insertAdjacentHTML(
-        "beforeend",
-        '<div role="radiogroup" aria-label="Narrow" style="width:40px"><span role="radio" aria-checked="true" style="display:block;overflow-wrap:anywhere">Sibylline</span></div>',
-      );
-    });
-    expect(await page.evaluate(layoutDefects)).toContainEqual(expect.stringContaining('a word is broken across lines: "Sibylline"'));
-    await page.context().close();
+    await close(page);
   }, SLOW);
 
   // admits: integration: the clipboard is the browser's, and the label must follow what it did.
@@ -464,6 +327,6 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await specimen.getByRole("button").click();
     await specimen.getByRole("status").filter({ hasText: "Copied" }).waitFor();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bunx shadcn add @sibylline/button");
-    await page.context().close();
+    await close(page);
   }, SLOW);
 });

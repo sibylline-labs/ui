@@ -11,9 +11,11 @@ Sibylline UI is a **public, MIT-licensed** design system: React components, type
 | `packages/ui/src/tokens/css.ts` | Turns the skins into `tokens.gen.css` and `theme.gen.css` |
 | `packages/ui/src/tokens/proofs.ts` | The contrast pairs every skin must hold |
 | `packages/ui/src/inline.ts` | `@sibylline-labs/ui/inline`, for single-file cards |
+| `packages/ui/src/testing.ts` | `@sibylline-labs/ui/testing`, the page checks that apps run in their browser tests |
 | `apps/registry/` | The Worker: the showcase at `/` and the registry at `/r/{name}.json` |
 | `apps/registry/scripts/registry.ts` | Turns the component sources into registry items |
 | `apps/registry/test/layout.test.ts` | The browser gate: three widths, four skins, axe-core |
+| `apps/registry/test/page-checks.test.ts` | Each page check against a broken page and the same page put right. A new check needs both |
 | `rules/`, `rule-tests/` | ast-grep rules and their cases |
 
 ## Strict Rules

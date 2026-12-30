@@ -1,0 +1,361 @@
+/**
+ * `@sibylline-labs/ui/testing`: checks a browser test runs on any page to find what looks broken.
+ *
+ *   const watched = await watch(page);            // once, before the first `goto`
+ *   ...                                           // the journey, written as usual
+ *   expect(await watched.found()).toEqual([]);    // every state the journey passed through
+ *
+ * `checkPage` measures one state. `watch` measures the state left by each tap and key press, and reports anything
+ * behind a dialog, list or menu that moved or went missing when it opened.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "playwright-core";
+
+export interface CheckOptions {
+  /** The largest corner radius the design allows, in pixels. Without one, only a fully rounded box is reported. */
+  readonly maxRadius?: number;
+}
+
+export interface WatchOptions extends CheckOptions {
+  /** A directory to write a picture of each state to. Chromium only. */
+  readonly frames?: string;
+}
+
+export interface Watched {
+  /** Checks the state as it stands now, then returns every defect found since `watch`, each named once with the step before it. */
+  found(): Promise<string[]>;
+  /** How many states have been checked. */
+  readonly states: () => number;
+}
+
+const REPORT = "__sibyllinePageCheck";
+
+interface Result {
+  readonly step: string;
+  /** When, in milliseconds since the epoch, so a picture can be matched to it. */
+  readonly at: number;
+  readonly found: readonly string[];
+}
+
+/* oxlint-disable unicorn/consistent-function-scoping */
+
+/** What is wrong with the page as it stands. It runs in the page, so its helpers live inside it. */
+function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = []): string[] {
+  const found = new Set<string>();
+  const width = document.documentElement.clientWidth;
+  const squash = (text: string | null | undefined) => (text ?? "").trim().replaceAll(/\s+/g, " ");
+  const name = (el: Element) => `<${el.tagName.toLowerCase()}> "${squash(el.getAttribute("aria-label") ?? el.textContent).slice(0, 40)}"`;
+  const up = (el: Element, is: (style: CSSStyleDeclaration) => boolean): Element | null => {
+    for (let at: Element | null = el; at; at = at.parentElement) if (is(getComputedStyle(at))) return at;
+    return null;
+  };
+  // What is open over the page, or pinned to the screen, lies over the rest on purpose. Each is judged by itself.
+  const layer = (el: Element) => el.closest(":popover-open, :modal") ?? up(el, ({ position }) => position === "fixed" || position === "sticky") ?? document.body;
+  // What is on its way somewhere is judged when it arrives. Everything else is judged now.
+  // An animation tied to a scroll position is not on its way: it runs for as long as it exists.
+  const PLACE = /^(transform|translate|scale|rotate|top|right|bottom|left|inset|width|height|margin|padding|max|min|flex|grid|gap)/;
+  const moving = [...landing, ...document.getAnimations().flatMap(({ playState, effect, timeline }) =>
+    playState === "running" && timeline === document.timeline && effect instanceof KeyframeEffect && effect.target && effect.getTiming().iterations !== Number.POSITIVE_INFINITY && effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => PLACE.test(key))) ? [effect.target] : [],
+  )];
+  const seen = (el: Element) =>
+    !moving.some((at) => at.contains(el)) &&
+    el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+    !up(el, ({ clipPath, clip, position }) => clipPath.startsWith("inset(50%") || clipPath.startsWith("inset(100%") || (position === "absolute" && /^rect\((0px,? ?){4}\)$|^rect\((1px,? ?){4}\)$/.test(clip)));
+  const clippedOut = (el: Element, box: DOMRect) => {
+    const clip = up(el, ({ overflowY, overflowX }) => /auto|scroll|hidden|clip/.test(overflowY + overflowX));
+    if (!clip || clip === document.body || clip === document.documentElement) return false;
+    const view = clip.getBoundingClientRect();
+    return box.bottom > view.bottom + 1 || box.top < view.top - 1 || box.left > view.right || box.right < view.left;
+  };
+
+  if (document.documentElement.scrollWidth > width) found.add(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`);
+
+  const outside = (box: DOMRect) => box.right > width + 1 || box.left < -1;
+  let foot = 0;
+  for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+    const box = el.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2 || !seen(el)) continue;
+    const style = getComputedStyle(el);
+    // What holds something off the screen is off it too, so only the outermost is named.
+    if (outside(box) && !(el instanceof SVGElement) && !(el.parentElement && el.parentElement !== document.body && outside(el.parentElement.getBoundingClientRect())) && !el.closest("[aria-hidden=true]") && !up(el, ({ overflowX }) => /auto|scroll/.test(overflowX))) found.add(`off the screen: ${name(el)}`);
+    const corner = style.borderTopLeftRadius;
+    const radius = corner.endsWith("%") ? (Number.parseFloat(corner) / 100) * Math.min(box.width, box.height) : Number.parseFloat(corner);
+    const [long, short] = [Math.max(box.width, box.height), Math.min(box.width, box.height)];
+    const rounded = maxRadius === undefined ? short >= 14 && long - short > 1 && radius >= short / 2 - 0.5 : radius > maxRadius || (corner.endsWith("%") && radius > 0 && long - short > 1);
+    if (rounded) found.add(`a pill (${corner}): ${name(el)}`);
+    // Typed text may run past its field. A label may not.
+    if (style.textOverflow !== "ellipsis" && (el.matches("select") || (el instanceof HTMLInputElement && el.value === "" && el.placeholder !== "")) && el.scrollWidth > el.clientWidth + 1) found.add(`its label is wider than it: ${name(el)}`);
+    if (el instanceof HTMLTableElement && el.parentElement && el.offsetWidth > el.parentElement.clientWidth + 1 && !/auto|scroll/.test(getComputedStyle(el.parentElement).overflowX)) found.add(`a table is wider than its box: ${name(el)}`);
+    const painted = el.matches("img, svg, canvas, video, button, input, select, textarea, footer") || style.backgroundImage !== "none";
+    if (painted && layer(el) === document.body && !clippedOut(el, box)) foot = Math.max(foot, box.bottom + scrollY);
+  }
+
+  for (const el of document.querySelectorAll("[role=dialog], [role=listbox], [data-slot=toast]")) {
+    if (!seen(el) || !up(el, ({ position }) => position === "fixed" || position === "absolute")) continue;
+    const box = el.getBoundingClientRect();
+    // A list with nothing in it has no height, and stands beside the message that says so.
+    if (squash(el.textContent) !== "" && (box.top < -1 || box.bottom > innerHeight + 1 || box.height < 2)) found.add(`opened off the screen: ${name(el)} at ${Math.round(box.left)}, ${Math.round(box.top)}, ${Math.round(box.width)} by ${Math.round(box.height)}px`);
+  }
+
+  // Controls, and each run of text, must not lie across one another.
+  const boxes: { el: Element; box: DOMRect; layer: Element }[] = [];
+  const add = (el: Element, box: DOMRect) => {
+    if (box.width > 1 && box.height > 1 && !clippedOut(el, box)) boxes.push({ el, box, layer: layer(el) });
+  };
+  for (const el of document.body.querySelectorAll("a, button, input:not([aria-hidden]), textarea, [role=option]")) if (seen(el)) add(el, el.getBoundingClientRect());
+  const repeats = new Map<string, number>();
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const { currentNode: node } = texts;
+    const el = node.parentElement;
+    if (!el || !node.textContent?.trim() || el.closest("script, style, noscript") || !seen(el)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const box = range.getBoundingClientRect();
+    add(el, box);
+    const control = el.closest("button, [role=option], [role=tab], [role=radio]");
+    const edge = control?.getBoundingClientRect();
+    if (control && edge && getComputedStyle(el).textOverflow !== "ellipsis" && (box.right > edge.right + 1 || box.left < edge.left - 1)) found.add(`its label is wider than it: ${name(control)}`);
+    if (layer(el) === document.body && !clippedOut(el, box)) foot = Math.max(foot, box.bottom + scrollY);
+
+    // A word that is cut across two lines has a client rect on each. Only a space or a hyphen may end a line.
+    if (!el.closest("h1, h2, h3, h4, button, a, label, th, [role=tab], [role=radio]") || getComputedStyle(el).hyphens === "auto") continue;
+    for (const { 0: word, index } of node.textContent.matchAll(/(?<![^\s(])[\p{L}'’]{3,24}(?=$|[\s.,;:!?)-])/gu)) {
+      range.setStart(node, index);
+      range.setEnd(node, index + word.length);
+      if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.add(`a word is broken across lines: "${word}" in ${name(el)}`);
+    }
+  }
+  boxes.sort((a, b) => a.box.top - b.box.top);
+  boxes.forEach((a, i) => {
+    for (const b of boxes.slice(i + 1)) {
+      if (b.box.top >= a.box.bottom) break;
+      const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+      const down = Math.min(a.box.bottom, b.box.bottom) - b.box.top;
+      if (across <= 2 || down <= Math.min(a.box.height, b.box.height) * 0.25) continue;
+      if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      // The arrow of a combobox lies in the end of its field, which keeps that room clear.
+      const field = [a, b].find(({ el }) => el.matches("[data-slot=combobox-input]"));
+      if (field?.el.parentElement?.contains(a.el) && field.el.parentElement.contains(b.el)) continue;
+      // Runs of one paragraph share its lines.
+      if (a.el.closest("p, dt, dd, li, h1, h2, h3, h4, code, pre, label, button, a")?.contains(b.el) || b.el.closest("p, dt, dd, li, h1, h2, h3, h4, code, pre, label, button, a")?.contains(a.el)) continue;
+      found.add(`overlap: ${name(a.el)} and ${name(b.el)}`);
+    }
+  });
+
+  // One message said once for each row it applies to.
+  for (const el of document.querySelectorAll("p, [role=alert], [role=status]")) {
+    const text = squash(el.textContent);
+    if (text.length > 60 && seen(el) && !el.querySelector("p")) repeats.set(text, (repeats.get(text) ?? 0) + 1);
+  }
+  for (const [text, times] of repeats) if (times > 2) found.add(`the same sentence ${times} times: "${text.slice(0, 40)}"`);
+
+  const past = Math.round(document.documentElement.scrollHeight - Math.max(foot, innerHeight));
+  if (foot > 0 && past > 160) found.add(`the page runs ${past}px past its last content`);
+
+  // An inline-block of no height sits on the baseline, so its foot is where the figures stand.
+  const baseline = (el: Element) => {
+    const mark = el.appendChild(document.createElement("span"));
+    mark.style.display = "inline-block";
+    const { bottom } = mark.getBoundingClientRect();
+    mark.remove();
+    return bottom;
+  };
+  for (const strip of document.querySelectorAll("dl:has([data-metric])")) {
+    const rows = new Map<number, number[]>();
+    for (const value of strip.querySelectorAll("[data-metric]")) {
+      const top = Math.round(value.parentElement?.getBoundingClientRect().top ?? 0);
+      rows.set(top, [...(rows.get(top) ?? []), baseline(value)]);
+    }
+    for (const row of rows.values()) if (Math.max(...row) - Math.min(...row) > 0.5) found.add(`figures off one baseline: ${row.join(", ")}`);
+  }
+
+  // Cells of one row start their text at one distance from their edge. The first may sit flush, and a centred cell has no such edge.
+  for (const row of document.querySelectorAll("dl, ul, ol, div")) {
+    if (row.childElementCount < 3 || row.childElementCount > 8) continue;
+    const cells = [...row.children].filter(seen).map((el) => ({ el, box: el.getBoundingClientRect() }));
+    const [first, second] = cells;
+    if (!first || !second || cells.length < 4 || cells.some(({ box }) => Math.abs(box.top - first.box.top) > 2 || box.width < 60 || Math.abs(box.width - second.box.width) > 3)) continue;
+    const insets = cells.slice(1).map(({ el, box }) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const runs = [...range.getClientRects()].filter(({ width: run }) => run > 1 && run < box.width - 1);
+      if (runs.length === 0) return Number.NaN;
+      const [left, right] = [Math.min(...runs.map((run) => run.left)) - box.left, box.right - Math.max(...runs.map((run) => run.right))];
+      return Math.abs(left - right) < 3 ? Number.NaN : left;
+    });
+    if (insets.some(Number.isNaN)) continue;
+    if (Math.max(...insets) - Math.min(...insets) > 4) found.add(`uneven inset across a row: ${insets.map(Math.round).join(", ")}px from ${name(second.el)}`);
+  }
+
+  for (const group of document.querySelectorAll("[role=radiogroup], [role=tablist]")) {
+    const cells = [...group.querySelectorAll("[role=radio], [role=tab]")].filter(seen).map((cell) => cell.getBoundingClientRect());
+    if (cells.length < 2) continue;
+    const widths = cells.map((cell) => cell.width);
+    if ((group.matches("[role=radiogroup]") || getComputedStyle(group).display === "grid") && Math.max(...widths) - Math.min(...widths) > 1.5) found.add(`unequal segments: ${name(group)}`);
+    const [tops, lefts] = [new Set(cells.map(({ top }) => Math.round(top))), new Set(cells.map(({ left }) => Math.round(left)))];
+    if (tops.size > 1 && lefts.size > 1) found.add(`the segments wrapped: ${name(group)}`);
+  }
+  return [...found];
+}
+
+/** Listens for each tap and key press, and reports the state the one before it left. It runs in the page. */
+function observe(defects: typeof pageDefects, settings: CheckOptions, report: string): void {
+  const page = window as unknown as Record<string, unknown> & { [key: string]: (result: unknown) => void };
+  const flag = `${report}Check`;
+  if (page[flag]) return;
+  const LAYER = ":popover-open, :modal, [role=dialog], [role=alertdialog], [role=listbox], [role=menu]";
+  const over = (el: Element) => {
+    if (el.matches(":popover-open, :modal")) return true;
+    for (let at: Element | null = el; at; at = at.parentElement) if (/fixed|absolute/.test(getComputedStyle(at).position)) return true;
+    return false;
+  };
+  const open = () => [...document.querySelectorAll(LAYER)].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height > 1 && over(el));
+  const label = (el: Element) => (el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.textContent ?? "").trim().replaceAll(/\s+/g, " ").slice(0, 40);
+  const title = (el: Element) => `<${el.tagName.toLowerCase()}> "${label(el)}"`;
+  interface Place { el: Element; title: string; x: number; y: number; w: number; h: number }
+  interface Mark { step: string; layers: Set<Element>; places: Place[]; x: number; y: number; view: string }
+  const places = (layers: Element[]): Place[] =>
+    [...document.querySelectorAll("button, a, input, select, textarea, label, h1, h2, h3, h4, p, img")]
+      .filter((el) => el.checkVisibility() && !layers.some((at) => at.contains(el)))
+      .map((el) => ({ el, title: title(el), box: el.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 1 && box.height > 1)
+      .map(({ el, title: named, box }) => ({ el, title: named, x: box.x, y: box.y, w: box.width, h: box.height }));
+  const mark = (step: string): Mark => {
+    const layers = open();
+    return { step, layers: new Set(layers), places: places(layers), x: scrollX, y: scrollY, view: `${innerWidth}x${innerHeight}` };
+  };
+  const OPENED = "the page opened";
+  let last = mark(OPENED);
+
+  /** Nothing behind what has just opened may move, go missing, or be taken into it. */
+  const disturbed = (): string[] => {
+    const layers = open();
+    const opened = layers.filter((el) => !last.layers.has(el));
+    // A page still loading moves by itself, and one that a keyboard has shortened may lay out again.
+    if (opened.length === 0 || last.step === OPENED || last.view !== `${innerWidth}x${innerHeight}`) return [];
+    const now = places(layers);
+    const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+    const lost: string[] = [];
+    let moved: string | undefined;
+    for (const was of last.places) {
+      const box = was.el.getBoundingClientRect();
+      const there = was.el.isConnected && was.el.checkVisibility() && box.width > 1 && box.height > 1;
+      if (there && !opened.some((at) => at.contains(was.el))) {
+        // Still on the screen, or still on the page after a scroll: either way it has not moved.
+        const still = (near(box.x, was.x) && near(box.y, was.y)) || (near(box.x + scrollX, was.x + last.x) && near(box.y + scrollY, was.y + last.y));
+        if (!still) moved ??= `${was.title} by ${Math.round(box.x - was.x)}, ${Math.round(box.y - was.y)}px`;
+      } else if (!now.some(({ el, x, y, w, h }) => el.tagName === was.el.tagName && near(x, was.x) && near(y, was.y) && near(w, was.w) && near(h, was.h))) {
+        lost.push(was.title);
+      }
+    }
+    const what = title(opened.find((el) => el.hasAttribute("aria-label")) ?? (opened[0] as Element));
+    return [...lost.slice(0, 3).map((it) => `opening ${what} took away ${it}`), ...(moved ? [`opening ${what} moved ${moved}`] : [])];
+  };
+  // What opens is laid out somewhere off the screen before it is put in its place, and nobody sees it there.
+  const landed = new Map<Element, { box: string; frames: number; since: number }>();
+  const track = () => {
+    const layers = open();
+    for (const el of landed.keys()) if (!layers.includes(el)) landed.delete(el);
+    for (const el of layers) {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const box = `${x} ${y} ${width} ${height}`;
+      const was = landed.get(el);
+      landed.set(el, was?.box === box ? { ...was, frames: was.frames + 1 } : { box, frames: 0, since: was?.since ?? Date.now() });
+    }
+    requestAnimationFrame(track);
+  };
+  track();
+  const landing = () =>
+    open().filter((el) => {
+      const { frames, since } = landed.get(el) ?? { frames: 0, since: Date.now() };
+      const { top, bottom } = el.getBoundingClientRect();
+      return frames < 2 || ((bottom <= 0 || top >= innerHeight) && Date.now() - since < 500);
+    });
+  const check = (next: string): Result => {
+    const result = { step: last.step, at: Date.now(), found: [...disturbed(), ...defects(settings, landing())] };
+    last = mark(next);
+    return result;
+  };
+  page[flag] = check as never;
+
+  let typed = 0;
+  window.addEventListener("pointerdown", ({ target }) => page[report]?.(check(target instanceof Element ? `a tap on ${title(target.closest("button, a, input, label, [role]") ?? target)}` : "a tap")), { capture: true });
+  window.addEventListener("keydown", ({ key }) => {
+    // Letters of one word are one step.
+    const run = key.length === 1 && Date.now() - typed < 400;
+    typed = key.length === 1 ? Date.now() : 0;
+    if (!run) page[report]?.(check(key.length === 1 ? "typing" : `pressing ${key}`));
+  }, { capture: true });
+  window.addEventListener("keydown", (event) => {
+    if (/^[\p{L}\d]$/u.test(event.key) && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && document.activeElement === document.body) {
+      page[report]?.({ step: last.step, at: Date.now(), found: [`"${event.key}" was typed with nothing focused`] });
+    }
+  });
+}
+/* oxlint-enable unicorn/consistent-function-scoping */
+
+/** Everything that looks broken on the page once it is still. An empty list is a pass. */
+export async function checkPage(page: Pick<Page, "evaluate">, options: CheckOptions = {}): Promise<string[]> {
+  await settled(page);
+  return page.evaluate(`(${pageDefects.toString()})(${JSON.stringify(options)})`);
+}
+
+/** Keeps the last picture the browser painted. A screenshot taken during a scroll shows a gap that is not on the page. */
+async function film(page: Page, directory: string): Promise<(step: string, at: number) => void> {
+  mkdirSync(directory, { recursive: true });
+  const session = await page.context().newCDPSession(page);
+  let painted: { data: string; at: number }[] = [];
+  session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+    painted.push({ data, at: (metadata.timestamp ?? 0) * 1000 });
+    void session.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+  });
+  await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+  let taken = 0;
+  return (step, at) => {
+    const upto = painted.filter((frame) => frame.at <= at + 20);
+    const frame = upto.at(-1) ?? painted[0];
+    if (!frame) return;
+    painted = painted.slice(Math.max(0, upto.length - 1));
+    taken += 1;
+    const slug = step.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replaceAll(/^-|-$/g, "").slice(0, 60);
+    writeFileSync(join(directory, `${String(taken).padStart(3, "0")}-${slug}.png`), Buffer.from(frame.data, "base64"));
+  };
+}
+
+/** Checks the page after every tap and key press from now on, across navigations. */
+export async function watch(page: Page, { frames, ...options }: WatchOptions = {}): Promise<Watched> {
+  let states = 0;
+  const defects = new Map<string, string>();
+  const shoot = frames ? await film(page, frames) : undefined;
+  const take = (result: Result) => {
+    states += 1;
+    shoot?.(result.step, result.at);
+    for (const defect of result.found) if (!defects.has(defect)) defects.set(defect, `after ${result.step}: ${defect}`);
+  };
+  await page.exposeBinding(REPORT, ({ frame }, result) => {
+    if (frame === page.mainFrame()) take(result);
+  });
+  const script = `(${observe.toString()})(${pageDefects.toString()}, ${JSON.stringify(options)}, ${JSON.stringify(REPORT)})`;
+  await page.addInitScript(`addEventListener("DOMContentLoaded", () => ${script})`);
+  await page.evaluate(`document.body && ${script}`);
+  return {
+    states: () => states,
+    async found() {
+      await settled(page);
+      take(await page.evaluate(`window[${JSON.stringify(`${REPORT}Check`)}]("the last step")`));
+      return [...defects.values()];
+    },
+  };
+}
+
+/** Waits until nothing on the page has moved for a few frames. */
+const settled = (page: Pick<Page, "evaluate">): Promise<void> =>
+  page.evaluate(async () => {
+    let still = 0;
+    for (let frames = 0; frames < 240 && still < 5; frames += 1) {
+      await new Promise((painted) => requestAnimationFrame(painted));
+      still = document.getAnimations().some(({ playState, effect, timeline }) => playState === "running" && timeline === document.timeline && effect?.getTiming().iterations !== Number.POSITIVE_INFINITY) ? 0 : still + 1;
+    }
+  });

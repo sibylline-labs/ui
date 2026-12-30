@@ -121,12 +121,44 @@ A register is a ground with the text, lines, actions and status colours that are
 | `@sibylline-labs/ui/styles.css` | The same without Tailwind |
 | `@sibylline-labs/ui/inline` | One skin's CSS and fonts as text, for a card in a single HTML file. Build time only, no dependencies |
 | `@sibylline-labs/ui/fonts` | `loadFaces`, which the card calls in the browser |
+| `@sibylline-labs/ui/testing` | `watch` and `checkPage`, which find what looks broken in a Playwright test. Needs `playwright-core` |
 
 ```ts
 import { cardStyles, faceBlocks } from "@sibylline-labs/ui/inline";
 
 const html = `<style>${await cardStyles("fluid")}</style>${await faceBlocks("fluid")}`;
 ```
+
+## Page checks
+
+Call `watch` once in a Playwright test, before the page loads. It checks every state the journey passes through: after each tap and each key press, and again at the end.
+
+```ts
+import { watch } from "@sibylline-labs/ui/testing";
+
+const watched = await watch(page);
+await page.goto(url);
+// the journey, written as usual
+expect(await watched.found()).toEqual([]);
+```
+
+| It finds | For example |
+|---|---|
+| Something behind a dialog, list or menu that moved or went missing when it opened | `after a tap on <button> "From": opening <div> "Stations" took away <input> "Station"` |
+| A page wider than the screen, or content off it | `the page scrolls sideways: 640 > 390` |
+| Text or controls lying across one another | `overlap: <dd> "https://example.com/…" and <dd> "Harness"` |
+| A label wider than its control, a word cut in two, a pill | `a word is broken across lines: "Sibylline" in <h1> "Sibylline"` |
+| One cell of a row that starts its text elsewhere, figures off one baseline, unequal segments | `uneven inset across a row: 20, 0, 20px from <p> "Filed 440"` |
+| One long sentence three or more times | `the same sentence 4 times: "This account could not be read, because"` |
+| A page that scrolls well past its content | `the page runs 556px past its last content` |
+| Letters typed with nothing focused | `"y" was typed with nothing focused` |
+
+- `maxRadius` reports any corner larger than it. Without it, only a fully rounded box counts as a pill.
+- `frames` names a directory for a picture of each state. It needs Chromium.
+- `checkPage(page)` checks one state, for a test that has no journey.
+- What is moving is left out until it arrives. The rest of the page is still checked.
+
+It measures, so it cannot tell you that a page is dull, that a button is missing, or that a line is two pixels too long. Look at the page as well.
 
 ## Contrast
 
@@ -142,7 +174,7 @@ bun run dev   # the showcase
 bun run ci    # every gate
 ```
 
-The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768, 1024 and 1280px in all four skins. It fails on sideways scroll, overlap, figures off one baseline, wrapped segments, a word cut across two lines, pill corners and any axe-core WCAG 2.2 AA violation. `UI_SHOTS=<directory>` also writes the screenshots.
+The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768, 1024 and 1280px in all four skins. It fails on anything the [page checks](#page-checks) find, in any state a journey passes through, and on any axe-core WCAG 2.2 AA violation. `page-checks.test.ts` holds each check to a small page that has the fault and the same page put right. `UI_SHOTS=<directory>` also writes the screenshots.
 
 To add a component: write it in `packages/ui/src/components/`, describe it in `apps/registry/scripts/registry.ts`, and show it in a `<Specimen>`. The build or the gate fails if one is missed.
 
