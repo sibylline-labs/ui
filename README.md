@@ -108,3 +108,15 @@ The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Go
 To add a component: write it in `packages/ui/src/components/`, describe it in `apps/registry/scripts/registry.ts`, and show it in a `<Specimen>`. The build or the gate fails if one is missed.
 
 Fonts are self-hosted under the SIL Open Font License. See [`packages/ui/src/fonts/README.md`](packages/ui/src/fonts/README.md).
+
+## Release
+
+Deploy the showcase and registry to `ui.sibylline.group` with the `cf` CLI. The account is chosen at run time and is never committed:
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<32-hex-id> bun scripts/deploy.ts            # build, deploy, then smoke the live domain
+CLOUDFLARE_ACCOUNT_ID=<32-hex-id> bun scripts/deploy.ts --dry-run  # build and validate only
+bun scripts/deploy.ts --smoke-only                                 # only check the live domain
+```
+
+Publish the package by pushing a `v*` tag. `.github/workflows/release.yml` runs the gates, then publishes `@sibylline-labs/ui` to npm through trusted publishing (OIDC), with no stored token. A tag with a hyphen (`v0.2.0-rc.1`) publishes under the `next` dist-tag.
