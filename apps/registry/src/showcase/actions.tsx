@@ -1,6 +1,7 @@
 import { ArmedInterlock, Button, buttonVariants, CopyButton, SegmentedControl, Tabs, toast, Toaster } from "@sibylline-labs/ui";
 import { ArrowRight, Settings } from "lucide-react";
 import { useState } from "react";
+import { PaletteSpecimen } from "./palette.tsx";
 import { Section, Specimen, Specimens } from "./specimen.tsx";
 
 const VIEWS = [
@@ -53,12 +54,15 @@ export function Actions() {
             </a>
           </div>
         </Specimen>
+        <Specimen of="command-palette">
+          <PaletteSpecimen />
+        </Specimen>
         <Specimen of="copy-button">
           <pre className="reg-night whitespace-pre-wrap rounded-md p-4 type-code [overflow-wrap:anywhere]">
-            <code>bunx shadcn add @sibylline/button</code>
+            <code>bunx shadcn add @sibylline-labs/button</code>
           </pre>
           <div>
-            <CopyButton text="bunx shadcn add @sibylline/button">Copy command</CopyButton>
+            <CopyButton text="bunx shadcn add @sibylline-labs/button">Copy command</CopyButton>
           </div>
         </Specimen>
         <Specimen of="segmented-control">

@@ -12,7 +12,7 @@ const HEADERS = {
 
 const INDEX = {
   $schema: "https://ui.shadcn.com/schema/registry.json",
-  name: "sibylline",
+  name: "sibylline-labs",
   homepage: "https://ui.sibylline.group",
   items: ITEMS.map((item) => ({ ...item, files: item.files.map((file) => ({ ...file, content: undefined })) })),
 };

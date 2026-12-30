@@ -14,7 +14,7 @@ Sibylline UI is a **public, MIT-licensed** design system: React components, type
 | `packages/ui/src/testing.ts` | `@sibylline-labs/ui/testing`, the page checks that apps run in their browser tests |
 | `apps/registry/` | The Worker: the showcase at `/` and the registry at `/r/{name}.json` |
 | `apps/registry/scripts/registry.ts` | Turns the component sources into registry items |
-| `apps/registry/test/layout.test.ts` | The browser gate: three widths, four skins, axe-core |
+| `apps/registry/test/layout.test.ts` | The browser gate: four widths, four skins, axe-core |
 | `apps/registry/test/page-checks.test.ts` | Each page check against a broken page and the same page put right. A new check needs both |
 | `rules/`, `rule-tests/` | ast-grep rules and their cases |
 

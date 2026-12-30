@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { registryResponse } from "../src/registry.ts";
 
 const get = (path: string, method = "GET") => registryResponse(new Request(`https://ui.test${path}`, { method }));
@@ -57,4 +59,21 @@ test("the fonts item carries every face's bytes and each licence", async () => {
   expect(file.content.match(/url\("data:font\/woff2;base64,[A-Za-z0-9+/=]{1000,}"\)/g)).toHaveLength(4);
   expect(file.content).toContain("SIL OPEN FONT LICENSE Version 1.1");
   expect(file.content).not.toMatch(/url\("(?!data:)/);
+});
+
+// admits: integration: a command under a name we do not own installs whatever its owner puts there, and prose, JSON and JSX all print it.
+test("every install command names @sibylline-labs, in what we ship and in what we serve", async () => {
+  const root = join(import.meta.dir, "../../..");
+  const shipped = ["*.md", "packages/ui/*.md", "packages/ui/src/**/*.{ts,tsx,css,md}", "apps/registry/src/**/*.{ts,tsx,json}", "apps/registry/scripts/*.ts"];
+  const paths = shipped.flatMap((glob) => [...new Bun.Glob(glob).scanSync(root)]);
+  expect(paths).toContain("README.md");
+  expect(paths).toContain("apps/registry/src/showcase/actions.tsx");
+  // The alias on its own, as `components.json` writes it, or with an item after it.
+  const unowned = /@sibylline(?![\w-])/;
+  expect(paths.filter((path) => unowned.test(readFileSync(join(root, path), "utf8")))).toEqual([]);
+  const { items, name } = await item("registry");
+  expect(name).toBe("sibylline-labs");
+  for (const one of items) expect(JSON.stringify(await item(one.name))).not.toMatch(unowned);
+  expect(readFileSync(join(root, "README.md"), "utf8")).toContain('"@sibylline-labs": "https://ui.sibylline.group/r/{name}.json"');
+  for (const added of ["command-palette", "sibylline-command"]) expect((await item(added)).files[0].content).toContain("rankCommands");
 });

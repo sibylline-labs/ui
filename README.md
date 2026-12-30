@@ -1,6 +1,6 @@
 # Sibylline UI (`@sibylline-labs/ui`)
 
-React components, design tokens and four switchable skins, on Tailwind CSS v4 and `@ui-sdk`. Contrast, layout and accessibility are proven in CI at three widths in every skin. MIT licensed.
+React components, design tokens and four switchable skins, on Tailwind CSS v4 and `@ui-sdk`. Contrast, layout and accessibility are proven in CI at four widths in every skin. MIT licensed.
 
 ## Use
 
@@ -26,7 +26,7 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 
 | Group | Components |
 |---|---|
-| Actions and navigation | `Button` `CopyButton` `SegmentedControl` `Tabs` `NavHeader` `SkinSwitcher` `ArmedInterlock` |
+| Actions and navigation | `Button` `CopyButton` `SegmentedControl` `Tabs` `NavHeader` `CommandPalette` `SkinSwitcher` `ArmedInterlock` |
 | Fields | `Field` `Input` `Textarea` `Select` `Combobox` `Checkbox` `Switch` |
 | Surfaces | `Card` `Band` `Banner` `Sheet` `Dialog` `Disclosure` |
 | Feedback and figures | `MetricStrip` `Badge` `Status` `Seal` `Ledger` `LedgerRow` `Toaster` |
@@ -60,6 +60,46 @@ export const Route = createRootRoute({
 
 Call it in one route of a page's chain. The router keeps the `links` of a route and of its parents, so calling it in both gives the page two canonical addresses.
 
+### Command palette
+
+Mount one palette near the root, beside `Toaster`. ⌘K or Ctrl+K opens it, and any part of the app gives it commands:
+
+```tsx
+import { CommandPalette, CommandPaletteTrigger, palette, Toaster, useCommandContext, useCommands } from "@sibylline-labs/ui";
+
+const COMMANDS = [
+  { id: "wallet", label: "Open wallet", group: "Go to", shortcut: "mod+e", onSelect: () => navigate("/wallet") },
+  { id: "station", label: "Departures from", group: "Trains", items: () => fetchStations() }, // a page of its own
+];
+
+function App() {
+  useCommands("app", COMMANDS);
+  return <><CommandPaletteTrigger /><Routes /><CommandPalette storageKey={`trains:${account.id}`} /><Toaster /></>;
+}
+
+function Booking({ booking }) {
+  useCommandContext({ scope: "bookings", focus: useMemo(() => ({ kind: "booking", id: booking.id, title: booking.route }), [booking]) });
+}
+```
+
+Where an app and a page inside it give a command the same `id`, or both name a scope, the page's stands. `palette` is the same palette from outside React: `palette.open()`, `palette.open("station")`, `palette.togglePin("wallet")`.
+
+| Key | Does |
+|---|---|
+| ⌘K | Opens the palette, over a dialog too, and inside it opens and shuts the Action Panel of the highlighted command |
+| ↵, ⇧↵ | Runs `onSelect`, or `onSecondarySelect` |
+| ⌘⇧P, ⌘⇧C | Pins the command, and copies its `copyText` or `cliCommand` |
+| ⌫ in an empty search | Goes back a page, to what was typed there |
+| Esc | Empties the search, then goes back a page, then closes. In the Action Panel it answers the panel first |
+
+The Action Panel has every one of these, for a phone and for a browser that keeps a key to itself, as Firefox does ⌘⇧P.
+
+With nothing typed, commands with `focusMatch` come first while something is in focus. Then come the pins, those whose `scope` is this page, the five used most of late, and the rest by `group`. A search ranks all of them by how well they match, and lifts the same ones. A use counts half as much after 72 hours. The Action Panel resets the ranking of one command or of all of them, and a pin stays until it is taken out.
+
+Pins and ranking are kept in `localStorage` under `storageKey`, for the last 250 commands used. Where storage is blocked they last as long as the page. A command's `id` is what they are kept by, so give it one that stays the same.
+
+`onSelect` may return a promise. The command shows that it is working and does not start twice. When it is done the palette closes, unless you have gone on to something else in it. When it fails its row says so, or a toast if you have left, and the error goes to `reportError`. The palette gives the focus back as it closes, so a command that moves it does so in a `setTimeout`. `actions` adds your own entries to the Action Panel, `keepOpen` leaves the palette open afterwards, and `labels` replaces its words. Copying is confirmed by a toast.
+
 ### Phones
 
 Give the page this viewport, which `documentMeta` includes:
@@ -70,18 +110,18 @@ Give the page this viewport, which `documentMeta` includes:
 
 With it, Chrome on Android resizes the page for the keyboard, so whatever is fixed to the foot of your page stays above the keys. Safari ignores it and lays the keyboard over the page. The components measure what is left in both.
 
-On a touch screen up to 640px wide, `Combobox` opens a picker that fills the screen above the keyboard, with the search focused. Its heading is `title`, else the `aria-label`, else the label of the `Field` around it. `closeLabel` and `clearLabel` name its two buttons. The field keeps its place on the page, as a button, while the picker is open.
+On a touch screen up to 640px wide, `Combobox` opens a picker that fills the screen above the keyboard, with the search focused. Its heading is `title`, else the `aria-label`, else the label of the `Field` around it. `closeLabel` and `clearLabel` name its two buttons. The field keeps its place on the page, as a button, while the picker is open. `CommandPalette` fills the screen in the same way.
 
 ### Copy the source instead
 
 Add the registry to your `components.json`, then install by name:
 
 ```json
-{ "registries": { "@sibylline": "https://ui.sibylline.group/r/{name}.json" } }
+{ "registries": { "@sibylline-labs": "https://ui.sibylline.group/r/{name}.json" } }
 ```
 
 ```bash
-bunx shadcn add @sibylline/combobox
+bunx shadcn add @sibylline-labs/combobox
 ```
 
 The tokens come with it, in `styles/sibylline-tokens.css` at the root of your project. Import them after Tailwind, and remove the `:root`, `.dark` and `@theme inline` blocks that shadcn wrote, because these tokens take their place:
@@ -92,7 +132,7 @@ The tokens come with it, in `styles/sibylline-tokens.css` at the root of your pr
 @import "../../styles/sibylline-tokens.css"; /* from src/styles */
 ```
 
-The faces come from `bunx shadcn add @sibylline/fonts`, which writes `styles/sibylline-fonts.css` with the three OFL faces inside it. Import it after the tokens. A page whose `font-src` is `'self'` without `data:` needs the files served from its own origin instead.
+The faces come from `bunx shadcn add @sibylline-labs/fonts`, which writes `styles/sibylline-fonts.css` with the three OFL faces inside it. Import it after the tokens. A page whose `font-src` is `'self'` without `data:` needs the files served from its own origin instead.
 
 | Skin | Character | Corners |
 |---|---|---|

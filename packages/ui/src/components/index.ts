@@ -6,6 +6,7 @@ export * from "./button.tsx";
 export * from "./card.tsx";
 export * from "./checkbox.tsx";
 export * from "./combobox.tsx";
+export * from "./command-palette.tsx";
 export * from "./copy-button.tsx";
 export * from "./dialog.tsx";
 export * from "./disclosure.tsx";
