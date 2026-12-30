@@ -1,12 +1,25 @@
-/** `bun run ci`: every gate a change must pass, in order, stopping at the first that fails. */
+/**
+ * Unified CI pipeline: `bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...> | --list | --help]`.
+ */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
-const ROOT = `${import.meta.dir}/..`;
+type Env = Record<string, string | undefined>;
+
+export interface GateOutput {
+  readonly exitCode: number;
+  readonly text: string;
+}
+
+interface Context {
+  readonly root: string;
+  readonly env: Env;
+}
 
 const RETIRED = /(^|\/)(wrangler\.(toml|jsonc?)|eris\.(ya?ml|config\.ts)|pragma(\.boundaries)?\.ya?ml)$|(^|\/)\.wrangler/i;
 const PRIVATE_PATH = /(^|\/)thoughts\//;
-/** Written in parts, so this file passes its own scan. */
+/** Written in parts so this file passes its own scan. */
 const PRIVATE_TEXT: readonly (readonly [string, RegExp])[] = [
   ["tracker key", new RegExp(`\\b(${["SKW", "FLUID", "ENG", "HYP", "SDK"].join("|")})-\\d+\\b`)],
   ["planning path", new RegExp(["thoughts", "shared"].join("/"))],
@@ -14,50 +27,150 @@ const PRIVATE_TEXT: readonly (readonly [string, RegExp])[] = [
   ["home directory", new RegExp(`/${"Users"}/[a-z]`)],
 ];
 
-/** Every file git tracks or would track, so an ignored build output is never scanned. */
-function files(): string[] {
-  const { stdout, status } = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" });
-  if (status !== 0) throw new Error("git ls-files failed, so the public scrub cannot run");
-  return stdout.split("\0").filter((path) => path !== "" && existsSync(`${ROOT}/${path}`));
+const bin = (name: string, dir: string): string => join(dir, "node_modules", ".bin", name);
+
+async function run({ root, env }: Context, cmd: readonly string[], cwd = root): Promise<GateOutput> {
+  try {
+    const proc = Bun.spawn([...cmd], { cwd, env: { ...env, NO_COLOR: "1" }, stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { exitCode, text: stdout + stderr };
+  } catch (error) {
+    return { exitCode: 127, text: `${cmd[0]}: not runnable (${error instanceof Error ? error.message : String(error)})\n` };
+  }
 }
 
-function scrub(): string[] {
-  return files().flatMap((path) => {
+/** Every file git tracks or would track, so an ignored build output is never scanned. */
+function files(root: string): string[] {
+  const { stdout, status } = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (status !== 0) throw new Error("git ls-files failed, so the public scrub cannot run");
+  return stdout.split("\0").filter((path) => path !== "" && existsSync(join(root, path)));
+}
+
+function checkPublicScrub(root: string): GateOutput {
+  const leaks = files(root).flatMap((path) => {
     const named = [
       ...(RETIRED.test(path) ? [`${path}: retired config (use pragma.ts and cloudflare.config.ts)`] : []),
       ...(PRIVATE_PATH.test(path) ? [`${path}: private planning directory`] : []),
     ];
     if (path.endsWith(".woff2") || path === "bun.lock") return named;
-    const text = readFileSync(`${ROOT}/${path}`, "utf8");
+    const text = readFileSync(join(root, path), "utf8");
     return [...named, ...PRIVATE_TEXT.filter(([, pattern]) => pattern.test(text)).map(([what]) => `${path}: ${what}`)];
   });
-}
-
-function step(name: string, ...command: [string, ...string[]]): void {
-  console.log(`==> ${name}`);
-  const { status } = spawnSync(command[0], command.slice(1), { stdio: "inherit", cwd: ROOT });
-  if (status !== 0) {
-    console.error(`FAIL: ${name} exited ${status ?? "on a signal"}`);
-    process.exit(status ?? 1);
+  if (leaks.length > 0) {
+    return { exitCode: 1, text: `${leaks.map((leak) => `  FAIL: ${leak}`).join("\n")}\n` };
   }
+  return { exitCode: 0, text: "  OK: public-scrub\n" };
 }
 
-console.log("==> public-scrub");
-const leaks = scrub();
-if (leaks.length > 0) {
-  for (const leak of leaks) console.error(`  FAIL: ${leak}`);
-  process.exit(1);
+/** `ast-grep test` exits 0 when a rule-test names a rule that does not exist, so that is read from its output. */
+export async function runAstGrepGate(root: string, env: Env): Promise<GateOutput> {
+  const ctx = { root, env };
+  const test = await run(ctx, ["ast-grep", "test", "-c", "sgconfig.yml", "--skip-snapshot-tests"]);
+  const orphan = test.text.includes("Configuration not found!");
+  const scan = await run(ctx, ["ast-grep", "scan", "-c", "sgconfig.yml"]);
+  return { exitCode: test.exitCode || (orphan ? 1 : scan.exitCode), text: test.text + scan.text };
 }
 
-step("ast-grep", "ast-grep", "scan");
-step("ast-grep-tests", "ast-grep", "test", "--skip-snapshot-tests");
-step("oxlint", "bunx", "oxlint", "--deny-warnings");
-step("pragma-lint", "bunx", "pragma", "lint", ".", "--strict");
-// Before the build, which would rewrite a stale sheet and hide it.
-step("generated-sheets", "bun", "test", "packages/ui/test/tokens.test.ts");
-step("build", "bun", "run", "build");
-step("cf-build", "bun", "run", "--cwd", "apps/registry", "build");
-step("typecheck", "bunx", "tsc", "--noEmit");
-// With a browser, so no more pages at once than a small runner can hold.
-step("test", "bun", "test", "--max-concurrency", "3", "packages", "apps");
-console.log("ALL CI GATES PASSED");
+const GATES = {
+  "public-scrub": async (ctx) => checkPublicScrub(ctx.root),
+  "ast-grep": (ctx) => runAstGrepGate(ctx.root, ctx.env),
+  oxlint: (ctx) => run(ctx, [bin("oxlint", ctx.root), "--deny-warnings"]),
+  "pragma-lint": (ctx) => run(ctx, [bin("pragma", ctx.root), "lint", ".", "--strict"]),
+  // Runs in the light phase so it finishes before `build`, which would rewrite a stale sheet and hide it.
+  "generated-sheets": (ctx) => run(ctx, [process.execPath, "test", "packages/ui/test/tokens.test.ts"]),
+  build: (ctx) => run(ctx, [process.execPath, "run", "build"]),
+  "cf-build": (ctx) => run(ctx, [process.execPath, "run", "--cwd", "apps/registry", "build"]),
+  typecheck: (ctx) => run(ctx, [bin("tsc", ctx.root), "--noEmit"]),
+  // With a browser, so no more pages at once than a small runner can hold.
+  test: (ctx) => run(ctx, [process.execPath, "test", "--max-concurrency", "3", "packages", "apps"]),
+} satisfies Record<string, (ctx: Context) => Promise<GateOutput>>;
+
+export type CiGateName = keyof typeof GATES;
+export const ALL_CI_GATES = Object.keys(GATES) as readonly CiGateName[];
+/** Build, typecheck, and browser test steps run one at a time in order after the parallel light gates. */
+const SERIAL: readonly CiGateName[] = ["build", "cf-build", "typecheck", "test"];
+
+export type ParsedCiArgs =
+  | { readonly ok: true; readonly mode: "all" | "only" | "skip"; readonly gates: readonly CiGateName[] }
+  | { readonly ok: true; readonly mode: "list" }
+  | { readonly ok: true; readonly mode: "help" }
+  | { readonly ok: false; readonly error: string };
+
+const USAGE = "usage: bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...> | --list | --help]";
+
+export function parseCiArgs(argv: readonly string[]): ParsedCiArgs {
+  if (argv.length === 0 || (argv.length === 1 && argv[0] === "--all")) {
+    return { ok: true, mode: "all", gates: ALL_CI_GATES };
+  }
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+    return { ok: true, mode: "help" };
+  }
+  if (argv.length === 1 && argv[0] === "--list") {
+    return { ok: true, mode: "list" };
+  }
+  const [flag, value, ...rest] = argv.length === 1 ? (argv[0] ?? "").split(/=(.*)/s, 2) : argv;
+  if ((flag !== "--only" && flag !== "--skip") || !value || rest.length > 0) {
+    return { ok: false, error: USAGE };
+  }
+  const names = value.split(",").map((name) => name.trim());
+  const unknown = names.filter((name) => !(ALL_CI_GATES as readonly string[]).includes(name));
+  if (unknown.length > 0) {
+    return { ok: false, error: `unknown gate ${unknown.map((name) => `'${name}'`).join(", ")} (expected: ${ALL_CI_GATES.join(", ")})` };
+  }
+  const mode = flag === "--only" ? "only" : "skip";
+  const gates = ALL_CI_GATES.filter((gate) => names.includes(gate) === (mode === "only"));
+  return gates.length > 0 ? { ok: true, mode, gates } : { ok: false, error: "no gate left to run" };
+}
+
+const gitStatus = (root: string): string =>
+  spawnSync("git", ["status", "--porcelain", "-uall"], { cwd: root, encoding: "utf8" }).stdout;
+
+const seconds = (since: number): string => `${((performance.now() - since) / 1000).toFixed(2)}s`;
+
+async function runPipeline(gates: readonly CiGateName[], ctx: Context): Promise<number> {
+  const before = gitStatus(ctx.root);
+  const started = performance.now();
+  const failed: CiGateName[] = [];
+  const runGate = async (gate: CiGateName): Promise<void> => {
+    const start = performance.now();
+    const { exitCode, text } = await GATES[gate](ctx);
+    if (exitCode !== 0) failed.push(gate);
+    console.log(`\n━━━ ${gate} (${exitCode === 0 ? "pass" : `FAIL exit=${exitCode}`}, ${seconds(start)})\n${text.trimEnd()}`);
+  };
+  await Promise.all(gates.filter((name) => !SERIAL.includes(name)).map(runGate));
+  for (const gate of gates.filter((name) => SERIAL.includes(name))) await runGate(gate);
+
+  const dirtied = gitStatus(ctx.root) !== before;
+  if (dirtied) console.log("\nci: a gate changed the working tree");
+  const notRun = ALL_CI_GATES.filter((gate) => !gates.includes(gate));
+  if (notRun.length > 0) console.log(`\nci: not run: ${notRun.join(", ")}`);
+  const ok = failed.length === 0 && !dirtied;
+  console.log(`\nci: ${ok ? "PASSED" : "FAILED"} (${gates.length} gate(s) in ${seconds(started)}${failed.length > 0 ? `; failed: ${failed.join(", ")}` : ""})`);
+  return ok ? 0 : 1;
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const parsed = parseCiArgs(argv);
+  if (!parsed.ok) {
+    console.error(`ci: ${parsed.error}`);
+    return 2;
+  }
+  if (parsed.mode === "help" || parsed.mode === "list") {
+    console.log(
+      parsed.mode === "help"
+        ? `${USAGE}\n\ngates:\n${ALL_CI_GATES.map((gate) => `  ${gate}${SERIAL.includes(gate) ? " (serial)" : ""}`).join("\n")}`
+        : ALL_CI_GATES.join("\n"),
+    );
+    return 0;
+  }
+  return runPipeline(parsed.gates, { root: join(import.meta.dir, ".."), env: process.env });
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
