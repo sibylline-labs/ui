@@ -171,6 +171,20 @@ describe.skipIf(browser === undefined)("the page checks", () => {
     expect(await type(true)).toEqual([]);
   }, SLOW);
 
+  // admits: integration: what a test leaves without a tap or a key is gone from the browser before the journey ends.
+  test.concurrent("a page the test only passes through is checked before it is left", async () => {
+    const page = await render("");
+    await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: HEAD + (new URL(route.request().url()).pathname === "/plans" ? '<button style="border-radius:999px">Show all</button>' : "<h1>Billing</h1>") }));
+    const watched = await watch(page);
+    await page.goto("https://northwind.example/plans");
+    await page.goto("https://northwind.example/billing");
+    await page.reload();
+    expect(await watched.found()).toEqual([expect.stringContaining("/plans, after the page opened: a pill (999px)")]);
+    // The page `render` opened, the plans, and the billing page before and after its reload.
+    expect(watched.states()).toBe(4);
+    await page.context().close();
+  }, SLOW);
+
   // admits: boundary-io: the pictures cross the browser's debugging protocol and the disk before anyone looks at them.
   test.concurrent("a picture is kept of each state, named for the step before it", async () => {
     const room = mkdtempSync(join(tmpdir(), "page-checks-"));

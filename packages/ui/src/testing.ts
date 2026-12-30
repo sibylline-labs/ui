@@ -5,8 +5,8 @@
  *   ...                                           // the journey, written as usual
  *   expect(await watched.found()).toEqual([]);    // every state the journey passed through
  *
- * `checkPage` measures one state. `watch` measures the state left by each tap and key press, and reports anything
- * behind a dialog, list or menu that moved or went missing when it opened.
+ * `checkPage` measures one state. `watch` measures the state left by each tap and key press, and each page before the
+ * test leaves it, and reports anything behind a dialog, list or menu that moved or went missing when it opened.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ export interface WatchOptions extends CheckOptions {
 }
 
 export interface Watched {
-  /** Checks the state as it stands now, then returns every defect found since `watch`, each named once with the step before it. */
+  /** Checks the state as it stands now, then returns every defect found since `watch`, each named once with its page and the step before it. */
   found(): Promise<string[]>;
   /** How many states have been checked. */
   readonly states: () => number;
@@ -36,6 +36,7 @@ export interface Watched {
 const REPORT = "__sibyllinePageCheck";
 
 interface Result {
+  readonly path: string;
   readonly step: string;
   /** When, in milliseconds since the epoch, so a picture can be matched to it. */
   readonly at: number;
@@ -323,7 +324,7 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
       return frames < 2 || ((bottom <= 0 || top >= innerHeight) && Date.now() - since < 500);
     });
   const check = (next: string): Result => {
-    const result = { step: last.step, at: Date.now(), found: [...disturbed(), ...defects(settings, landing())] };
+    const result = { path: location.pathname, step: last.step, at: Date.now(), found: [...disturbed(), ...defects(settings, landing())] };
     last = mark(next);
     return result;
   };
@@ -339,7 +340,7 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
   }, { capture: true });
   window.addEventListener("keydown", (event) => {
     if (/^[\p{L}\d]$/u.test(event.key) && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && document.activeElement === document.body) {
-      page[report]?.({ step: last.step, at: Date.now(), found: [`"${event.key}" was typed with nothing focused`] });
+      page[report]?.({ path: location.pathname, step: last.step, at: Date.now(), found: [`"${event.key}" was typed with nothing focused`] });
     }
   });
 }
@@ -448,7 +449,7 @@ async function walk(page: Page, shoot: (step: string, at: number) => void): Prom
   await scroll(page, was);
 }
 
-/** Checks the page after every tap and key press from now on, across navigations. */
+/** Checks the page after every tap and key press from now on, and before each `goto`, `reload`, `goBack` and `goForward` leaves it. */
 export async function watch(page: Page, { frames = roomFor(page), ...options }: WatchOptions = {}): Promise<Watched> {
   let states = 0;
   const defects = new Map<string, string>();
@@ -456,7 +457,7 @@ export async function watch(page: Page, { frames = roomFor(page), ...options }: 
   const take = (result: Result) => {
     states += 1;
     shoot?.(result.step, result.at);
-    for (const defect of result.found) if (!defects.has(defect)) defects.set(defect, `after ${result.step}: ${defect}`);
+    for (const defect of result.found) if (!defects.has(defect)) defects.set(defect, `${result.path}, after ${result.step}: ${defect}`);
   };
   await page.exposeBinding(REPORT, ({ frame }, result) => {
     if (frame === page.mainFrame()) take(result);
@@ -464,11 +465,24 @@ export async function watch(page: Page, { frames = roomFor(page), ...options }: 
   const script = `(${observe.toString()})(${pageDefects.toString()}, ${JSON.stringify(options)}, ${JSON.stringify(REPORT)})`;
   await page.addInitScript(`addEventListener("DOMContentLoaded", () => ${script})`);
   await page.evaluate(`document.body && ${script}`);
+  const judge = async () => {
+    await settled(page);
+    const result = await page.evaluate<Result | undefined>(`window[${JSON.stringify(`${REPORT}Check`)}]?.("the last step")`);
+    if (result) take(result);
+    return result;
+  };
+  for (const go of ["goto", "reload", "goBack", "goForward"] as const) {
+    const leave = page[go].bind(page) as (...to: unknown[]) => Promise<never>;
+    page[go] = async (...to: unknown[]) => {
+      // A page that is already on its way elsewhere cannot be measured, and a closed one fails in `leave`.
+      if (page.url() !== "about:blank") await judge().catch(() => undefined);
+      return leave(...to);
+    };
+  }
   return {
     states: () => states,
     async found() {
-      await settled(page);
-      take(await page.evaluate(`window[${JSON.stringify(`${REPORT}Check`)}]("the last step")`));
+      if (!(await judge())) throw new Error(`${page.url()} was never watched: call watch before the page loads`);
       if (shoot) await walk(page, shoot);
       return [...defects.values()];
     },
