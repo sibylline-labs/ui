@@ -125,17 +125,20 @@ const SEARCH =
 const HEADING = "px-3 pt-3 pb-1 text-micro font-semibold text-ink-2";
 
 /** A command's name, with what was typed marked in it. The part marks only for its own filters, and the ranking here is ours. */
-const marked = (text: string, query: string): ReactNode =>
-  matchSegments(text, matchRanges(text, query, "fuzzy")).map(({ text: piece, match }, index) =>
-    match ? (
-      // oxlint-disable-next-line react/no-array-index-key -- the pieces of one name have no other identity
-      <mark key={index} className="bg-transparent text-inherit underline decoration-2 underline-offset-4">
+function marked(text: string, query: string): ReactNode {
+  let offset = 0;
+  return matchSegments(text, matchRanges(text, query, "fuzzy")).map(({ text: piece, match }) => {
+    const start = offset;
+    offset += piece.length;
+    return match ? (
+      <mark key={`${start}:${piece}`} className="bg-transparent text-inherit underline decoration-2 underline-offset-4">
         {piece}
       </mark>
     ) : (
       piece
-    ),
-  );
+    );
+  });
+}
 
 interface Action {
   readonly id: string;
@@ -228,6 +231,107 @@ interface BodyProps {
   readonly layer: RefObject<HTMLDivElement | null>;
 }
 
+async function copyCommandText(text: string, labels: CommandPaletteLabels): Promise<void> {
+  palette.close();
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(labels.copied, { description: text });
+  } catch {
+    toast.error(labels.copyRefused, { description: text });
+  }
+}
+
+interface EntryActionsInput {
+  readonly entry: PaletteEntry;
+  readonly pinned: boolean;
+  readonly hasUsage: boolean;
+  readonly hasAnyUsage: boolean;
+  readonly labels: CommandPaletteLabels;
+  readonly onMain: () => void;
+  readonly onRun: (handler: CommandHandler | undefined) => void | Promise<void>;
+  readonly onRerank: (change: () => void, words: string) => () => void;
+}
+
+function buildEntryActions({ entry: { key, command }, pinned, hasUsage, hasAnyUsage, labels, onMain, onRun, onRerank }: EntryActionsInput): readonly Action[] {
+  const { copyText = command.cliCommand, href } = command;
+  return [
+    { id: "run", label: command.items === undefined ? labels.run : labels.open, icon: <CornerDownLeft />, keys: "enter", run: onMain },
+    ...(command.onSecondarySelect === undefined
+      ? []
+      : [{ id: "secondary", label: command.secondaryLabel ?? labels.secondary, icon: <CornerDownLeft />, keys: "shift+enter", run: () => onRun(command.onSecondarySelect) }]),
+    ...(command.actions ?? []).map(({ id, label, icon, shortcut, onSelect }) => ({
+      id: `own/${id}`,
+      label,
+      icon: icon ?? <ChevronRight />,
+      shortcut,
+      run: () => onRun(onSelect),
+    })),
+    { id: "pin", label: pinned ? labels.unpin : labels.pin, icon: pinned ? <PinOff /> : <Pin />, shortcut: "mod+shift+p", run: onRerank(() => palette.togglePin(key), pinned ? labels.isUnpinned : labels.isPinned) },
+    ...(copyText === undefined ? [] : [{ id: "copy", label: labels.copyCommand, icon: <Terminal />, shortcut: "mod+shift+c", run: () => copyCommandText(copyText, labels) }]),
+    ...(href === undefined ? [] : [{ id: "link", label: labels.copyLink, icon: <Link />, run: () => copyCommandText(new URL(href, location.href).href, labels) }]),
+    { id: "reset", label: labels.reset, icon: <RotateCcw />, disabled: !hasUsage, run: onRerank(() => palette.resetRanking(key), labels.wasReset) },
+    { id: "reset-all", label: labels.resetAll, icon: <RotateCcw />, disabled: !hasAnyUsage, run: onRerank(palette.resetAllRankings, labels.wasReset) },
+  ];
+}
+
+interface FootProps {
+  readonly focusTitle: string | undefined;
+  readonly scope: string | undefined;
+  readonly at: PaletteEntry | undefined;
+  readonly enterText: string;
+  readonly how: PaletteSnapshot["runs"][string] | undefined;
+  readonly actions: readonly Action[];
+  readonly labels: CommandPaletteLabels;
+  readonly panel: boolean;
+  readonly onPanelChange: (open: boolean) => void;
+  readonly search: RefObject<HTMLInputElement | null>;
+  readonly phone: boolean;
+}
+
+const PaletteFoot = ({ focusTitle, scope, at, enterText, how, actions, labels, panel, onPanelChange, search, phone }: FootProps) => (
+  <div className={cn("flex min-h-12 shrink-0 items-center gap-3 border-t border-hairline-strong pr-2 pl-4", phone && "pb-[env(safe-area-inset-bottom)]")}>
+    <div className="mr-auto flex min-w-0">
+      {(focusTitle ?? scope) !== undefined && (
+        <Badge>
+          <span className="truncate">{focusTitle ?? scope}</span>
+        </Badge>
+      )}
+    </div>
+    {at !== undefined && (
+      <p className="flex shrink-0 items-center gap-2 text-ui text-ink-2 pointer-coarse:hidden">
+        {at.command.items === undefined ? labels.run : labels.open}
+        <kbd className={KEYS}>{enterText}</kbd>
+      </p>
+    )}
+    <ActionPanel heading={at?.command.label ?? ""} how={how} actions={actions} labels={labels} open={panel} onOpenChange={onPanelChange} search={search} />
+  </div>
+);
+
+interface SearchHeadProps {
+  readonly hasPage: boolean;
+  readonly ariaLabel: string;
+  readonly labels: CommandPaletteLabels;
+  readonly phone: boolean;
+  readonly search: RefObject<HTMLInputElement | null>;
+  readonly onBack: { readonly onPointerDown: (event: { preventDefault: () => void }) => void; readonly onClick: () => void };
+}
+
+const PaletteSearchHead = ({ hasPage, ariaLabel, labels, phone, search, onBack }: SearchHeadProps) => (
+  <div className={cn("flex shrink-0 items-center gap-2 border-b border-hairline-strong pr-2", phone && "pt-[env(safe-area-inset-top)]")}>
+    {!hasPage ? (
+      <Search aria-hidden="true" className="ml-4 size-4 shrink-0 text-ink-3" />
+    ) : (
+      <Button variant="ghost" size="icon" aria-label={labels.back} className="ml-1" {...onBack}>
+        <ArrowLeft aria-hidden="true" />
+      </Button>
+    )}
+    <CommandInput ref={search} aria-label={ariaLabel} placeholder={labels.placeholder} enterKeyHint="go" className={cn(SEARCH, "h-14")} />
+    <DialogClose aria-label={labels.close} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), !phone && "sr-only focus:not-sr-only")}>
+      <X aria-hidden="true" />
+    </DialogClose>
+  </div>
+);
+
 function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
   const snapshot = usePalette();
   const { query, pages, scope, focus, pinnedIds, usage, runs } = snapshot;
@@ -283,50 +387,28 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
       act();
     },
   });
-  const copy = async (text: string): Promise<void> => {
-    palette.close();
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(labels.copied, { description: text });
-    } catch {
-      toast.error(labels.copyRefused, { description: text });
-    }
-  };
 
-  const actionsOf = ({ key, command }: PaletteEntry): readonly Action[] => {
-    const { copyText = command.cliCommand, href } = command;
-    const pinned = pinnedIds.includes(key);
-    /** Changes the order, so what was highlighted stays so wherever it goes. */
-    const rerank = (change: () => void, words: string) => () => {
-      setMoved({ view, key });
-      setPanel(false);
-      change();
-      setSaid(words);
-    };
-    const main = () => {
-      setPanel(false);
-      palette.list.run(key);
-    };
-    return [
-      { id: "run", label: command.items === undefined ? labels.run : labels.open, icon: <CornerDownLeft />, keys: "enter", run: main },
-      ...(command.onSecondarySelect === undefined
-        ? []
-        : [{ id: "secondary", label: command.secondaryLabel ?? labels.secondary, icon: <CornerDownLeft />, keys: "shift+enter", run: () => run({ key, command }, command.onSecondarySelect) }]),
-      ...(command.actions ?? []).map(({ id, label, icon, shortcut, onSelect }) => ({
-        id: `own/${id}`,
-        label,
-        icon: icon ?? <ChevronRight />,
-        shortcut,
-        run: () => run({ key, command }, onSelect),
-      })),
-      { id: "pin", label: pinned ? labels.unpin : labels.pin, icon: pinned ? <PinOff /> : <Pin />, shortcut: "mod+shift+p", run: rerank(() => palette.togglePin(key), pinned ? labels.isUnpinned : labels.isPinned) },
-      ...(copyText === undefined ? [] : [{ id: "copy", label: labels.copyCommand, icon: <Terminal />, shortcut: "mod+shift+c", run: () => copy(copyText) }]),
-      ...(href === undefined ? [] : [{ id: "link", label: labels.copyLink, icon: <Link />, run: () => copy(new URL(href, location.href).href) }]),
-      { id: "reset", label: labels.reset, icon: <RotateCcw />, disabled: !Object.hasOwn(usage, key), run: rerank(() => palette.resetRanking(key), labels.wasReset) },
-      { id: "reset-all", label: labels.resetAll, icon: <RotateCcw />, disabled: Object.keys(usage).length === 0, run: rerank(palette.resetAllRankings, labels.wasReset) },
-    ];
-  };
-  const actions = at === undefined ? [] : actionsOf(at);
+  const actions =
+    at === undefined
+      ? []
+      : buildEntryActions({
+          entry: at,
+          pinned: pinnedIds.includes(at.key),
+          hasUsage: Object.hasOwn(usage, at.key),
+          hasAnyUsage: Object.keys(usage).length > 0,
+          labels,
+          onMain: () => {
+            setPanel(false);
+            palette.list.run(at.key);
+          },
+          onRun: (handler) => run(at, handler),
+          onRerank: (change, words) => () => {
+            setMoved({ view, key: at.key });
+            setPanel(false);
+            change();
+            setSaid(words);
+          },
+        });
   useShortcut("mod+k", () => setPanel((open) => !open && actions.length > 0), { layer, description: labels.actions });
 
   const heading: Readonly<Record<Exclude<GroupKind, "group">, string>> = {
@@ -358,25 +440,7 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
         }}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className={cn("flex shrink-0 items-center gap-2 border-b border-hairline-strong pr-2", phone && "pt-[env(safe-area-inset-top)]")}>
-          {page === undefined ? (
-            <Search aria-hidden="true" className="ml-4 size-4 shrink-0 text-ink-3" />
-          ) : (
-            <Button variant="ghost" size="icon" aria-label={labels.back} className="ml-1" {...andSearch(palette.pop)}>
-              <ArrowLeft aria-hidden="true" />
-            </Button>
-          )}
-          <CommandInput
-            ref={search}
-            aria-label={trail.at(-1) ?? labels.title}
-            placeholder={labels.placeholder}
-            enterKeyHint="go"
-            className={cn(SEARCH, "h-14")}
-          />
-          <DialogClose aria-label={labels.close} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), !phone && "sr-only focus:not-sr-only")}>
-            <X aria-hidden="true" />
-          </DialogClose>
-        </div>
+        <PaletteSearchHead hasPage={page !== undefined} ariaLabel={trail.at(-1) ?? labels.title} labels={labels} phone={phone} search={search} onBack={andSearch(palette.pop)} />
         {trail.length > 0 && (
           <p className="truncate border-b border-hairline px-4 py-1.5 text-micro text-ink-2">{[labels.title, ...trail].join(" › ")}</p>
         )}
@@ -400,22 +464,7 @@ function PaletteBody({ limit, labels, phone, search, layer }: BodyProps) {
         </CommandList>
       </Command>
       {found > shown.length && <p className="border-t border-hairline px-4 py-2 text-micro text-ink-2">{labels.more(shown.length, found)}</p>}
-      <div className={cn("flex min-h-12 shrink-0 items-center gap-3 border-t border-hairline-strong pr-2 pl-4", phone && "pb-[env(safe-area-inset-bottom)]")}>
-        <div className="mr-auto flex min-w-0">
-          {(focus?.title ?? scope) !== undefined && (
-            <Badge>
-              <span className="truncate">{focus?.title ?? scope}</span>
-            </Badge>
-          )}
-        </div>
-        {at !== undefined && (
-          <p className="flex shrink-0 items-center gap-2 text-ui text-ink-2 pointer-coarse:hidden">
-            {at.command.items === undefined ? labels.run : labels.open}
-            <kbd className={KEYS}>{enter.text}</kbd>
-          </p>
-        )}
-        <ActionPanel heading={at?.command.label ?? ""} how={howOf(at?.key)} actions={actions} labels={labels} open={panel} onOpenChange={setPanel} search={search} />
-      </div>
+      <PaletteFoot focusTitle={focus?.title} scope={scope} at={at} enterText={enter.text} how={howOf(at?.key)} actions={actions} labels={labels} panel={panel} onPanelChange={setPanel} search={search} phone={phone} />
       {!panel &&
         actions.map(({ id, shortcut, run: act }) => (shortcut === undefined ? null : <ActionShortcut key={id} keys={shortcut} run={act} layer={layer} />))}
       <p role="status" className="sr-only">
