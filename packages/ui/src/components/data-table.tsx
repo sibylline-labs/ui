@@ -620,8 +620,6 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
   const active = columns.find((column) => column.getIsSorted() !== false);
   return (
     <label className={cn(MENU_BUTTON, "relative has-focus-visible:border-ink columns:hidden")}>
-      {/* A filter beside it can carry the same column's name, so this one shows that it sorts. */}
-      <ArrowUpDown aria-hidden="true" className="shrink-0 text-ink-2" />
       <span className="sr-only">Sort by</span>
       <select
         className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-6 outline-none"
@@ -642,7 +640,8 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
           )),
         )}
       </select>
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 text-ink-2" />
+      {/* A filter beside it can carry the same column's name, so this one shows that it sorts. */}
+      <ArrowUpDown aria-hidden="true" className="pointer-events-none absolute right-3 text-ink-2" />
     </label>
   );
 }
