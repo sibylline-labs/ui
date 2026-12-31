@@ -2,7 +2,7 @@
 
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuItemIndicator, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
-import type { Column, ColumnVisibilityState, Row as TableRowOf, RowData, RowSelectionState, SortingState } from "@tanstack/react-table";
+import type { Cell, Column, ColumnVisibilityState, Row as TableRowOf, RowData, RowSelectionState, SortingState } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Columns3, Minus, Search, X } from "lucide-react";
 import { type ComponentProps, type Dispatch, Fragment, type ReactNode, type SetStateAction, useId, useMemo, useState } from "react";
 import { cn } from "../cn.ts";
@@ -177,7 +177,6 @@ export function DataTable<Row extends RowData>({
             rows.map((row) => (
               <DataRow
                 key={row.id}
-                table={table}
                 row={row}
                 name={rowLabel(row.original)}
                 primaryId={primaryId}
@@ -302,11 +301,19 @@ function standing({ page, pages, size, matched, total, filtering }: { readonly p
   return filtering ? `${count(matched)} of ${count(total)}` : `${count(total)} ${total === 1 ? "row" : "rows"}`;
 }
 
+/**
+ * One cell's content. It calls the column's `cell`, where `FlexRender` makes it a component: a page that makes its columns
+ * again would then hand React a new component, which replaces the cell's elements and drops a focus or a click on its way.
+ */
+function CellContent<Row extends RowData>({ cell }: { readonly cell: Cell<TableFeatureSet, Row> }) {
+  const draw = cell.column.columnDef.cell;
+  return <>{typeof draw === "function" ? draw(cell.getContext()) : draw}</>;
+}
+
 /** Its second column starts at the half of the table, whatever room its ticks take from the first. */
 const HALF = "grid-cols-[minmax(0,1fr)_calc(50cqw-0.75rem)] columns:grid-cols-subgrid";
 
 interface DataRowProps<Row extends RowData> {
-  readonly table: TableOf<Row>;
   readonly row: TableRowOf<TableFeatureSet, Row>;
   readonly name: string;
   readonly primaryId: string | undefined;
@@ -320,7 +327,7 @@ interface DataRowProps<Row extends RowData> {
   readonly rowProps: Omit<ComponentProps<"tr">, "className" | "children"> | undefined;
 }
 
-function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selectable, selected, lead, detail, open, onOpen, rowProps }: DataRowProps<Row>) {
+function DataRow<Row extends RowData>({ row, name, primaryId, tall, selectable, selected, lead, detail, open, onOpen, rowProps }: DataRowProps<Row>) {
   const detailId = useId();
   const cells = row.getVisibleCells();
   const opens = detail !== undefined && detail !== null && detail !== false;
@@ -350,7 +357,7 @@ function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selec
           if (actions === true) {
             return (
               <TableCell key={cell.id} actions>
-                <table.FlexRender cell={cell} />
+                <CellContent cell={cell} />
               </TableCell>
             );
           }
@@ -370,7 +377,7 @@ function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selec
                 narrow === "corner" && "absolute top-3 right-0 columns:static",
               )}
             >
-              <table.FlexRender cell={cell} />
+              <CellContent cell={cell} />
             </TableCell>
           );
         })}
