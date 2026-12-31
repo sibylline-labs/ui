@@ -172,48 +172,47 @@ function doorTargetService(idx: GraphIndex, door: LabNode): string | null {
   return null;
 }
 
+function resolveDoorEndpoint(idx: GraphIndex, id: string): string {
+  const node = idx.nodes.get(id);
+  if (!node || node.kind !== "door") return id;
+  return doorTargetService(idx, node) ?? id;
+}
+
+function buildDoorsByService(idx: GraphIndex): Map<string, string[]> {
+  const doorsOfSvc = new Map<string, string[]>();
+  for (const n of idx.nodes.values()) {
+    const target = doorTargetService(idx, n);
+    if (target) append(doorsOfSvc, target, n.id);
+  }
+  return doorsOfSvc;
+}
+
 function walkFrom(idx: GraphIndex, q: Query, root: string, step: "out" | "in") {
   const depth = new Map<string, number>([[root, 0]]);
   const parent = new Map<string, { node: string; edge: string }>();
   const projectDoors = !q.kinds.has("door") && q.kinds.has("svc") && q.types.has("calls");
-  const doorsOfSvc = new Map<string, string[]>();
-  if (projectDoors && step === "in") {
-    for (const n of idx.nodes.values()) {
-      const target = doorTargetService(idx, n);
-      if (target) append(doorsOfSvc, target, n.id);
-    }
-  }
+  const doorsOfSvc = projectDoors ? buildDoorsByService(idx) : null;
   let frontier = [root];
   let d = 0;
   while (frontier.length > 0 && (q.depth === 0 || d < q.depth)) {
     d += 1;
     const next: string[] = [];
     for (const cur of frontier) {
-      const seams = (step === "out" ? idx.out.get(cur) : idx.in.get(cur)) ?? [];
-      for (const e of seams) {
+      const incident = (step === "out" ? idx.out.get(cur) : idx.in.get(cur)) ?? [];
+      const doorIncident =
+        doorsOfSvc !== null
+          ? (doorsOfSvc.get(cur) ?? []).flatMap((doorId) =>
+              ((step === "out" ? idx.out.get(doorId) : idx.in.get(doorId)) ?? []).filter((e) => e.type === "calls"),
+            )
+          : [];
+      for (const e of [...incident, ...doorIncident]) {
         if (!q.types.has(e.type)) continue;
-        let other = step === "out" ? e.to : e.from;
-        if (projectDoors && step === "out" && e.type === "calls") {
-          const mid = idx.nodes.get(other);
-          const projected = mid ? doorTargetService(idx, mid) : null;
-          if (projected && projected !== cur) other = projected;
-        }
-        if (depth.has(other) || !admitted(q, idx, other)) continue;
+        const rawOther = step === "out" ? e.to : e.from;
+        const other = projectDoors && e.type === "calls" ? resolveDoorEndpoint(idx, rawOther) : rawOther;
+        if (other === cur || depth.has(other) || !admitted(q, idx, other)) continue;
         depth.set(other, d);
         parent.set(other, { node: cur, edge: e.id });
         next.push(other);
-      }
-      if (projectDoors && step === "in") {
-        for (const doorId of doorsOfSvc.get(cur) ?? []) {
-          for (const e of idx.in.get(doorId) ?? []) {
-            if (e.type !== "calls") continue;
-            const other = e.from;
-            if (other === cur || depth.has(other) || !admitted(q, idx, other)) continue;
-            depth.set(other, d);
-            parent.set(other, { node: cur, edge: e.id });
-            next.push(other);
-          }
-        }
       }
     }
     frontier = next;
@@ -260,9 +259,10 @@ function layers(ids: readonly string[], edges: readonly LabEdge[]): Map<string, 
 }
 
 /**
- * When viewing only services (seam-map mode) in a graph whose calls go `svcA -> doorB -> svcB`,
- * project transitive 2-hop `svc -> door -> svc` calls onto direct `svc -> svc` edges so the
- * services-only view shows the real service topology instead of isolated services!
+ * When viewing services without doors (seam-map mode) in a Pragma graph whose calls are authored
+ * as `svc -> door`, `door -> door`, or `door -> svc`, project door endpoints onto their owning
+ * services so the services-only map shows the complete inter-service topology while preserving
+ * each underlying edge ID for Seam Inspector click-through.
  */
 function resolveVisibleEdges(idx: GraphIndex, q: Query, admittedIds: ReadonlySet<string>): readonly LabEdge[] {
   const direct = idx.graph.edges.filter((e) => q.types.has(e.type) && admittedIds.has(e.from) && admittedIds.has(e.to));
@@ -271,18 +271,18 @@ function resolveVisibleEdges(idx: GraphIndex, q: Query, admittedIds: ReadonlySet
   const seenPairs = new Set(direct.map((e) => `${e.from}|${e.to}|${e.via ?? ""}`));
   const projected: LabEdge[] = [...direct];
   for (const e of idx.graph.edges) {
-    if (e.type !== "calls" || !admittedIds.has(e.from)) continue;
-    const mid = idx.nodes.get(e.to);
-    if (!mid || mid.kind !== "door") continue;
-    const targetId = doorTargetService(idx, mid);
-    if (!targetId || targetId === e.from || !admittedIds.has(targetId)) continue;
-    const pairKey = `${e.from}|${targetId}|${e.via ?? ""}`;
+    if (e.type !== "calls") continue;
+    const src = resolveDoorEndpoint(idx, e.from);
+    const dst = resolveDoorEndpoint(idx, e.to);
+    if (src === e.from && dst === e.to) continue;
+    if (src === dst || !admittedIds.has(src) || !admittedIds.has(dst)) continue;
+    const pairKey = `${src}|${dst}|${e.via ?? ""}`;
     if (seenPairs.has(pairKey)) continue;
     seenPairs.add(pairKey);
     projected.push({
       ...e,
-      id: `via-door:${e.id}->${targetId}`,
-      to: targetId,
+      from: src,
+      to: dst,
     });
   }
   return projected;

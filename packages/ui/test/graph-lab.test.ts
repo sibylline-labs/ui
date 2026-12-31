@@ -73,10 +73,9 @@ function samplePragmaGraph(): PragmaGraphJson {
     ],
     edges: [
       { id: "e-gw-auth", from: "srn:svc:edge-gateway", to: "srn:door:auth-broker/verify", type: "calls", via: "service-binding", provenance: "authored" },
-      { id: "e-auth-ledger", from: "srn:svc:auth-broker", to: "srn:door:ledger-api/post", type: "calls", via: "https", provenance: "authored" },
+      { id: "e-auth-ledger", from: "srn:door:auth-broker/verify", to: "srn:door:ledger-api/post", type: "calls", via: "https", provenance: "authored" },
+      { id: "e-ledger-audit", from: "srn:door:ledger-api/post", to: "srn:svc:audit-sink", type: "calls", via: "queue", provenance: "authored" },
       { id: "e-gw-audit", from: "srn:svc:edge-gateway", to: "srn:door:audit-sink/ingest", type: "calls", via: "queue", provenance: "authored" },
-      { id: "e-auth-audit", from: "srn:svc:auth-broker", to: "srn:door:audit-sink/ingest", type: "calls", via: "queue", provenance: "authored" },
-      { id: "e-ledger-audit", from: "srn:svc:ledger-api", to: "srn:door:audit-sink/ingest", type: "calls", via: "queue", provenance: "authored" },
       { id: "e-gw-secret", from: "srn:svc:edge-gateway", to: "srn:secret:CLOUDFLARE_API_TOKEN", type: "reads", provenance: "authored" },
       { id: "e-ledger-db", from: "srn:svc:ledger-api", to: "srn:res:ledger-db", type: "reads", provenance: "authored" },
     ],
@@ -118,7 +117,20 @@ describe("graph-lab", () => {
     const pairs = new Set((reach?.edges ?? []).map((e) => `${e.from}->${e.to}`));
     expect(pairs.has("srn:svc:edge-gateway->srn:svc:auth-broker")).toBe(true);
     expect(pairs.has("srn:svc:auth-broker->srn:svc:ledger-api")).toBe(true);
+    expect(pairs.has("srn:svc:ledger-api->srn:svc:audit-sink")).toBe(true);
     expect(pairs.has("srn:svc:edge-gateway->srn:svc:audit-sink")).toBe(true);
+    // Underlying edge IDs are preserved so clicking a projected seam resolves in idx.edges.
+    for (const e of reach?.edges ?? []) expect(idx.edges.has(e.id)).toBe(true);
+    // Rooted walks also traverse door-mediated calls when doors are hidden.
+    const rooted = walk(idx, {
+      root: "srn:svc:edge-gateway",
+      dir: "out",
+      depth: 3,
+      kinds: new Set(["svc"]),
+      types: new Set(["calls"]),
+    });
+    expect(rooted?.depth.get("srn:svc:ledger-api")).toBe(2);
+    expect(rooted?.depth.get("srn:svc:audit-sink")).toBe(1);
   });
 
   // admits: unit: multi-subcolumn bands previously measured band width from single-subcolumn width, letting wrapped cards spill outside their layer guide.
