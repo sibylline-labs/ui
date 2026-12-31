@@ -320,7 +320,7 @@ export function GraphLab({
     : null;
 
   return (
-    <div className={cn("graph-lab flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-ground text-ink", className)}>
+    <div className={cn("graph-lab flex min-h-0 flex-1 flex-col overflow-hidden bg-ground text-ink", className)}>
       {/* On a phone the inspector has the whole screen: the graph's own controls come back when it closes. */}
       <div className={cn("contents", inspectorOpen && "max-lg:hidden")}>
         <LabHeader

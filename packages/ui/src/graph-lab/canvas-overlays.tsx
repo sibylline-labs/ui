@@ -215,12 +215,9 @@ export function Legend({ scene, className }: { readonly scene: Scene; readonly c
   const derived = useMemo(() => scene.edges.some((e) => e.edge && e.edge.provenance === "derived"), [scene]);
 
   return (
-    <div ref={boxRef} className={cn("absolute bottom-3 left-3 z-10 rounded-lg border border-hairline-strong bg-panel text-micro text-ink-3 shadow-soft", className)} onPointerDown={(e) => e.stopPropagation()}>
-      <button type="button" className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-6 px-3 py-1.5 text-left hover:text-ink-2 sm:min-h-0" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        Key <span aria-hidden="true">{open ? "–" : "+"}</span>
-      </button>
+    <div ref={boxRef} className={cn("absolute bottom-3 left-3 z-20", className)} onPointerDown={(e) => e.stopPropagation()}>
       {open && (
-        <div className="w-64 space-y-2.5 px-3 pb-3">
+        <div className="absolute bottom-full left-0 mb-2 w-64 max-w-[calc(100vw-1.5rem)] space-y-2.5 rounded-lg border border-hairline-strong bg-panel p-3 text-micro text-ink-3 shadow-panel">
           <div className="space-y-1">
             <div className="font-mono text-ink-3">Nodes</div>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -260,9 +257,17 @@ export function Legend({ scene, className }: { readonly scene: Scene; readonly c
               <span>Open drift</span>
             </div>
           </div>
-          <div className="border-t border-hairline pt-1.5 text-ink-3/80">Scroll/drag to pan · pinch to zoom · double-click to walk</div>
+          <div className="border-t border-hairline pt-1.5 text-ink-3">Scroll/drag to pan · pinch to zoom · double-click to walk</div>
         </div>
       )}
+      <button
+        type="button"
+        className="flex min-h-9 cursor-pointer items-center justify-between gap-4 rounded-lg border border-hairline-strong bg-panel px-3 py-1.5 text-left text-micro text-ink-3 shadow-soft hover:text-ink-2 sm:min-h-0"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        Key <span aria-hidden="true">{open ? "–" : "+"}</span>
+      </button>
     </div>
   );
 }
