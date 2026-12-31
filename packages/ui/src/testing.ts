@@ -66,7 +66,8 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
   const seen = (el: Element) =>
     !moving.some((at) => at.contains(el)) &&
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
-    !up(el, ({ clipPath, clip, position }) => clipPath.startsWith("inset(50%") || clipPath.startsWith("inset(100%") || (position === "absolute" && /^rect\((0px,? ?){4}\)$|^rect\((1px,? ?){4}\)$/.test(clip)));
+    // Chrome calls a part of a drawing visible while an animation runs on it, even one that is not displayed.
+    !up(el, ({ display, clipPath, clip, position }) => display === "none" || clipPath.startsWith("inset(50%") || clipPath.startsWith("inset(100%") || (position === "absolute" && /^rect\((0px,? ?){4}\)$|^rect\((1px,? ?){4}\)$/.test(clip)));
   // What shows of a box, once every box around it has cut it: text cut short in a row is also cut by the list the row
   // scrolls in. A line cut through its height is not read, so it does not show. Nothing cuts what is fixed.
   const shows = (el: Element, box: DOMRect): DOMRect | undefined => {
