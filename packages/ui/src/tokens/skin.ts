@@ -80,6 +80,8 @@ export interface Skin {
   /** Brand colours for marks and fills. They reach CSS as `--mark-*` and never as a text colour. */
   readonly marks: Readonly<Record<"primary" | "secondary" | "alert", string>>;
   readonly registers: Readonly<Record<RegisterName, Register>>;
+  /** The register the whole page takes when a person or their device asks for dark. */
+  readonly dark: RegisterName;
   readonly fonts: Readonly<Record<FontName, string>>;
   readonly radii: Readonly<Record<RadiusName, string>>;
   readonly shape: Shape;
