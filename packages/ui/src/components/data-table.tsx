@@ -620,7 +620,8 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
   const active = columns.find((column) => column.getIsSorted() !== false);
   return (
     <label className={cn(MENU_BUTTON, "relative has-focus-visible:border-ink columns:hidden")}>
-      <span className="sr-only">Sort by</span>
+      {/* Said, not only named: a filter beside it can carry the same column's name. */}
+      <span className="shrink-0 font-normal text-ink-2">Sort by</span>
       <select
         className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-6 outline-none"
         value={active === undefined ? "" : `${active.id}:${String(active.getIsSorted())}`}
@@ -631,7 +632,7 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
           else onReset();
         }}
       >
-        {(removable || active === undefined) && <option value="">Sort by</option>}
+        {(removable || active === undefined) && <option value="">default</option>}
         {columns.flatMap((column) =>
           (column.getFirstSortDir() === "desc" ? (["desc", "asc"] as const) : (["asc", "desc"] as const)).map((way) => (
             <option key={`${column.id}:${way}`} value={`${column.id}:${way}`}>
