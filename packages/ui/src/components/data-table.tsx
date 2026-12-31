@@ -193,9 +193,9 @@ export function DataTable<Row extends RowData>({
         {!failed && !waiting && rows.length > 0 && visible.some((column) => column.columnDef.footer !== undefined) && <Totals table={table} lead={lead} primaryId={primaryId} />}
       </Table>
       {!failed && !waiting && (filterable || pages > 1 || note !== undefined) && (
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-2 text-micro text-ink-3">
+        <div className="grid min-h-11 grid-cols-2 items-center gap-x-6 pt-2 text-micro text-ink-3 columns:flex columns:justify-between">
           {/* Always here, so that a search says how many it found. */}
-          <p role="status" className="tabular-nums">
+          <p role="status" className={cn("tabular-nums", pages === 1 && "col-span-2")}>
             {standing({ page, pages, size, matched: listed.length, total, filtering })}
             {note !== undefined && <> · {note}</>}
           </p>
@@ -299,6 +299,9 @@ function standing({ page, pages, size, matched, total, filtering }: { readonly p
   return filtering ? `${count(matched)} of ${count(total)}` : `${count(total)} ${total === 1 ? "row" : "rows"}`;
 }
 
+/** Its second column starts at the half of the table, whatever room its ticks take from the first. */
+const HALF = "grid-cols-[minmax(0,1fr)_calc(50cqw-0.75rem)] columns:grid-cols-subgrid";
+
 interface DataRowProps<Row extends RowData> {
   readonly table: TableOf<Row>;
   readonly row: TableRowOf<TableFeatureSet, Row>;
@@ -321,7 +324,7 @@ function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selec
   const corner = cells.some(({ column }) => column.columnDef.meta?.actions === true || column.columnDef.meta?.narrow === "corner");
   return (
     <Fragment>
-      <TableRow {...rowProps} selected={selected} align={tall ? "top" : "middle"} className={cn(lead && (selectable && opens ? "pl-17 columns:pl-0" : "pl-9 columns:pl-0"), opens && open && "border-transparent")}>
+      <TableRow {...rowProps} selected={selected} align={tall ? "top" : "middle"} className={cn(lead && (selectable && opens ? `${HALF} pl-17 columns:pl-0` : `${HALF} pl-9 columns:pl-0`), opens && open && "border-transparent")}>
         {lead && (
           <TableCell className="absolute top-2.5 left-0 z-10 flex items-center gap-1 columns:static">
             {selectable && <Tick label={`Select ${name}`} checked={selected} onChange={(on) => row.toggleSelected(on)} />}
@@ -461,21 +464,11 @@ interface ToolbarProps<Row extends RowData> {
   readonly onUnselect: () => void;
 }
 
-/** What stands over the table. Ticking rows puts what can be done to them in its place, so nothing below it moves. */
+/**
+ * What stands over the table. Over stacked rows it lies on their two columns. Ticking rows puts what can be done to them
+ * in its place, and it keeps its room, so no row moves from under a finger.
+ */
 function Toolbar<Row extends RowData>({ table, view, change, search, filterable, sortColumns, removable, choices, onClear, chosen, actions, onUnselect }: ToolbarProps<Row>) {
-  if (chosen !== undefined && chosen > 0) {
-    return (
-      <div role="toolbar" aria-label="Selected rows" className="flex min-h-14 flex-wrap items-center gap-2 pb-3">
-        <p role="status" className="mr-2 text-ui font-semibold tabular-nums">
-          {count(chosen)} selected
-        </p>
-        {actions}
-        <Button size="sm" variant="ghost" onClick={onUnselect}>
-          Clear selection
-        </Button>
-      </div>
-    );
-  }
   const filters = filterable
     ? table
         .getAllLeafColumns()
@@ -483,54 +476,70 @@ function Toolbar<Row extends RowData>({ table, view, change, search, filterable,
         .map((column) => ({ column, values: valuesOf(table.getCoreRowModel().rows.map((row): unknown => row.getValue(column.id))) }))
         .filter(({ values }) => values.length > 1)
     : [];
+  const ticked = chosen !== undefined && chosen > 0;
   const always = search !== undefined || filters.length > 0 || choices.length > 0 || chosen !== undefined;
   if (!always && sortColumns.length === 0) return null;
   return (
-    <div className={cn("flex min-h-14 flex-wrap items-center gap-2 pb-3", !always && "columns:hidden")}>
-      {search !== undefined && (
-        <div className="relative w-full @md:w-64">
-          <Search aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-ink-3" />
-          <input
-            type="text"
-            role="searchbox"
-            aria-label={search}
-            placeholder={search}
-            value={view.search}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => change(() => ({ search: event.target.value, pageIndex: 0 }))}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && view.search !== "") change(() => ({ search: "", pageIndex: 0 }));
-            }}
-            className={cn(CONTROL, "h-11 px-9 sm:h-9 sm:text-ui")}
-          />
+    <div className="relative">
+      {ticked && (
+        <div role="toolbar" aria-label="Selected rows" className={cn(OVER, "absolute inset-x-0 bottom-0")}>
+          <div className="flex min-w-0 items-center justify-between gap-1 columns:justify-start">
+            <p role="status" className="text-ui font-semibold tabular-nums">
+              {count(chosen)} selected
+            </p>
+            <button type="button" aria-label="Clear selection" onClick={onUnselect} className={cn(STEP, "-mr-2 columns:mr-0")}>
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <div className="flex min-w-0 gap-2 *:flex-1 columns:*:flex-none">{actions}</div>
         </div>
       )}
-      {filters.map(({ column, values }) => (
-        <Filter key={column.id} column={column} values={values} />
-      ))}
-      {onClear !== undefined && (
-        <Button size="sm" variant="ghost" onClick={onClear}>
-          <X aria-hidden="true" />
-          Clear
-        </Button>
-      )}
-      {chosen === 0 && search === undefined && filters.length === 0 && <p className="text-ui text-ink-3">None selected</p>}
-      {sortColumns.length > 0 && <SortMenu columns={sortColumns} removable={removable} onReset={() => table.resetSorting(true)} />}
-      {choices.length > 0 && (
-        <TickMenu
-          className="ml-auto hidden columns:inline-flex"
-          label="Choose columns"
-          face={
-            <>
-              <Columns3 aria-hidden="true" />
-              Columns
-            </>
-          }
-          items={choices.map((column) => ({ id: column.id, label: columnLabel(column), on: !view.hidden.includes(column.id) }))}
-          onChange={(id, on) => change((old) => ({ hidden: on ? old.hidden.filter((one) => one !== id) : [...old.hidden, id] }))}
-        />
-      )}
+      <div className={cn(OVER, !always && "columns:hidden", ticked && "invisible")}>
+        {search !== undefined && (
+          <div className="relative col-span-2 columns:w-64">
+            <Search aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-ink-3" />
+            <input
+              type="text"
+              role="searchbox"
+              aria-label={search}
+              placeholder={search}
+              value={view.search}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => change(() => ({ search: event.target.value, pageIndex: 0 }))}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && view.search !== "") change(() => ({ search: "", pageIndex: 0 }));
+              }}
+              className={cn(CONTROL, "h-11 px-9 sm:h-9 sm:text-ui")}
+            />
+          </div>
+        )}
+        {filters.map(({ column, values }) => (
+          <Filter key={column.id} column={column} values={values} />
+        ))}
+        {chosen !== undefined && search === undefined && filters.length === 0 && <p className="text-ui text-ink-3">None selected</p>}
+        {sortColumns.length > 0 && <SortMenu columns={sortColumns} removable={removable} onReset={() => table.resetSorting(true)} />}
+        {onClear !== undefined && (
+          <Button size="sm" variant="ghost" onClick={onClear}>
+            <X aria-hidden="true" />
+            Clear
+          </Button>
+        )}
+        {choices.length > 0 && (
+          <TickMenu
+            className="ml-auto hidden columns:inline-flex"
+            label="Choose columns"
+            face={
+              <>
+                <Columns3 aria-hidden="true" />
+                Columns
+              </>
+            }
+            items={choices.map((column) => ({ id: column.id, label: columnLabel(column), on: !view.hidden.includes(column.id) }))}
+            onChange={(id, on) => change((old) => ({ hidden: on ? old.hidden.filter((one) => one !== id) : [...old.hidden, id] }))}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -549,7 +558,7 @@ const TickMenu = ({ label, face, items, onChange, onClear, className }: TickMenu
   <Menu>
     <MenuTrigger aria-label={label} className={cn(MENU_BUTTON, className)}>
       {face}
-      <ChevronDown aria-hidden="true" className="text-ink-2" />
+      <ChevronDown aria-hidden="true" className="ml-auto text-ink-2" />
     </MenuTrigger>
     <MenuContent align="start" sideOffset={4} collisionPadding={16} className={MENU_POPUP}>
       {items.map(({ id, label: text, on, hint }) => (
@@ -575,8 +584,11 @@ const TickMenu = ({ label, face, items, onChange, onClear, className }: TickMenu
   </Menu>
 );
 
+/** Two columns, the same as a stacked row has. Beside columns, one line. */
+const OVER = "grid min-h-14 grid-cols-2 items-center gap-x-6 gap-y-2 pb-3 columns:flex columns:flex-wrap columns:gap-2";
+
 const MENU_BUTTON =
-  "inline-flex h-11 cursor-pointer items-center gap-2 rounded-sm border border-control-line bg-panel px-3 text-ui font-semibold text-ink transition-colors duration-(--time-press) hover:border-ink aria-expanded:border-ink sm:h-9 [&_svg]:size-4 [&_svg]:shrink-0";
+  "inline-flex h-11 min-w-0 cursor-pointer items-center gap-2 rounded-sm border border-control-line bg-panel px-3 text-ui font-semibold text-ink transition-colors duration-(--time-press) hover:border-ink aria-expanded:border-ink sm:h-9 [&_svg]:size-4 [&_svg]:shrink-0";
 
 /** One column's values, each with how many rows it would leave under the other filters. */
 function Filter<Row extends RowData>({ column, values }: { readonly column: ColumnOf<Row>; readonly values: readonly string[] }) {
@@ -590,7 +602,7 @@ function Filter<Row extends RowData>({ column, values }: { readonly column: Colu
       face={
         <>
           {label}
-          {chosen.length > 0 && <span className="max-w-40 truncate border-l border-hairline-strong pl-2 font-normal">{chosen.length === 1 ? chosen[0] : `${chosen.length} chosen`}</span>}
+          {chosen.length > 0 && <span className="max-w-40 min-w-0 truncate border-l border-hairline-strong pl-2 font-normal">{chosen.length === 1 ? chosen[0] : `${chosen.length} chosen`}</span>}
         </>
       }
       items={values.map((value) => ({ id: value, label: value, on: chosen.includes(value), hint: count(counts.get(value) ?? 0) }))}
@@ -607,7 +619,7 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
     <label className={cn(MENU_BUTTON, "relative has-focus-visible:border-ink columns:hidden")}>
       <span className="sr-only">Sort by</span>
       <select
-        className="cursor-pointer appearance-none bg-transparent pr-6 outline-none"
+        className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-6 outline-none"
         value={active === undefined ? "" : `${active.id}:${String(active.getIsSorted())}`}
         onChange={(event) => {
           const at = event.target.value.lastIndexOf(":");
@@ -620,7 +632,7 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
         {columns.flatMap((column) =>
           (column.getFirstSortDir() === "desc" ? (["desc", "asc"] as const) : (["asc", "desc"] as const)).map((way) => (
             <option key={`${column.id}:${way}`} value={`${column.id}:${way}`}>
-              {columnLabel(column)}, {way === "asc" ? "ascending" : "descending"}
+              {columnLabel(column)} {way === "asc" ? "↑" : "↓"}
             </option>
           )),
         )}
@@ -635,7 +647,7 @@ const STEP =
 
 /** A step that cannot be taken is not `disabled`, so that reaching the last page does not lose the keyboard its place. */
 const Pager = ({ label, page, pages, onPage }: { readonly label: string; readonly page: number; readonly pages: number; readonly onPage: (page: number) => void }) => (
-  <nav aria-label={`Pages of ${label}`} className="-mr-2 flex items-center gap-1">
+  <nav aria-label={`Pages of ${label}`} className="-mx-2 flex items-center justify-between gap-1 columns:ml-0">
     <button type="button" aria-label="Previous page" aria-disabled={page === 0} onClick={() => page > 0 && onPage(page - 1)} className={STEP}>
       <ChevronLeft aria-hidden="true" className="size-4" />
     </button>

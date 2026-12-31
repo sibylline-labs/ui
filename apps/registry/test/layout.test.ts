@@ -268,6 +268,28 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await close(page);
   }, SLOW);
 
+  // admits: integration: that what stands over stacked rows, in them and under them starts on the same two lines is known only once it is laid out.
+  test.concurrent("on a phone everything in and around a table starts on one of its two columns", async () => {
+    const page = await open("phone");
+    const strays = () =>
+      page.locator("[data-specimen=data-table] [data-stack='4xl']:has(> [data-stack])").evaluateAll((tables) =>
+        tables.flatMap((table) => {
+          const { left, width } = table.getBoundingClientRect();
+          const parts = [...table.querySelectorAll("button[aria-haspopup]:not(td *), input[role=searchbox], label:has(select), [role=status], td")];
+          return parts
+            .map((part) => ({ part, at: part.getBoundingClientRect() }))
+            .filter(({ part, at }) => at.width > 1 && getComputedStyle(part).position !== "absolute" && getComputedStyle(part).visibility === "visible")
+            // The first column gives room to a tick. The second never moves.
+            .filter(({ at }) => ![0, 36, (width + 24) / 2].some((line) => Math.abs(at.left - left - line) < 1))
+            .map(({ part, at }) => `${part.textContent} at ${Math.round(at.left - left)}`);
+        }),
+      );
+    expect(await strays()).toEqual([]);
+    await page.getByRole("checkbox", { name: "Select Leeds to York" }).tap();
+    expect(await strays()).toEqual([]);
+    await close(page);
+  }, SLOW);
+
   // admits: integration: focus moving into a modal and back to what opened it exists only in a browser.
   test.concurrent("the menu opens on a phone, closes on Escape and gives the focus back", async () => {
     const page = await open("phone");
