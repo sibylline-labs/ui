@@ -102,6 +102,8 @@ const paper = {
 export const sibylline = {
   label: SKIN_LABELS.sibylline,
   marks: { primary: palette.lime, secondary: palette["lime-bright"], alert: palette.coral },
+  /** Deep teal, so a dark page is still ours. Night stays for a terminal or a toast that lies on it. */
+  dark: "band",
   registers: {
     paper,
     // The ochre is 4.43:1 in a bone well, so here it is a shade deeper. The lit edge is fainter, or it outshines its line.

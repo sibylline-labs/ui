@@ -72,6 +72,7 @@ const heading = { weight: 700, tracking: "0em" } as const;
 export const govuk = {
   label: SKIN_LABELS.govuk,
   marks: { primary: palette.blue, secondary: palette.green, alert: palette.red },
+  dark: "night",
   registers: {
     paper: white,
     bone: grey,

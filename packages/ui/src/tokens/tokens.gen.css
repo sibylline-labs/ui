@@ -308,12 +308,12 @@
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
   --color-fall: rgb(0 0 0 / 0.34);
-  --color-ground: #0e1116;
-  --color-sunken: #0a0c10;
-  --color-panel: #151a21;
-  --color-raised: #1b212a;
-  --color-stub: #0d2e2b;
-  --color-action-off: #27351e;
+  --color-ground: #0d2e2b;
+  --color-sunken: #0a2623;
+  --color-panel: #123b36;
+  --color-raised: #17453f;
+  --color-stub: #0a2623;
+  --color-action-off: #264c2f;
 }
 @media (prefers-color-scheme: dark) {
 :root[data-theme="system"] {
@@ -346,12 +346,12 @@
   --color-focus-ink: #8bc540;
   --color-fall-near: rgb(0 0 0 / 0.24);
   --color-fall: rgb(0 0 0 / 0.34);
-  --color-ground: #0e1116;
-  --color-sunken: #0a0c10;
-  --color-panel: #151a21;
-  --color-raised: #1b212a;
-  --color-stub: #0d2e2b;
-  --color-action-off: #27351e;
+  --color-ground: #0d2e2b;
+  --color-sunken: #0a2623;
+  --color-panel: #123b36;
+  --color-raised: #17453f;
+  --color-stub: #0a2623;
+  --color-action-off: #264c2f;
 }
 }
 :root[data-skin="fluid"] {

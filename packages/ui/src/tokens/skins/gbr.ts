@@ -95,6 +95,7 @@ const heading = { weight: 600, tracking: "-0.03em" } as const;
 export const gbr = {
   label: SKIN_LABELS.gbr,
   marks: { primary: palette.flame, secondary: palette.rail, alert: palette.amber },
+  dark: "night",
   registers: {
     paper: { ...light, ground: palette.cream, sunken: "#efede7", panel: palette.white, raised: palette.white, stub: "#e9edf2" },
     bone: { ...light, ground: "#e9edf2", sunken: "#dde4ec", panel: palette.white, raised: palette.white, stub: "#dde4ec" },

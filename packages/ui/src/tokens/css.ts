@@ -38,19 +38,19 @@ const constants = (skin: Skin): string[] => [
 /**
  * One skin's rules. `root` is the selector it answers to: `:root` for the skin a page starts in, and `:root[data-skin="…"]`
  * for one that is switched on. `data-theme` on the root element is for a person or a host that asks for dark: it is the
- * skin's own night register.
+ * register the skin names as its `dark`.
  */
 function skinCss(root: string, skin: Skin): string {
   const { registers } = skin;
-  const night = colours(registers.night);
+  const dark = colours(registers[skin.dark]);
   const within = root === ":root" ? "" : `${root} `;
   return [
     block(root, constants(skin)),
     ...REGISTER_NAMES.map((name) =>
       block([...(name === "paper" ? [root] : []), ...classes(name).map((one) => `${within}${one}`)].join(",\n"), colours(registers[name])),
     ),
-    block(`${root}[data-theme="dark"]`, night),
-    `@media (prefers-color-scheme: dark) {\n${block(`${root}[data-theme="system"]`, night)}}\n`,
+    block(`${root}[data-theme="dark"]`, dark),
+    `@media (prefers-color-scheme: dark) {\n${block(`${root}[data-theme="system"]`, dark)}}\n`,
     registers.paper.focus === registers.paper["focus-ink"]
       ? ""
       : // Outside any layer, or a button's own shadow utility would replace the half of the ring that holds 3:1.
