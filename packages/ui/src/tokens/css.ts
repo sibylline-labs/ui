@@ -119,6 +119,17 @@ const FILLS = ["background-color", "fill", "stroke", "border-color"];
 /** Tailwind's own values for these are gone, so a class outside the system styles nothing. */
 const CLEARED = ["color", "text", "font", "radius", "ease", "shadow", "inset-shadow", "drop-shadow", "text-shadow"];
 
+/** The widths a table can keep its columns from. In a narrower box its rows stack. */
+const STACKS = { md: "28rem", "2xl": "42rem", "3xl": "48rem", "4xl": "56rem" } as const;
+
+/** `columns:` styles a part of a table while its columns are side by side, by the width of the box around the table. */
+const COLUMNS = [
+  "@custom-variant columns {",
+  ...Object.entries(STACKS).map(([name, width]) => `  @container (width >= ${width}) {\n    &:where([data-stack="${name}"] *) {\n      @slot;\n    }\n  }`),
+  '  &:where([data-stack="never"] *) {\n    @slot;\n  }',
+  "}\n",
+].join("\n");
+
 /**
  * The Tailwind theme. The plain block holds the default skin's values and compiles to `var(--name)`, which a skin or a
  * register then declares again. The inline block is for names that differ from the property they read, and for shadows,
@@ -145,5 +156,6 @@ export function themeCss(): string {
       "--shadow-action: var(--action-shadow);",
       "--shadow-action-2: var(--action-2-shadow);",
     ]),
+    COLUMNS,
   ].join("");
 }
