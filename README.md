@@ -149,7 +149,7 @@ A register is a ground with the text, lines, actions and status colours that are
 
 `reg-paper` · `reg-bone` · `reg-band` (also `reg-teal`) · `reg-night` · `reg-masthead`
 
-`data-theme="dark"` on `<html>` applies the skin's night register to the page, and `"system"` follows the device. The `govuk` night register is light, as GOV.UK has no dark mode.
+`data-theme="dark"` on `<html>` puts the page on the register its skin names as `dark`: `band`, the deep teal, for `sibylline`, and `night` for the rest. `"system"` follows the device. The `govuk` night register is light, as GOV.UK has no dark mode.
 
 ## Entry points
 

@@ -12,6 +12,7 @@ const ledger = { segment: palette.forest, "segment-ink": palette.sheet } as cons
 export const fluid = {
   ...sibylline,
   label: SKIN_LABELS.fluid,
+  dark: "night",
   registers: {
     ...sibylline.registers,
     paper: { ...paper, ...ledger },
