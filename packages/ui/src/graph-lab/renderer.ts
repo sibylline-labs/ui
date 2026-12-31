@@ -1,0 +1,584 @@
+/**
+ * High-performance Canvas 2D renderer for the Graph Lab.
+ *
+ * Measures label width against the live Canvas font (`ctx.measureText`) so long uppercase names
+ * never overflow their card, caps all corner radii within the design system (`<= 10px`), and
+ * renders dimmed silhouettes before active/hovered/selected nodes.
+ */
+import type { Box, Point } from "./layout.ts";
+import type { Scene, SceneNode } from "./scene.ts";
+import { rectsIntersect, sampleRoute, type ViewportRect } from "./spatial.ts";
+import { easeSnap, type View } from "./camera.ts";
+import { type CanvasPalette, getIconPath } from "./canvas-theme.ts";
+import { drawDraftingGrid, drawGuides, type PreparedEdge, type PreparedScene, prepareScene, roundRectPath } from "./renderer-scene.ts";
+
+export { prepareScene, type PreparedEdge, type PreparedScene };
+
+export type DrawFrameInput = {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+  readonly view: View;
+  readonly palette: CanvasPalette;
+  readonly prepared: PreparedScene;
+  readonly scene: Scene;
+  readonly prevBoxes: ReadonlyMap<string, Box> | null;
+  readonly morphT: number;
+  readonly litNodes: ReadonlySet<string> | null;
+  readonly litEdges: ReadonlySet<string> | null;
+  readonly dimAlpha: number;
+  readonly cut: ReadonlySet<string> | null;
+  readonly lost: ReadonlySet<string> | null;
+  readonly selected: string | null;
+  readonly selectedEdge: string | null;
+  readonly hoverNode: string | null;
+  readonly hoverEdge: string | null;
+  readonly pulsePhase: number;
+  readonly pulseActive: boolean;
+};
+
+/** Fit `text` to `maxWidth` in the context's active font so text can never protrude past a card edge. */
+function fitTextToWidth(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (maxWidth <= 8) return "";
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = "…";
+  const ellW = ctx.measureText(ellipsis).width;
+  if (ellW >= maxWidth) return ellipsis;
+  let lo = 1;
+  let hi = text.length - 1;
+  let best = 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ctx.measureText(text.slice(0, mid)).width + ellW <= maxWidth) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return `${text.slice(0, best)}${ellipsis}`;
+}
+
+function drawArrowhead(ctx: CanvasRenderingContext2D, tip: Point, angle: number, size: number, color: string): void {
+  ctx.save();
+  ctx.translate(tip.x, tip.y);
+  ctx.rotate(angle);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-size, -size * 0.48);
+  ctx.lineTo(-size * 0.78, 0);
+  ctx.lineTo(-size, size * 0.48);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function strokePreparedEdge(ctx: CanvasRenderingContext2D, pe: PreparedEdge, morphPos: ReadonlyMap<string, Point> | null): void {
+  if (morphPos !== null) {
+    const a = morphPos.get(pe.edge.from);
+    const b = morphPos.get(pe.edge.to);
+    if (!a || !b) return;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    return;
+  }
+  if (pe.path) ctx.stroke(pe.path);
+}
+
+function drawEdges(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMap<string, Point> | null): void {
+  const { ctx, prepared, palette, view, litEdges, dimAlpha, cut, selectedEdge, hoverEdge, pulsePhase, pulseActive } = input;
+  const k = view.k;
+  const hasFocus = litEdges !== null;
+  const bgOpacityFactor = k < 0.28 ? 0.34 : k < 0.5 ? 0.56 : 0.78;
+  const bgDimMult = hasFocus ? 1 - dimAlpha * 0.93 : 1;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  if (morphPos === null && bgDimMult > 0.03) {
+    if (k < 0.45) {
+      ctx.lineCap = "butt";
+      ctx.lineJoin = "miter";
+      for (const batch of prepared.bgBatches) {
+        const alpha = batch.roleAlpha * bgOpacityFactor * bgDimMult;
+        if (alpha < 0.02) continue;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = palette.type[batch.type];
+        ctx.lineWidth = Math.max(batch.width, 0.85 / Math.max(k, 0.25));
+        ctx.stroke(batch.path);
+      }
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+    } else {
+      for (const pe of prepared.edges) {
+        if (pe.edge.drift !== null || !pe.path || !rectsIntersect(pe.aabb, vp)) continue;
+        const roleAlpha = pe.edge.role === "cross" ? 0.52 : 0.85;
+        const alpha = roleAlpha * bgOpacityFactor * bgDimMult;
+        if (alpha < 0.02) continue;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = palette.type[pe.edge.type];
+        ctx.lineWidth = Math.max(pe.baseWidth, 0.85 / Math.max(k, 0.25));
+        ctx.setLineDash([...pe.dash]);
+        ctx.stroke(pe.path);
+      }
+      ctx.setLineDash([]);
+    }
+    if (k >= 0.55 && !hasFocus) {
+      ctx.globalAlpha = 0.78;
+      for (const pe of prepared.edges) {
+        if (pe.edge.drift !== null || !rectsIntersect(pe.aabb, vp)) continue;
+        drawArrowhead(ctx, pe.route.p1, pe.tipAngle, 6.2, palette.type[pe.edge.type]);
+      }
+    }
+  } else if (morphPos !== null) {
+    ctx.globalAlpha = 0.45 * bgOpacityFactor;
+    for (const pe of prepared.edges) {
+      ctx.strokeStyle = palette.type[pe.edge.type];
+      ctx.lineWidth = Math.max(pe.baseWidth, 1 / Math.max(k, 0.25));
+      strokePreparedEdge(ctx, pe, morphPos);
+    }
+  }
+
+  const activeEdges: PreparedEdge[] = [];
+  for (const pe of prepared.edges) {
+    const id = pe.edge.id;
+    if ((litEdges?.has(id) ?? false) || (cut?.has(id) ?? false) || selectedEdge === id || hoverEdge === id || pe.edge.drift !== null) {
+      activeEdges.push(pe);
+    }
+  }
+
+  const placedChips: ViewportRect[] = prepared.nodes.map(({ box: { x, y, w, h } }) => ({
+    minX: x - w / 2,
+    minY: y - h / 2,
+    maxX: x + w / 2,
+    maxY: y + h / 2,
+  }));
+  for (const pe of activeEdges) {
+    if (morphPos === null && !rectsIntersect(pe.aabb, vp)) continue;
+    const id = pe.edge.id;
+    const isCut = cut?.has(id) ?? false;
+    const isSel = selectedEdge === id;
+    const isHov = hoverEdge === id;
+    const isLit = litEdges?.has(id) ?? false;
+    const danger = isCut || pe.edge.drift !== null;
+    const color = danger ? palette.danger : palette.type[pe.edge.type];
+    const widthMult = (isLit ? 1.32 : 1) * (isSel || isHov ? 1.5 : 1);
+
+    ctx.globalAlpha = hasFocus && !isLit && !isSel && !isHov && !isCut ? 0.22 : 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(pe.baseWidth * widthMult, 1.4 / Math.max(k, 0.22));
+    ctx.setLineDash(isCut ? [4, 4] : [...pe.dash]);
+    strokePreparedEdge(ctx, pe, morphPos);
+    ctx.setLineDash([]);
+
+    if (morphPos === null) {
+      const arrowSize = Math.max(7, Math.min(10.5, 7 / Math.max(k, 0.45)));
+      drawArrowhead(ctx, pe.route.p1, pe.tipAngle, arrowSize, color);
+      if (pulseActive && (isLit || isSel || isHov) && !isCut && activeEdges.length <= 80) {
+        const pt = sampleRoute(pe.route, pulsePhase);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(2.6, Math.min(4.6, 3 / Math.max(k, 0.45))), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (pe.chipText !== "" && (k >= 1.15 || isSel || isHov || (isLit && activeEdges.length <= 16))) {
+        drawEdgeChip(ctx, pe.route.mid, pe.chipText, color, k, palette, placedChips);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawEdgeChip(ctx: CanvasRenderingContext2D, mid: Point, text: string, color: string, k: number, pal: CanvasPalette, placed: ViewportRect[]): void {
+  const invK = 1 / Math.max(k, 0.85);
+  ctx.font = `500 10px ${pal.fontMono}`;
+  const rw = Math.ceil(ctx.measureText(text).width) + 12;
+  const w = (rw + 2) * invK;
+  const h = 16 * invK;
+  const rect: ViewportRect = { minX: mid.x - w / 2 - 2 * invK, minY: mid.y - h / 2 - 2 * invK, maxX: mid.x + w / 2 + 2 * invK, maxY: mid.y + h / 2 + 2 * invK };
+  for (const prev of placed) if (rectsIntersect(prev, rect)) return;
+  placed.push(rect);
+
+  ctx.save();
+  ctx.translate(mid.x, mid.y);
+  ctx.scale(invK, invK);
+  ctx.fillStyle = pal.panel;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  roundRectPath(ctx, -rw / 2, -8, rw, 16, 4);
+  ctx.fill();
+  ctx.globalAlpha = 0.65;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.font = `500 10px ${pal.fontMono}`;
+  ctx.fillStyle = pal.ink2;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 0, 0.5);
+  ctx.restore();
+}
+
+type NodeFlags = {
+  readonly root: boolean;
+  readonly selected: boolean;
+  readonly hovered: boolean;
+  readonly lost: boolean;
+  readonly lit: boolean | null;
+  readonly dimAlpha: number;
+};
+
+function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: number, w: number, h: number, k: number, pal: CanvasPalette, flags: NodeFlags): void {
+  const service = n.kind === "svc";
+  const secret = n.secrets > 0;
+  const accent = pal.kind[n.kind];
+  const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost;
+  const rx = service ? 8 : 6;
+
+  if (dimmed) {
+    ctx.globalAlpha = Math.max(0.08, 1 - flags.dimAlpha * 0.91);
+    ctx.fillStyle = pal.panel;
+    ctx.strokeStyle = pal.hairlineStrong;
+    ctx.lineWidth = 1;
+    roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
+    ctx.fill();
+    ctx.stroke();
+    return;
+  }
+
+  ctx.globalAlpha = 1;
+  if (k < 0.32 && !service && !flags.selected && !flags.hovered && !flags.lost) {
+    ctx.fillStyle = pal.panel;
+    ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.62;
+    ctx.fillRect(x - w / 2 + 4, y - 3, w - 8, 6);
+    if (n.drift !== null) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = pal.danger;
+      ctx.fillRect(x + w / 2 - 7, y - h / 2 - 2, 9, 9);
+    }
+    return;
+  }
+
+  if (flags.lost) {
+    ctx.fillStyle = pal.isDark ? "rgb(255 138 102 / 0.16)" : "rgb(185 45 27 / 0.12)";
+    ctx.strokeStyle = pal.danger;
+    ctx.lineWidth = 1.8;
+    roundRectPath(ctx, x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8, Math.min(10, rx + 2));
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (flags.selected || flags.hovered) {
+    ctx.strokeStyle = flags.selected ? pal.accent : pal.ink2;
+    ctx.lineWidth = flags.selected ? 2 : 1.4;
+    if (flags.selected) ctx.setLineDash([5, 3]);
+    roundRectPath(ctx, x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8, Math.min(10, rx + 2));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  if (flags.hovered || flags.selected) {
+    ctx.save();
+    ctx.shadowColor = pal.isDark ? "rgb(0 0 0 / 0.45)" : "rgb(0 0 0 / 0.14)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = pal.raised;
+    roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    ctx.fillStyle = pal.isDark && service ? pal.raised : pal.panel;
+    roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = flags.root || flags.selected ? pal.accent : service ? accent : pal.hairlineStrong;
+  ctx.lineWidth = flags.root ? 2.2 : service ? 1.4 : 1;
+  if (n.fold) ctx.setLineDash([4, 3]);
+  roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (service) {
+    ctx.fillStyle = accent;
+    roundRectPath(ctx, x - w / 2 + 1, y - h / 2 + 6, 3.5, h - 12, 2);
+    ctx.fill();
+  }
+
+  if (k >= 0.32) {
+    const iconKey = n.fold ? "fold" : n.kind;
+    const icon = k >= 0.36 ? getIconPath(iconKey) : null;
+    if (icon) {
+      const iconSize = service ? 13.5 : 11.5;
+      ctx.save();
+      ctx.translate(x - w / 2 + (service ? 11 : 8.5), y - iconSize / 2);
+      ctx.scale(iconSize / 24, iconSize / 24);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke(icon);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(x - w / 2 + (service ? 14 : 12), y, service ? 3.2 : 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const fontSize = service ? 12.6 : 11.5;
+    ctx.font = `${service ? 600 : 400} ${fontSize}px ${pal.fontSans}`;
+    ctx.fillStyle = service ? pal.ink : pal.ink2;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const leftPad = service ? 29 : 23;
+    const rightPad = n.fold && secret ? 26 : 10;
+    const label = fitTextToWidth(ctx, n.name, w - leftPad - rightPad);
+    ctx.fillText(label, x - w / 2 + leftPad, y + 0.5);
+
+    if (n.fold && secret) {
+      ctx.font = `500 10px ${pal.fontMono}`;
+      ctx.fillStyle = pal.secret;
+      ctx.textAlign = "right";
+      ctx.fillText(String(n.secrets), x + w / 2 - 8, y + 0.5);
+    }
+  }
+
+  if (n.drift !== null) {
+    ctx.fillStyle = pal.danger;
+    ctx.strokeStyle = pal.ground;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x + w / 2 - 3, y - h / 2 + 3, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: number, r: number, k: number, pal: CanvasPalette, flags: NodeFlags): void {
+  const service = n.kind === "svc";
+  const accent = pal.kind[n.kind];
+  const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost;
+  ctx.globalAlpha = dimmed ? Math.max(0.1, 1 - flags.dimAlpha * 0.9) : 1;
+
+  const emphasized = flags.root || flags.hovered || flags.selected || flags.lit === true;
+  const drawR = emphasized ? Math.max(r, 6 / Math.max(k, 0.35)) : Math.max(r, 3.6 / Math.max(k, 0.4));
+
+  if (flags.lost) {
+    ctx.fillStyle = pal.isDark ? "rgb(255 138 102 / 0.18)" : "rgb(185 45 27 / 0.14)";
+    ctx.strokeStyle = pal.danger;
+    ctx.lineWidth = 1.6 / Math.max(k, 0.45);
+    ctx.beginPath();
+    ctx.arc(x, y, drawR + 5 / Math.max(k, 0.45), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (flags.selected || flags.hovered) {
+    ctx.strokeStyle = flags.selected ? pal.accent : pal.ink2;
+    ctx.lineWidth = 1.8 / Math.max(k, 0.45);
+    if (flags.selected) ctx.setLineDash([4 / Math.max(k, 0.45), 3 / Math.max(k, 0.45)]);
+    ctx.beginPath();
+    ctx.arc(x, y, drawR + 5 / Math.max(k, 0.45), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.fillStyle = service ? accent : pal.panel;
+  ctx.strokeStyle = flags.root ? pal.accent : accent;
+  ctx.lineWidth = (flags.root ? 2.8 : 1.5) / Math.max(k, 0.5);
+  if (n.fold) ctx.setLineDash([3, 2]);
+  ctx.beginPath();
+  ctx.arc(x, y, drawR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMap<string, Point> | null): void {
+  const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, hoverNode, lost } = input;
+  if (prepared.layout.shape !== "dot") return;
+  const k = view.k;
+  const invK = 1 / k;
+  const placed: ViewportRect[] = [];
+
+  const rankRadialNode = (id: string, kind: SceneNode["kind"]) =>
+    id === hoverNode || id === selected || id === scene.root ? 0 : kind === "svc" ? 1 : litNodes?.has(id) ? 2 : 3;
+  const ordered = [...prepared.nodes].toSorted((a, b) => rankRadialNode(a.node.id, a.node.kind) - rankRadialNode(b.node.id, b.node.kind));
+
+  ctx.save();
+  for (const { node, box } of ordered) {
+    const pos = morphPos?.get(node.id) ?? box;
+    if (pos.x < vp.minX || pos.x > vp.maxX || pos.y < vp.minY || pos.y > vp.maxY) continue;
+    const isPriority = node.id === hoverNode || node.id === selected || node.id === scene.root || lost?.has(node.id) === true;
+    const lit = litNodes === null ? null : litNodes.has(node.id);
+    if (lit === false && !isPriority && dimAlpha > 0.35) continue;
+
+    const service = node.kind === "svc";
+    const fontPx = service || isPriority ? 11.5 : 10;
+    ctx.font = `${service || isPriority ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
+    const text = fitTextToWidth(ctx, node.name, 152);
+    const bw = Math.ceil(ctx.measureText(text).width) + 12;
+    const bh = service ? 18 : 15;
+    const anchorRight = pos.x < 0;
+    const offset = (Math.max(box.w / 2, 6 / Math.max(k, 0.35)) + 6 * invK) * (anchorRight ? -1 : 1);
+    const cx = pos.x + offset + (anchorRight ? (-bw / 2) * invK : (bw / 2) * invK);
+    const cy = pos.y;
+    const rect: ViewportRect = {
+      minX: cx - (bw / 2 + 3) * invK,
+      minY: cy - (bh / 2 + 3) * invK,
+      maxX: cx + (bw / 2 + 3) * invK,
+      maxY: cy + (bh / 2 + 3) * invK,
+    };
+    let overlaps = false;
+    for (const prev of placed) {
+      if (rectsIntersect(prev, rect)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps && !isPriority) continue;
+    placed.push(rect);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(invK, invK);
+    ctx.fillStyle = palette.panel;
+    ctx.globalAlpha = 0.94;
+    roundRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 5);
+    ctx.fill();
+    ctx.strokeStyle = isPriority ? palette.accent : service ? palette.kind.svc : palette.hairlineStrong;
+    ctx.lineWidth = isPriority ? 1.4 : 0.9;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.font = `${service || isPriority ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
+    ctx.fillStyle = service || isPriority ? palette.ink : palette.ink2;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 0, 0.5);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawMacroServiceCallouts(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMap<string, Point> | null): void {
+  const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, hoverNode } = input;
+  const k = view.k;
+  if (k >= 0.32 || prepared.layout.shape === "dot") return;
+  const placed: ViewportRect[] = [];
+  const invK = 1 / k;
+
+  const rankCallout = (id: string) => (id === hoverNode || id === selected || id === scene.root ? 0 : litNodes?.has(id) ? 1 : 2);
+  const candidates = prepared.nodes
+    .filter(({ node }) => node.kind === "svc" || node.id === scene.root || node.id === selected || node.id === hoverNode)
+    .toSorted((a, b) => rankCallout(a.node.id) - rankCallout(b.node.id));
+
+  ctx.save();
+  ctx.font = `600 11px ${palette.fontSans}`;
+  for (const { node, box } of candidates) {
+    const pos = morphPos?.get(node.id) ?? box;
+    if (pos.x + box.w < vp.minX || pos.x - box.w > vp.maxX || pos.y + box.h < vp.minY || pos.y - box.h > vp.maxY) continue;
+    const isHero = node.id === scene.root || node.id === selected || node.id === hoverNode;
+    const lit = litNodes === null ? null : litNodes.has(node.id);
+    if (lit === false && !isHero && dimAlpha > 0.5) continue;
+
+    const label = fitTextToWidth(ctx, node.name, 140);
+    const bw = Math.ceil(ctx.measureText(label).width) + 16;
+    const sw = (bw + 2) * invK;
+    const sh = 20 * invK;
+    const rect: ViewportRect = { minX: pos.x - sw / 2 - 5 * invK, minY: pos.y - sh / 2 - 5 * invK, maxX: pos.x + sw / 2 + 5 * invK, maxY: pos.y + sh / 2 + 5 * invK };
+    let overlaps = false;
+    for (const prev of placed) {
+      if (rectsIntersect(prev, rect)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps && !isHero) continue;
+    placed.push(rect);
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.scale(invK, invK);
+    ctx.fillStyle = palette.panel;
+    ctx.strokeStyle = isHero ? palette.accent : palette.kind.svc;
+    ctx.lineWidth = isHero ? 1.8 : 1.15;
+    roundRectPath(ctx, -bw / 2, -10, bw, 20, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `600 11px ${palette.fontSans}`;
+    ctx.fillStyle = palette.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 0, 0.5);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+export function drawGraphFrame(input: DrawFrameInput): void {
+  const { ctx, width, height, dpr, view, palette, prepared, scene, prevBoxes, morphT, litNodes, dimAlpha, lost, selected, hoverNode } = input;
+  if (width <= 0 || height <= 0) return;
+
+  drawDraftingGrid(ctx, view, width, height, dpr, palette);
+
+  const pad = 160 / Math.max(view.k, 0.1);
+  const vp: ViewportRect = {
+    minX: -view.x / view.k - pad,
+    minY: -view.y / view.k - pad,
+    maxX: (width - view.x) / view.k + pad,
+    maxY: (height - view.y) / view.k + pad,
+  };
+
+  let morphPos: Map<string, Point> | null = null;
+  if (prevBoxes !== null && morphT < 1) {
+    const t = easeSnap(morphT);
+    morphPos = new Map();
+    for (const { node, box } of prepared.nodes) {
+      const old = prevBoxes.get(node.id);
+      if (old) morphPos.set(node.id, { x: old.x + (box.x - old.x) * t, y: old.y + (box.y - old.y) * t });
+      else morphPos.set(node.id, { x: box.x, y: box.y });
+    }
+  }
+
+  ctx.save();
+  ctx.translate(view.x, view.y);
+  ctx.scale(view.k, view.k);
+
+  if (morphPos === null) drawGuides(ctx, prepared.layout, view, palette, vp);
+  drawEdges(input, vp, morphPos);
+
+  const isDot = prepared.layout.shape === "dot";
+  const drawOne = (node: SceneNode, box: Box, p: Point, flags: NodeFlags) => {
+    if (isDot) drawNodeDot(ctx, node, p.x, p.y, box.w / 2, view.k, palette, flags);
+    else drawNodeCard(ctx, node, p.x, p.y, box.w, box.h, view.k, palette, flags);
+  };
+
+  const activePass: { node: SceneNode; box: Box; p: Point; flags: NodeFlags }[] = [];
+  const topPass: { node: SceneNode; box: Box; p: Point; flags: NodeFlags }[] = [];
+  for (const { node, box } of prepared.nodes) {
+    const p = morphPos?.get(node.id) ?? box;
+    if (p.x + box.w / 2 < vp.minX || p.x - box.w / 2 > vp.maxX || p.y + box.h / 2 < vp.minY || p.y - box.h / 2 > vp.maxY) continue;
+    const flags: NodeFlags = {
+      root: node.id === scene.root,
+      selected: node.id === selected,
+      hovered: node.id === hoverNode,
+      lost: lost?.has(node.id) ?? false,
+      lit: litNodes === null ? null : litNodes.has(node.id),
+      dimAlpha,
+    };
+    if (flags.hovered || flags.selected) topPass.push({ node, box, p, flags });
+    else if (flags.lit === false && !flags.lost) drawOne(node, box, p, flags);
+    else activePass.push({ node, box, p, flags });
+  }
+  for (const item of activePass) drawOne(item.node, item.box, item.p, item.flags);
+  for (const item of topPass) drawOne(item.node, item.box, item.p, item.flags);
+
+  drawRadialLabels(input, vp, morphPos);
+  drawMacroServiceCallouts(input, vp, morphPos);
+  ctx.restore();
+}

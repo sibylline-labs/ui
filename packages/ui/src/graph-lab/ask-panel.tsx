@@ -1,0 +1,243 @@
+"use client";
+
+/**
+ * The Graph Lab's question & answer lens panel.
+ *
+ * Keeps the active question in a compact switcher header with quick lens chips and a grouped
+ * full-question drawer so the live answers sit immediately above the fold on every screen size.
+ * Hovering a row illuminates its evidence on the canvas; clicking pins and frames it.
+ */
+import { Check, ChevronDown, Copy, Crosshair } from "lucide-react";
+import { useState } from "react";
+import { cn } from "../cn.ts";
+import { type QuestionId, type Row, type Section, type Tone, type WhatIf } from "./ask.ts";
+import { useClipboardCopy } from "./primitives.tsx";
+
+const TONE: Readonly<Record<Tone, string>> = {
+  neutral: "bg-ink-3",
+  risk: "bg-danger",
+  warn: "bg-(--gl-secret)",
+  ok: "bg-ok",
+  muted: "border border-ink-3 bg-transparent",
+};
+
+const SHORT_LABEL: Readonly<Record<QuestionId, string>> = {
+  relies: "Overview",
+  trust: "Trust",
+  triage: "Fix first",
+  secrets: "Custody",
+  surface: "Surface",
+  reach: "Reach",
+  objects: "Objects",
+  path: "Path",
+  share: "Shared",
+  spof: "SPOF",
+  govern: "Unstated",
+  drift: "Drift",
+  flags: "Guards",
+};
+
+const QUICK_LENSES: readonly QuestionId[] = ["relies", "trust", "secrets", "surface", "triage"];
+
+export type AskPanelProps = {
+  readonly questions: readonly { readonly id: QuestionId; readonly text: string; readonly available: boolean }[];
+  readonly question: QuestionId;
+  readonly onQuestion: (q: QuestionId) => void;
+  readonly sections: readonly Section[];
+  readonly pinned: string | null;
+  readonly offFlags: ReadonlySet<string>;
+  readonly onHover: (row: Row | null) => void;
+  readonly onRow: (row: Row) => void;
+  readonly onFrameRow: (row: Row) => void;
+  readonly outcome: WhatIf | null;
+  readonly nameOf: (id: string) => string;
+  readonly onClearFlags: () => void;
+  readonly className?: string;
+};
+
+export function AskPanel(props: AskPanelProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const current = props.questions.find((q) => q.id === props.question) ?? props.questions[0];
+  const quickSet = new Set(props.questions.map((q) => q.id));
+  const quickPills = QUICK_LENSES.filter((q) => quickSet.has(q));
+
+  return (
+    <aside aria-label="Ask the graph" className={cn("flex min-h-0 w-full flex-col border-r border-hairline bg-ground lg:w-80 lg:shrink-0", props.className)}>
+      <div className="shrink-0 border-b border-hairline bg-sunken/40 p-3">
+        <button
+          type="button"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((o) => !o)}
+          className="flex w-full cursor-pointer items-start justify-between gap-2 rounded-lg border border-hairline-strong bg-panel px-3 py-2 text-left transition-colors duration-150 hover:border-rule"
+        >
+          <span className="min-w-0">
+            <span className="block font-mono text-micro text-ink-3">
+              Ask · {SHORT_LABEL[props.question]} ({props.questions.length} lenses)
+            </span>
+            <span className="mt-0.5 block text-ui font-medium text-ink">{current?.text ?? props.question}</span>
+          </span>
+          <ChevronDown className={cn("mt-1 size-4 shrink-0 text-ink-3 transition-transform duration-150", menuOpen && "rotate-180")} aria-hidden="true" />
+        </button>
+
+        {menuOpen ? (
+          <nav aria-label="All graph questions" className="mt-2 max-h-64 space-y-0.5 overflow-y-auto rounded-lg border border-hairline bg-panel p-1.5 shadow-soft">
+            {props.questions.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => {
+                  props.onQuestion(q.id);
+                  setMenuOpen(false);
+                }}
+                aria-pressed={props.question === q.id}
+                className={cn(
+                  "flex w-full cursor-pointer items-start justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui transition-colors duration-150",
+                  props.question === q.id ? "bg-ink/6 font-medium text-ink" : "text-ink-2 hover:bg-ink/4 hover:text-ink",
+                  !q.available && props.question !== q.id && "text-ink-3",
+                )}
+              >
+                <span className="min-w-0">{q.text}</span>
+                <span className="mt-0.5 shrink-0 font-mono text-micro text-ink-3">{SHORT_LABEL[q.id]}</span>
+              </button>
+            ))}
+          </nav>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            {quickPills.map((id) => {
+              const q = props.questions.find((item) => item.id === id);
+              if (!q) return null;
+              const active = props.question === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  title={q.text}
+                  onClick={() => props.onQuestion(id)}
+                  className={cn(
+                    "h-6 shrink-0 cursor-pointer rounded-xs border px-2.5 text-micro whitespace-nowrap transition-colors duration-150",
+                    active ? "border-accent/50 bg-accent/10 font-medium text-ink" : "border-hairline bg-panel text-ink-2 hover:border-hairline-strong hover:text-ink",
+                    !q.available && !active && "opacity-55",
+                  )}
+                >
+                  {SHORT_LABEL[id]}
+                </button>
+              );
+            })}
+            {props.questions.length > quickPills.length && (
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                className="h-6 shrink-0 cursor-pointer rounded-xs border border-hairline bg-panel px-2 font-mono text-micro text-ink-3 transition-colors duration-150 hover:border-hairline-strong hover:text-ink"
+                title="Show all graph lenses"
+              >
+                +{props.questions.length - quickPills.length}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3" onMouseLeave={() => props.onHover(null)}>
+        {props.sections.map((s) => {
+          const sectionKey = s.heading ?? s.rows[0]?.id ?? s.note ?? "section";
+          return (
+            <section key={sectionKey}>
+              {s.heading && <h3 className="mb-1.5 px-2 font-mono text-micro font-medium text-ink-3">{s.heading}</h3>}
+              {s.rows.length > 0 && (
+                <ol className="space-y-0.5">
+                  {s.rows.map((r) => (
+                    <RowItem
+                      key={r.id}
+                      row={r}
+                      on={props.pinned === r.id || (r.flag !== undefined && props.offFlags.has(r.flag))}
+                      onHover={props.onHover}
+                      onRow={props.onRow}
+                      onFrame={props.onFrameRow}
+                    />
+                  ))}
+                </ol>
+              )}
+              {s.note && <p className="mt-1.5 px-2 text-micro text-ink-3">{s.note}</p>}
+            </section>
+          );
+        })}
+
+        {props.outcome && (
+          <div className="space-y-1.5 rounded-lg border border-hairline-strong bg-panel p-3 text-ui shadow-soft">
+            <div className="font-mono text-micro text-ink-3">{[...props.offFlags].map(props.nameOf).join(" + ")} off</div>
+            <div className="text-ink">
+              {props.outcome.cut.length} seam{props.outcome.cut.length === 1 ? "" : "s"} close;{" "}
+              {props.outcome.lost.length === 0 ? "everything is still reached." : `${props.outcome.lost.length} node${props.outcome.lost.length === 1 ? " is" : "s are"} no longer reached.`}
+            </div>
+            <button type="button" className="cursor-pointer text-micro text-accent underline underline-offset-2 hover:text-accent-strong" onClick={props.onClearFlags}>
+              Switch them back on
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function RowItem({
+  row,
+  on,
+  onHover,
+  onRow,
+  onFrame,
+}: {
+  readonly row: Row;
+  readonly on: boolean;
+  readonly onHover: (r: Row | null) => void;
+  readonly onRow: (r: Row) => void;
+  readonly onFrame: (r: Row) => void;
+}) {
+  const { copied, copy } = useClipboardCopy(1500);
+  const hasNodes = row.nodes.length + (row.lost?.length ?? 0) > 0;
+  return (
+    <li className="group/row relative">
+      <div className="flex items-stretch gap-0.5">
+        <button
+          type="button"
+          onClick={() => onRow(row)}
+          onMouseEnter={() => onHover(row)}
+          onFocus={() => onHover(row)}
+          onBlur={() => onHover(null)}
+          className={cn(
+            "min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-ink/4",
+            on && "bg-ink/6 ring-1 ring-accent/50",
+          )}
+        >
+          <div className="flex items-start gap-2 text-ui">
+            <span aria-hidden="true" className={cn("mt-2 size-2 shrink-0 rounded-[50%]", TONE[row.tone])} />
+            <span className="min-w-0 break-words text-ink">{row.text}</span>
+            {row.figure !== undefined && <span className="ml-auto shrink-0 pl-2 font-mono text-micro text-ink-3 tabular-nums">{row.figure}</span>}
+          </div>
+          {row.detail && <div className="mt-0.5 ml-4 text-micro text-ink-3">{row.detail}</div>}
+        </button>
+        {hasNodes && (
+          <button
+            type="button"
+            aria-label={`Frame ${row.text} on canvas`}
+            title="Frame on canvas"
+            onClick={() => onFrame(row)}
+            className="flex w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 hover:bg-ink/6 hover:text-accent focus-visible:opacity-100"
+          >
+            <Crosshair className="size-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {row.action && (
+        <button
+          type="button"
+          onClick={() => copy(row.action?.text ?? "")}
+          className="mt-0.5 mb-1 ml-6 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-hairline-strong bg-panel px-2 py-0.5 text-micro text-ink-2 transition-colors hover:border-accent/60 hover:text-ink"
+        >
+          {copied ? <Check className="size-3 text-ok" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+          {copied ? "Copied" : row.action.label}
+        </button>
+      )}
+    </li>
+  );
+}

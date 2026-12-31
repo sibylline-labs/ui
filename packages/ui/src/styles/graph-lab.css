@@ -1,0 +1,29 @@
+/*
+ * Categorical palette and canvas ground for `@sibylline-labs/ui/graph-lab`.
+ * One hue per Pragma node kind and seam type, sharing one lightness per polarity so every mark
+ * stays legible on light and dark registers across all four skins.
+ */
+@layer components {
+  .graph-lab {
+    --gl-l: 0.44;
+    --gl-calls: oklch(var(--gl-l) 0.12 52);
+    --gl-reads: oklch(var(--gl-l) 0.12 248);
+    --gl-svc: oklch(var(--gl-l) 0.12 52);
+    --gl-door: oklch(calc(var(--gl-l) - 0.01) 0.13 278);
+    --gl-res: oklch(calc(var(--gl-l) - 0.01) 0.09 205);
+    --gl-obj: oklch(calc(var(--gl-l) - 0.01) 0.13 305);
+    --gl-wire: oklch(var(--gl-l) 0.14 345);
+    --gl-secret: oklch(var(--gl-l) 0.12 78);
+    --gl-flag: oklch(calc(var(--gl-l) - 0.01) 0.12 152);
+    --gl-config: oklch(var(--gl-l) 0.12 248);
+  }
+
+  :where([data-theme="dark"], [data-mode="dark"], .reg-band, .reg-teal, .reg-night, .reg-masthead) .graph-lab,
+  .graph-lab:where([data-theme="dark"], [data-mode="dark"], .reg-band, .reg-teal, .reg-night, .reg-masthead) {
+    --gl-l: 0.8;
+  }
+
+  .graph-lab-canvas {
+    background: var(--color-sunken);
+  }
+}
