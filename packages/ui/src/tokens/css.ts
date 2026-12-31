@@ -120,7 +120,7 @@ const FILLS = ["background-color", "fill", "stroke", "border-color"];
 const CLEARED = ["color", "text", "font", "radius", "ease", "shadow", "inset-shadow", "drop-shadow", "text-shadow"];
 
 /** The widths a table can keep its columns from. In a narrower box its rows stack. */
-const STACKS = { "2xl": "42rem", "3xl": "48rem", "4xl": "56rem" } as const;
+const STACKS = { md: "28rem", "2xl": "42rem", "3xl": "48rem", "4xl": "56rem" } as const;
 
 /** `columns:` styles a part of a table while its columns are side by side, by the width of the box around the table. */
 const COLUMNS = [

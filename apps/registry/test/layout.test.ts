@@ -275,7 +275,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       page.locator("[data-specimen=data-table] [data-stack='4xl']:has(> [data-stack])").evaluateAll((tables) =>
         tables.flatMap((table) => {
           const { left, width } = table.getBoundingClientRect();
-          const parts = [...table.querySelectorAll("button[aria-haspopup]:not(td *), input[role=searchbox], label:has(select), [role=status], td")];
+          const parts = [...table.querySelectorAll("button[aria-haspopup]:not(tbody *), input[role=searchbox], label:has(select), [role=status], tbody th, tbody td")];
           return parts
             .map((part) => ({ part, at: part.getBoundingClientRect() }))
             .filter(({ part, at }) => at.width > 1 && getComputedStyle(part).position !== "absolute" && getComputedStyle(part).visibility === "visible")
@@ -285,6 +285,14 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
         }),
       );
     expect(await strays()).toEqual([]);
+    // What can be done to a row is level with its name.
+    const level = await page.locator("[data-specimen=table] tbody tr:has([data-actions])").evaluateAll((lines) =>
+      lines.map((line) => {
+        const [button, name] = ["[data-actions] button", "th"].map((part) => line.querySelector(part)?.getBoundingClientRect() ?? new DOMRect());
+        return Math.abs((button?.top ?? 0) + (button?.height ?? 0) / 2 - (name?.top ?? 0) - (name?.height ?? 0) / 2) < 2;
+      }),
+    );
+    expect(level).toEqual([true, true]);
     await page.getByRole("checkbox", { name: "Select Leeds to York" }).tap();
     expect(await strays()).toEqual([]);
     await close(page);

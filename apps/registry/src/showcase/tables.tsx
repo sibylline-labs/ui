@@ -34,6 +34,11 @@ const BOOKINGS: readonly Booking[] = Array.from({ length: 34 }, (_, at) => ({
   leaves: Date.UTC(2026, 10, 28, 9, 18) - at * 61_200_000,
 }));
 
+const PEOPLE = [
+  { name: "Ada Okafor", can: "Change the train, choose seats and ask for a refund, until the day of travel." },
+  { name: "Bram de Vries", can: "Choose seats." },
+] as const;
+
 const money = (pence: number): string => `£${(pence / 100).toFixed(2)}`;
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -150,6 +155,7 @@ export const Tables = () => (
         </div>
       </Specimen>
       <Specimen of="table">
+        <div className="grid gap-8">
         <Table columns={["long", "fit", "fit"]} stack="never" label="What you paid for">
           <TableCaption>What you paid for</TableCaption>
           <TableHeader>
@@ -179,6 +185,33 @@ export const Tables = () => (
             </TableRow>
           </TableFooter>
         </Table>
+        <Table columns={["text", "long", "fit"]} stack="md" label="Who can change this booking" className="max-w-xl">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>What they can do</TableHead>
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {PEOPLE.map(({ name, can }) => (
+              <TableRow key={name} align="top">
+                <TableCell primary>{name}</TableCell>
+                <TableCell wrap className="col-span-2 columns:col-span-1">
+                  {can}
+                </TableCell>
+                <TableCell actions>
+                  <Button variant="ghost" size="sm" onClick={() => toast(`Remove ${name}?`)}>
+                    Remove<span className="sr-only"> {name}</span>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        </div>
       </Specimen>
       <Specimen of="row-menu">
         <div>

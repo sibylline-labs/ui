@@ -15,8 +15,8 @@ export interface TableProps extends Styled<ComponentProps<"table">> {
   readonly label?: string;
   /** Each column, in order. */
   readonly columns: readonly TableTrack[];
-  /** The width of the box from which it has room for its columns. In a narrower one each row stacks. `never` scrolls sideways. */
-  readonly stack?: "2xl" | "3xl" | "4xl" | "never";
+  /** The width of the box from which it has room for its columns. In a narrower one each row stacks. `md` is for a few short columns. `never` scrolls sideways. */
+  readonly stack?: "md" | "2xl" | "3xl" | "4xl" | "never";
   /** `compact` is for a panel, or beside other work. */
   readonly density?: "regular" | "compact";
 }
@@ -81,9 +81,9 @@ export const TableRow = ({ selected = false, align = "middle", className, ...pro
     role="row"
     data-selected={selected ? "" : undefined}
     className={cn(
-      "group/row relative col-span-full grid grid-cols-2 items-center gap-x-6 gap-y-1 border-b border-hairline py-3",
+      "group/row relative col-span-full grid grid-cols-2 items-start gap-x-6 gap-y-1 border-b border-hairline py-3",
       "columns:min-h-10 columns:grid-cols-subgrid columns:gap-y-0 columns:py-2 group-data-[density=compact]/table:columns:min-h-8 group-data-[density=compact]/table:columns:py-1",
-      align === "top" ? "columns:items-start columns:py-3" : "columns:items-center",
+      align === "top" ? "columns:py-3" : "columns:items-center",
       "before:pointer-events-none before:absolute before:-inset-x-2 before:inset-y-0 before:-z-10 before:rounded-sm before:bg-ink/6 before:opacity-0 before:transition-opacity before:duration-(--time-press) hover:before:opacity-100 has-focus-visible:before:opacity-100",
       "in-[thead]:border-hairline-strong in-[thead]:before:hidden columns:in-[thead]:min-h-0 columns:in-[thead]:py-0",
       selected && "before:bg-accent/12 before:opacity-100",
@@ -109,33 +109,44 @@ export const TableHead = ({ align = "start", className, ...props }: TableHeadPro
 export interface TableCellProps extends Omit<Styled<ComponentProps<"td">>, "align"> {
   /** `end` is for figures, amounts and times. */
   readonly align?: "start" | "end";
-  /** Names the record. It leads a stacked row, on a line of its own. */
+  /** Names the record, and is read out as the row's heading. It leads a stacked row, on a line of its own. */
   readonly primary?: boolean;
   /** What it is, said beside the value where the rows are stacked and no heading shows. */
   readonly label?: string | undefined;
   /** Cuts a long value short with an ellipsis, in a `long` column. */
   readonly truncate?: boolean;
+  /** Runs a long value over several lines, in a `long` column. */
+  readonly wrap?: boolean;
+  /** Holds what can be done to the row, usually one button or a `RowMenu`. It sits at the end of the row, or in the corner of a stacked one. */
+  readonly actions?: boolean;
 }
 
 /** One value. */
-export const TableCell = ({ align = "start", primary = false, label, truncate = false, className, children, ...props }: TableCellProps) => (
-  <td
-    {...props}
-    role="cell"
-    className={cn(
-      // Only a value that may be cut short gives way to its neighbours.
-      truncate ? "min-w-0" : "min-w-0 columns:min-w-fit",
-      "[overflow-wrap:anywhere] columns:[overflow-wrap:normal]",
-      primary ? "order-first col-span-2 columns:order-none columns:col-span-1" : "text-micro text-ink-2 columns:text-ui columns:text-ink",
-      align === "end" ? "tabular-nums columns:text-right columns:whitespace-nowrap" : !truncate && "columns:whitespace-nowrap",
-      truncate && "columns:truncate",
-      className,
-    )}
-  >
-    {label !== undefined && <span className="text-ink-3 columns:hidden">{label} </span>}
-    {children}
-  </td>
-);
+export const TableCell = ({ align = "start", primary = false, label, truncate = false, wrap = false, actions = false, className, children, ...props }: TableCellProps) => {
+  const Cell = primary ? "th" : "td";
+  return (
+    <Cell
+      {...props}
+      data-actions={actions ? "" : undefined}
+      {...(primary ? { scope: "row", role: "rowheader" } : { role: "cell" })}
+      className={cn(
+        // Only a value that may be cut short gives way to its neighbours.
+        "min-w-0",
+        !truncate && !wrap && "columns:min-w-fit",
+        "[overflow-wrap:anywhere] columns:[overflow-wrap:normal]",
+        primary ? "order-first col-span-2 text-left font-normal group-has-data-actions/row:pr-24 columns:order-none columns:col-span-1 columns:pr-0!" : "text-micro text-ink-2 columns:text-ui columns:text-ink",
+        align === "end" ? "tabular-nums columns:text-right columns:whitespace-nowrap" : !truncate && !wrap && "columns:whitespace-nowrap",
+        truncate && "columns:truncate",
+        // As tall as a line, so that what it holds is level with the name of the record.
+        actions && "absolute top-3 right-0 z-10 flex h-lh items-center justify-end text-ui columns:static",
+        className,
+      )}
+    >
+      {label !== undefined && <span className="text-ink-3 columns:hidden">{label} </span>}
+      {actions ? <div className="flex items-center justify-end gap-1 has-aria-[haspopup=menu]:-mr-2">{children}</div> : children}
+    </Cell>
+  );
+};
 
 /** A line under a row, or in place of the rows, across every column. It never widens them. `inset` starts it at the second. */
 export const TableSpan = ({ inset = false, className, ...props }: Styled<ComponentProps<"td">> & { readonly inset?: boolean }) => (

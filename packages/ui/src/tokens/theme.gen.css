@@ -153,6 +153,11 @@
   --shadow-action-2: var(--action-2-shadow);
 }
 @custom-variant columns {
+  @container (width >= 28rem) {
+    &:where([data-stack="md"] *) {
+      @slot;
+    }
+  }
   @container (width >= 42rem) {
     &:where([data-stack="2xl"] *) {
       @slot;

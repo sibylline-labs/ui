@@ -118,7 +118,10 @@ export function DataTable<Row extends RowData>({
   const waiting = loading && total === 0 && !failed;
 
   const lead = bulkActions !== undefined || detail !== undefined;
-  const tracks: TableTrack[] = [...(lead ? (["fit"] as const) : []), ...visible.map(trackOf)];
+  // Spare width goes to the columns of text. With only one of those, the figures take their share, or it would all go to one gap.
+  const natural = visible.map(trackOf);
+  const lone = natural.filter((track) => track !== "fit").length < 2;
+  const tracks: TableTrack[] = [...(lead ? (["fit"] as const) : []), ...natural.map((track, at) => (lone && visible[at]?.columnDef.meta?.actions !== true && track === "fit" ? "text" : track))];
   const choices = columnChoice ? table.getAllLeafColumns().filter((column) => column.columnDef.meta?.actions !== true && column.id !== primaryId && columnVisibility[column.id] !== false) : [];
 
   return (
@@ -321,7 +324,7 @@ function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selec
   const detailId = useId();
   const cells = row.getVisibleCells();
   const opens = detail !== undefined && detail !== null && detail !== false;
-  const corner = cells.some(({ column }) => column.columnDef.meta?.actions === true || column.columnDef.meta?.narrow === "corner");
+  const corner = cells.some(({ column }) => column.columnDef.meta?.narrow === "corner");
   return (
     <Fragment>
       <TableRow {...rowProps} selected={selected} align={tall ? "top" : "middle"} className={cn(lead && (selectable && opens ? `${HALF} pl-17 columns:pl-0` : `${HALF} pl-9 columns:pl-0`), opens && open && "border-transparent")}>
@@ -346,10 +349,8 @@ function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selec
           const { actions, align = "start", grow = false, narrow } = cell.column.columnDef.meta ?? {};
           if (actions === true) {
             return (
-              <TableCell key={cell.id} className="absolute top-2 right-0 z-10 columns:static">
-                <div className="-my-2 -mr-2 flex items-center justify-end gap-1">
-                  <table.FlexRender cell={cell} />
-                </div>
+              <TableCell key={cell.id} actions>
+                <table.FlexRender cell={cell} />
               </TableCell>
             );
           }
@@ -360,9 +361,9 @@ function DataRow<Row extends RowData>({ table, row, name, primaryId, tall, selec
               align={align}
               primary={primary}
               truncate={grow && !tall}
+              wrap={grow && tall}
               label={narrow === "label" ? columnLabel(cell.column) : undefined}
               className={cn(
-                grow && tall && "columns:min-w-0 columns:whitespace-normal",
                 primary && corner && "pr-24 columns:pr-0",
                 narrow === "hide" && "hidden columns:block",
                 narrow === "line" && "col-span-2 columns:col-span-1",
@@ -436,6 +437,8 @@ function SortHeading<Row extends RowData>({ column, end, children }: { readonly 
         onClick={() => column.toggleSorting()}
         className={cn(
           "group/sort relative hidden h-7 cursor-pointer items-center rounded-sm transition-colors duration-(--time-press) before:absolute before:-inset-x-1.5 before:inset-y-0 before:-z-10 before:rounded-sm hover:text-ink hover:before:bg-ink/6 columns:inline-flex",
+          // Room for both arrows, where a heading that ends its column follows one that starts its own.
+          !end && "columns:mr-2",
           sorted !== false && "text-ink",
         )}
       >

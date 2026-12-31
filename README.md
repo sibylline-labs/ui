@@ -188,7 +188,7 @@ expect(await watched.found()).toEqual([]);
 | Something behind a dialog, list or menu that moved or went missing when it opened | `/plan, after a tap on <button> "From": opening <div> "Stations" took away <input> "Station"` |
 | A page wider than the screen, or content off it | `the page scrolls sideways: 640 > 390` |
 | Text or controls lying across one another | `overlap: <dd> "https://example.com/…" and <dd> "Harness"` |
-| A label wider than its control, a word cut in two, a pill | `a word is broken across lines: "Sibylline" in <h1> "Sibylline"` |
+| A label wider than its control, text cut short with no ellipsis, a word cut in two, a pill | `a word is broken across lines: "Sibylline" in <h1> "Sibylline"` |
 | One cell of a row that starts its text elsewhere, figures off one baseline, unequal segments | `uneven inset across a row: 20, 0, 20px from <p> "Filed 440"` |
 | Fields side by side whose labels or controls are not level, or a button not level with its field | `fields off one line: <label> "Token name" and <label> "Team", labels 0px apart, controls 24px` |
 | A table whose heading is not over its column, or where one gap takes all the spare width | `one gap takes the spare width of a table: 477px after <th> "Subject"` |

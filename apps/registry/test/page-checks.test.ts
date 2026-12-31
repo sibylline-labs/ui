@@ -65,6 +65,7 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "a column that drives the next one away": ["one gap takes the spare width of a table: ", timetable("", "width:80%"), timetable("", "")],
   "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
   "a row that runs out of its list and under the bar below": ["overlap: ", rows("visible"), rows("auto")],
+  "a reason cut off mid-letter": ["cut short with no ellipsis: ", cell("overflow:hidden;text-overflow:ellipsis").replace("<a ", '<a style="display:inline-flex" '), cell("overflow:hidden;text-overflow:ellipsis")],
   "a word cut in two": ['a word is broken across lines: "Sibylline"', '<h1 style="width:80px;overflow-wrap:anywhere">Sibylline</h1>', '<h1 style="overflow-wrap:anywhere">Sibylline</h1>'],
 };
 

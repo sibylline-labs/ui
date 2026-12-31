@@ -103,6 +103,8 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     if (rounded) found.add(`a pill (${corner}): ${name(el)}`);
     // Typed text may run past its field. A label may not.
     if (style.textOverflow !== "ellipsis" && (el.matches("select") || (el instanceof HTMLInputElement && el.value === "" && el.placeholder !== "")) && el.scrollWidth > el.clientWidth + 1) found.add(`its label is wider than it: ${name(el)}`);
+    // Only text that stands in the box itself is given an ellipsis. A box inside it is cut mid-letter.
+    if (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1 && el.firstElementChild && el.firstElementChild === el.firstChild && !["inline", "contents"].includes(getComputedStyle(el.firstElementChild).display) && el.firstElementChild.getBoundingClientRect().right > box.right + 1) found.add(`cut short with no ellipsis: ${name(el)}`);
     if (el instanceof HTMLTableElement && el.parentElement && el.offsetWidth > el.parentElement.clientWidth + 1 && !/auto|scroll/.test(getComputedStyle(el.parentElement).overflowX)) found.add(`a table is wider than its box: ${name(el)}`);
     const painted = el.matches("img, svg, canvas, video, button, input, select, textarea, footer") || style.backgroundImage !== "none";
     if (painted && layer(el) === document.body && shows(el, box)) foot = Math.max(foot, box.bottom + scrollY);
