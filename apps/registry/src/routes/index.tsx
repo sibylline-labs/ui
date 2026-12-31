@@ -5,12 +5,14 @@ import { Actions } from "../showcase/actions.tsx";
 import { Fields } from "../showcase/fields.tsx";
 import { ShowcasePalette } from "../showcase/palette.tsx";
 import { Surfaces } from "../showcase/surfaces.tsx";
+import { Tables } from "../showcase/tables.tsx";
 import { Tokens } from "../showcase/tokens.tsx";
 
 const PARTS = [
   { href: "#actions", label: "Actions" },
   { href: "#fields", label: "Fields" },
   { href: "#surfaces", label: "Surfaces" },
+  { href: "#tables", label: "Tables" },
   { href: "#registers", label: "Registers" },
   { href: "#contrast", label: "Contrast" },
   { href: "#install", label: "Install" },
@@ -53,6 +55,7 @@ const Showcase = () => (
       <Actions />
       <Fields />
       <Surfaces />
+      <Tables />
       <Tokens />
     </main>
     <footer className="reg-night">

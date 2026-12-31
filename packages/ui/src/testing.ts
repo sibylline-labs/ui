@@ -281,6 +281,44 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     if (off > 2) found.add(`a button off the line of its field: ${name(button)} and ${name(field.label)}, ${Math.round(off)}px apart`);
   }
 
+  // In a table, a heading stands on the edge of what is below it, and no one gap swallows the spare width.
+  const extent = (cell: Element): readonly [left: number, right: number] | undefined => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const runs = [...range.getClientRects()].filter((run) => run.width > 1 && run.height > 1);
+    return runs.length === 0 ? undefined : [Math.min(...runs.map((run) => run.left)), Math.max(...runs.map((run) => run.right))];
+  };
+  for (const table of document.querySelectorAll("table")) {
+    const heads = [...(table.tHead?.rows[0]?.cells ?? [])];
+    if (heads.length < 2 || !heads.every((head) => seen(head) && head.getBoundingClientRect().height > 8)) continue;
+    const lines = [...table.tBodies].flatMap((body) => [...body.rows]).filter((line) => line.cells.length === heads.length && seen(line)).map((line) => [...line.cells].map(extent));
+    if (lines.length === 0) continue;
+    const words = heads.map((head) => {
+      const written = document.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+      for (let text = written.nextNode(); text; text = written.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const box = range.getBoundingClientRect();
+        // A word for a screen reader alone is held in a box of one pixel.
+        if (box.width > 2 && box.height > 2 && (text.parentElement?.getBoundingClientRect().width ?? 0) > 2) return box;
+      }
+      return undefined;
+    });
+    for (const [at, word] of words.entries()) {
+      const cells = lines.flatMap((line) => line[at] ? [line[at]] : []);
+      if (!word || cells.length === 0) continue;
+      const off = Math.min(...cells.map(([left, right]) => Math.min(Math.abs(left - word.left), Math.abs(right - word.right), Math.abs(left + right - word.left - word.right) / 2)));
+      if (off > 4) found.add(`a heading off its column: ${name(heads[at] ?? table)}, ${Math.round(off)}px`);
+    }
+    if (heads.length < 4) continue;
+    const gaps = heads.slice(1).map((_, at) => {
+      const between = lines.flatMap((line) => { const [here, next] = [line[at], line[at + 1]]; return here && next ? [next[0] - here[1]] : []; });
+      return between.length === 0 ? 0 : Math.min(...between);
+    });
+    const [widest = 0, second = 0] = gaps.toSorted((a, b) => b - a);
+    if (widest > 240 && widest > second * 2.5) found.add(`one gap takes the spare width of a table: ${Math.round(widest)}px after ${name(heads[gaps.indexOf(widest)] ?? table)}`);
+  }
+
   for (const group of document.querySelectorAll("[role=radiogroup], [role=tablist]")) {
     const cells = [...group.querySelectorAll("[role=radio], [role=tab]")].filter(seen).map((cell) => cell.getBoundingClientRect());
     if (cells.length < 2) continue;

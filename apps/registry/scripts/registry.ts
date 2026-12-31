@@ -37,6 +37,7 @@ const COMPONENTS: Readonly<Record<string, string>> = {
   combobox: "Autocomplete over thousands of options by name or code. A sheet on a small touch screen.",
   "command-palette": "Every command in the app, a few keys away: ranked by use, with pages, pins and an Action Panel.",
   "copy-button": "Copies text and says how it went, without changing size.",
+  "data-table": "A list of records on TanStack Table: sorts, searches, filters, pages, selects and opens.",
   dialog: "A question the page waits on.",
   disclosure: "Detail most people can skip, which the browser's own find can still open.",
   field: "Names a control, describes it, and says what is wrong with it. Fields in a row share their lines.",
@@ -44,6 +45,7 @@ const COMPONENTS: Readonly<Record<string, string>> = {
   "ledger-row": "Rows of terms and money, with a total that rules off when it settles.",
   "metric-strip": "Figures side by side, on one baseline at every width.",
   "nav-header": "A masthead whose links move into a sheet below desktop width.",
+  "row-menu": "What can be done to one row, behind one quiet button.",
   seal: "A rosette drawn from a receipt's id, to compare by eye.",
   "segmented-control": "One of a few options, in equal columns that never wrap.",
   select: "One of a short list.",
@@ -51,6 +53,7 @@ const COMPONENTS: Readonly<Record<string, string>> = {
   "skin-switcher": "Switches and saves the page's skin.",
   status: "Where something stands: a word, and a mark whose shape repeats it.",
   switch: "A setting that takes effect at once.",
+  table: "Rows and columns on shared lines, which stack where there is no room for columns.",
   tabs: "Panels, one at a time.",
   textarea: "Several lines of text.",
   toaster: "Where toast() shows.",
@@ -67,6 +70,7 @@ const SHARED: Readonly<Record<string, readonly [name: string, description: strin
   "seal.ts": ["sibylline-seal", "Draws a rosette from an id."],
   "skin.ts": ["sibylline-skin", "Reads, applies and saves the page's skin."],
   "small-touch.ts": ["sibylline-small-touch", "Whether this is a small touch screen, where a keyboard takes half the page."],
+  "table-model.ts": ["sibylline-table-model", "What every data table shares: its features, its search and its column settings."],
   "tokens/scale.ts": ["sibylline-scale", "The names and values of the type, corner, shadow and time scales."],
   "tokens/skin.ts": ["sibylline-register", "The types of a skin and its registers."],
   "tokens/skins/names.ts": ["sibylline-skin-names", "The four skins by name."],
@@ -95,7 +99,7 @@ function place(path: string): { readonly name: string; readonly folder: "ui" | "
 function npm(specifier: string): string[] {
   const name = specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
   if (name === "react") return [];
-  const version = known<string>(manifest.dependencies, name);
+  const version = known<string>({ ...manifest.peerDependencies, ...manifest.dependencies }, name);
   // `@ui-sdk/react` has the core as a peer.
   return [`${name}@${version}`, ...(name === "@ui-sdk/react" ? [`@ui-sdk/core@${manifest.dependencies["@ui-sdk/core"]}`] : [])];
 }

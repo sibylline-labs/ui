@@ -185,6 +185,15 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       for (let back = 0; back < 3; back += 1) await search.press("Escape");
       await palette.waitFor({ state: "hidden" });
 
+      await press("Filter by state").click();
+      await page.getByRole("menuitemcheckbox", { name: /^Refunded/ }).waitFor();
+      await look("table-filter");
+      await shut();
+      await page.getByRole("checkbox", { name: "Select Leeds to York" }).click();
+      await press("Details of Leeds to York").click();
+      await press("Failed").click();
+      await look("table-chosen-and-open");
+
       await press("Lift the cover").click();
       await press("Save ticket").click();
       await press("Pay").click();
@@ -203,13 +212,69 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await close(page);
   }, SLOW);
 
+  // admits: integration: which rows are listed, ticked and read out after each key is decided by the table, the grid and focus together.
+  test.concurrent("a table is searched, sorted, paged, ticked and opened from the keyboard", async () => {
+    const page = await open("desktop");
+    const table = page.getByRole("table", { name: "Bookings", exact: true });
+    const names = () => table.getByRole("rowheader").or(table.getByRole("link")).allInnerTexts();
+    const part = page.locator("[data-specimen=data-table]");
+    const focused = (name: string) => page.evaluate((label) => document.activeElement?.getAttribute("aria-label") === label, name);
+
+    expect(await table.getByRole("columnheader", { name: "Leaves" }).getAttribute("aria-sort")).toBe("descending");
+    await table.getByRole("button", { name: "Price" }).focus();
+    await page.keyboard.press("Enter");
+    expect(await table.getByRole("columnheader", { name: "Price" }).getAttribute("aria-sort")).not.toBe("none");
+    expect(await table.getByRole("columnheader", { name: "Leaves" }).getAttribute("aria-sort")).toBe("none");
+
+    // The last page keeps the focus on the button that led to it.
+    const next = part.getByRole("button", { name: "Next page" });
+    await next.focus();
+    for (let step = 0; step < 6; step += 1) await page.keyboard.press("Enter");
+    expect([await part.getByText("Page 5 of 5").isVisible(), await focused("Next page"), await next.getAttribute("aria-disabled")]).toEqual([true, true, "true"]);
+
+    // Words may be in any column, and a search goes back to the first page.
+    await part.getByRole("searchbox").fill("york ada");
+    expect(new Set(await names())).toEqual(new Set(["Leeds to York"]));
+    expect(await part.getByRole("status").first().innerText()).toMatch(/^\d+ of 34/);
+    await part.getByRole("searchbox").press("Escape");
+    await part.getByRole("button", { name: "Filter by state" }).press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    expect(await table.getByText("Travelled").count()).toBe(0);
+    await part.getByRole("button", { name: "Clear", exact: true }).click();
+    await part.getByRole("button", { name: "Choose columns" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Rider" }).click();
+    await page.keyboard.press("Escape");
+    expect(await table.getByRole("columnheader", { name: "Rider" }).count()).toBe(0);
+
+    const refunds = page.getByRole("table", { name: "Bookings to refund" });
+    const all = refunds.getByRole("checkbox", { name: /^Select every row/ });
+    await refunds.getByRole("checkbox", { name: "Select Leeds to York" }).focus();
+    const top = (await refunds.boundingBox())?.y;
+    await page.keyboard.press("Space");
+    expect([await all.getAttribute("aria-checked"), await page.getByText("1 selected").isVisible(), (await refunds.boundingBox())?.y]).toEqual(["mixed", true, top]);
+    await all.click();
+    await part.getByRole("button", { name: "Refund", exact: true }).click();
+    await page.getByText("Refund 4?").waitFor();
+    await part.getByRole("button", { name: "Clear selection" }).click();
+    expect(await all.getAttribute("aria-checked")).toBe("false");
+
+    const opener = part.getByRole("button", { name: "Details of Leeds to York" });
+    await opener.press("Enter");
+    expect(await opener.getAttribute("aria-expanded")).toBe("true");
+    expect(await page.locator(`[id="${await opener.getAttribute("aria-controls")}"]`).innerText()).toContain("Tickets are held");
+    await close(page);
+  }, SLOW);
+
   // admits: integration: focus moving into a modal and back to what opened it exists only in a browser.
   test.concurrent("the menu opens on a phone, closes on Escape and gives the focus back", async () => {
     const page = await open("phone");
     const trigger = page.getByRole("button", { name: "Menu", exact: true });
     await trigger.click();
     const menu = page.getByRole("dialog", { name: "Menu" });
-    expect(await menu.getByRole("link").allInnerTexts()).toEqual(["Actions", "Fields", "Surfaces", "Registers", "Contrast", "Install"]);
+    expect(await menu.getByRole("link").allInnerTexts()).toEqual(["Actions", "Fields", "Surfaces", "Tables", "Registers", "Contrast", "Install"]);
     expect(await audit(page, "menu")).toEqual({});
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
