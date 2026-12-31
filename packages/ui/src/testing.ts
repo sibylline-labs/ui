@@ -307,7 +307,8 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
         // Still on the screen, or still on the page after a scroll: either way it has not moved.
         const by = scrolled(was.el);
         const still = (near(box.x, was.x) && near(box.y, was.y)) || (near(box.x + by.x, was.x + was.scrolled.x) && near(box.y + by.y, was.y + was.scrolled.y));
-        if (!still && !added.some((y) => y < box.y)) moved ??= `${was.title} by ${Math.round(box.x - was.x)}, ${Math.round(box.y - was.y)}px`;
+        // What says something else now, such as a count that goes up, has made its own room.
+        if (!still && title(was.el) === was.title && !added.some((y) => y < box.y)) moved ??= `${was.title} by ${Math.round(box.x - was.x)}, ${Math.round(box.y - was.y)}px`;
       } else if (!now.some(({ el, x, y, w, h }) => el.tagName === was.el.tagName && near(x, was.x) && near(y, was.y) && near(w, was.w) && near(h, was.h))) {
         lost.push(was.title);
       }

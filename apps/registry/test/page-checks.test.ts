@@ -89,7 +89,7 @@ async function pick(taken: string): Promise<string[] | undefined> {
 
 /** Mints a token from the foot of a list, which `also` does something to as the dialog opens, and says what was found. */
 async function mint(also: string): Promise<string[]> {
-  const page = await render(`<main id=list style="height:300px;overflow:auto"><p id=first>First token</p><div style="height:200px"></div><h2>Mint a token</h2><button id=mint>Mint</button><div style="height:300px"></div></main>
+  const page = await render(`<main id=list style="height:300px;overflow:auto"><p id=first style="width:fit-content;margin-left:auto">First token</p><div style="height:200px"></div><h2>Mint a token</h2><button id=mint>Mint</button><div style="height:300px"></div></main>
     <script>document.getElementById("mint").onclick = () => {
       const [list, first] = [document.getElementById("list"), document.getElementById("first")];
       ${also}
@@ -151,10 +151,11 @@ describe.skipIf(browser === undefined)("the page checks", () => {
   }, SLOW);
 
   // admits: integration: why something moved, a dialog or the page's own news, shows only in the states either side of it.
-  test.concurrent("a dialog that shifts the page is found, and a page that gained a row or scrolled its list is not", async () => {
+  test.concurrent("a dialog that shifts the page is found, and a page that gained a row, scrolled its list or changed its words is not", async () => {
     expect(await mint('first.style.marginTop = "60px";')).toEqual([expect.stringMatching(/opening <div> "Copy it now" moved <p> "First token" by 0, \d+px/)]);
     expect(await mint('first.insertAdjacentHTML("beforebegin", "<p>Second token</p>");')).toEqual([]);
     expect(await mint("list.scrollTop = 40;")).toEqual([]);
+    expect(await mint('first.textContent = "First of two tokens";')).toEqual([]);
   }, SLOW);
 
   // admits: integration: a list is laid out off the screen before it is placed, and a fast test acts while it is there.
