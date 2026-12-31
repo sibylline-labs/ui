@@ -3,7 +3,7 @@
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuItemIndicator, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import type { Column, ColumnVisibilityState, Row as TableRowOf, RowData, RowSelectionState, SortingState } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Columns3, Minus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Columns3, Minus, Search, X } from "lucide-react";
 import { type ComponentProps, type Dispatch, Fragment, type ReactNode, type SetStateAction, useId, useMemo, useState } from "react";
 import { cn } from "../cn.ts";
 import { CONTROL, MENU_ITEM, MENU_POPUP } from "../control.ts";
@@ -640,7 +640,8 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
           )),
         )}
       </select>
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 text-ink-2" />
+      {/* A filter beside it can carry the same column's name, so this one shows that it sorts. */}
+      <ArrowUpDown aria-hidden="true" className="pointer-events-none absolute right-3 text-ink-2" />
     </label>
   );
 }

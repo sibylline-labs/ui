@@ -134,7 +134,7 @@ export const TableCell = ({ align = "start", primary = false, label, truncate = 
         "min-w-0",
         !truncate && !wrap && "columns:min-w-fit",
         "[overflow-wrap:anywhere] columns:[overflow-wrap:normal]",
-        primary ? "order-first col-span-2 text-left font-normal group-has-data-actions/row:pr-24 columns:order-none columns:col-span-1 columns:pr-0!" : "text-micro text-ink-2 columns:text-ui columns:text-ink",
+        primary ? "order-first col-span-2 text-left font-normal group-has-[[data-actions]_:is(a,button)]/row:pr-24 columns:order-none columns:col-span-1 columns:pr-0!" : "text-micro text-ink-2 columns:text-ui columns:text-ink",
         align === "end" ? "tabular-nums columns:text-right columns:whitespace-nowrap" : !truncate && !wrap && "columns:whitespace-nowrap",
         truncate && "columns:truncate",
         // As tall as a line, so that what it holds is level with the name of the record.
