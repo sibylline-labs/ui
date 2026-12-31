@@ -43,8 +43,8 @@ export function ContextTray({
   return (
     <div
       className={cn(
-        "pointer-events-none absolute right-58 bottom-3 left-24 z-10 hidden justify-center @2xl:flex",
-        inspectorOpen && "max-2xl:hidden",
+        "pointer-events-none absolute right-58 bottom-3 left-24 z-10 hidden justify-center",
+        inspectorOpen ? "2xl:flex" : "@2xl:flex",
       )}
     >
       <div
