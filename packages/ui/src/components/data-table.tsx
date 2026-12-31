@@ -494,7 +494,7 @@ function Toolbar<Row extends RowData>({ table, view, change, search, filterable,
           <div className="flex min-w-0 gap-2 *:flex-1 columns:*:flex-none">{actions}</div>
         </div>
       )}
-      <div className={cn(OVER, !always && "columns:hidden", ticked && "invisible")}>
+      <div className={cn(OVER, !always && "columns:hidden", ticked && "invisible **:transition-none")}>
         {search !== undefined && (
           <div className="relative col-span-2 columns:w-64">
             <Search aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-ink-3" />
