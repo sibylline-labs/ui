@@ -3,7 +3,7 @@
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuItemIndicator, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import type { Column, ColumnVisibilityState, Row as TableRowOf, RowData, RowSelectionState, SortingState } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Columns3, Minus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Columns3, Minus, Search, X } from "lucide-react";
 import { type ComponentProps, type Dispatch, Fragment, type ReactNode, type SetStateAction, useId, useMemo, useState } from "react";
 import { cn } from "../cn.ts";
 import { CONTROL, MENU_ITEM, MENU_POPUP } from "../control.ts";
@@ -620,8 +620,9 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
   const active = columns.find((column) => column.getIsSorted() !== false);
   return (
     <label className={cn(MENU_BUTTON, "relative has-focus-visible:border-ink columns:hidden")}>
-      {/* Said, not only named: a filter beside it can carry the same column's name. */}
-      <span className="shrink-0 font-normal text-ink-2">Sort by</span>
+      {/* A filter beside it can carry the same column's name, so this one shows that it sorts. */}
+      <ArrowUpDown aria-hidden="true" className="shrink-0 text-ink-2" />
+      <span className="sr-only">Sort by</span>
       <select
         className="w-full min-w-0 cursor-pointer appearance-none truncate bg-transparent pr-6 outline-none"
         value={active === undefined ? "" : `${active.id}:${String(active.getIsSorted())}`}
@@ -632,7 +633,7 @@ function SortMenu<Row extends RowData>({ columns, removable, onReset }: { readon
           else onReset();
         }}
       >
-        {(removable || active === undefined) && <option value="">default</option>}
+        {(removable || active === undefined) && <option value="">Sort by</option>}
         {columns.flatMap((column) =>
           (column.getFirstSortDir() === "desc" ? (["desc", "asc"] as const) : (["asc", "desc"] as const)).map((way) => (
             <option key={`${column.id}:${way}`} value={`${column.id}:${way}`}>
