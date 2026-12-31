@@ -1,0 +1,241 @@
+"use client";
+
+/**
+ * Pragma trust-posture renderers shared by `SeamInspectorView` and `Inspector`:
+ * boolean `allOf`/`anyOf` `trust_anchors[]` AST cards, `open: { because }` badges,
+ * and presentation-layer aliased principal chips.
+ */
+import { AlertTriangle, CheckCircle2, Database, Globe, LockKeyhole, ShieldAlert } from "lucide-react";
+import { cn } from "../cn.ts";
+import { FRESHNESS_TONE, anchorFreshness } from "./anchor-freshness.ts";
+import { MetaValue } from "./inspector-meta.tsx";
+import type { LabOpenReason, LabTrustAnchorExpr, LabTrustAnchorLeaf } from "./model.ts";
+import { GraphChip } from "./primitives.tsx";
+import type { GraphIndex } from "./scene.ts";
+import {
+  isTrustAnchorLeaf,
+  resolvePrincipalChip,
+  shortAnchorLabel,
+  type TrustPostureResult,
+  type TrustPostureStatus,
+} from "./trust.ts";
+
+function chipToneFor(status: TrustPostureStatus): "ok" | "warn" | "danger" | "scope" | "quiet" {
+  switch (status) {
+    case "anchored":
+      return "ok";
+    case "open-justified":
+      return "scope";
+    case "alarm-self-forgeable":
+    case "alarm-unanchored":
+      return "danger";
+    case "alarm-unprobed":
+    case "alarm-unobserved":
+      return "warn";
+  }
+}
+
+export function TrustPostureBadge({ posture }: { readonly posture: TrustPostureResult }) {
+  const Icon =
+    posture.status === "anchored"
+      ? CheckCircle2
+      : posture.status === "open-justified"
+        ? Globe
+        : posture.status === "alarm-self-forgeable"
+          ? ShieldAlert
+          : AlertTriangle;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-micro">
+      <GraphChip tone={chipToneFor(posture.status)}>
+        <Icon className="mr-1 inline size-3" aria-hidden="true" />
+        {posture.label}
+      </GraphChip>
+      <MetaValue category="posture" value={posture.status} label={posture.status.replace(/^alarm-/, "")} />
+    </div>
+  );
+}
+
+export function OpenBecauseBadge({ open }: { readonly open: LabOpenReason }) {
+  return (
+    <div
+      data-slot="open-because-badge"
+      className="rounded-md border border-hairline-strong bg-sunken/50 px-2.5 py-2 text-micro"
+    >
+      <div className="flex items-center gap-1.5 font-medium text-ink">
+        <Globe className="size-3.5 shrink-0 text-(--gl-door)" aria-hidden="true" />
+        <span>Open by design</span>
+        <GraphChip tone="scope">open.because</GraphChip>
+      </div>
+      <p className="mt-1 text-ink-2">{open.because}</p>
+    </div>
+  );
+}
+
+function AnchorLeafRow({
+  leaf,
+  idx,
+  selfForgeable,
+  onSelect,
+}: {
+  readonly leaf: LabTrustAnchorLeaf;
+  readonly idx: GraphIndex;
+  readonly selfForgeable: ReadonlySet<string>;
+  readonly onSelect: (id: string) => void;
+}) {
+  const isSecret = leaf.srn.startsWith("srn:secret:");
+  const node = idx.nodes.get(leaf.srn);
+  const label = shortAnchorLabel(leaf.srn, idx);
+  const forges = selfForgeable.has(leaf.srn);
+  const held = isSecret && idx.estateHeldSecrets.has(leaf.srn);
+  const probe = leaf.probe ?? node?.probe;
+  const freshness = anchorFreshness(
+    {
+      observed: leaf.observed !== undefined ? leaf.observed : node?.observed,
+      observedAt: leaf.observed_at ?? node?.observedAt,
+      ttlSeconds: leaf.ttl_seconds ?? node?.ttlSeconds,
+      stale: leaf.stale ?? node?.stale,
+    },
+    Date.parse(idx.graph.generatedAt),
+  );
+  const env = leaf.env ?? node?.env;
+  const Icon = isSecret ? LockKeyhole : Database;
+
+  const content = (
+    <>
+      <Icon
+        className={cn("size-3 shrink-0", forges ? "text-danger" : isSecret ? "text-(--gl-secret)" : "text-(--gl-res)")}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 truncate font-mono text-ink">{label}</span>
+      {forges ? (
+        <GraphChip tone="danger">self-forges</GraphChip>
+      ) : isSecret ? (
+        <GraphChip tone={held ? "warn" : "ok"}>{held ? "held" : "external"}</GraphChip>
+      ) : probe ? (
+        <GraphChip tone={FRESHNESS_TONE[freshness.state]}>
+          {freshness.label}
+          {freshness.state === "observed" && env ? ` · ${env}` : ""}
+        </GraphChip>
+      ) : (
+        <GraphChip tone="warn">unprobed</GraphChip>
+      )}
+    </>
+  );
+
+  const cls = cn(
+    "flex w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-micro transition-colors",
+    forges ? "border-danger/40 bg-danger/5" : "border-hairline bg-panel",
+    node && "cursor-pointer hover:border-accent/60 hover:bg-ink/4",
+  );
+
+  if (!node) {
+    return (
+      <div className={cls} title={leaf.srn}>
+        {content}
+      </div>
+    );
+  }
+  return (
+    <button type="button" onClick={() => onSelect(node.id)} className={cls} title={leaf.srn}>
+      {content}
+    </button>
+  );
+}
+
+/** Recursive boolean `allOf` / `anyOf` AST renderer for `trust_anchors`. */
+export function TrustFormulaTree({
+  expr,
+  idx,
+  selfForgeableSecrets = [],
+  onSelect,
+  depth = 0,
+}: {
+  readonly expr: LabTrustAnchorExpr;
+  readonly idx: GraphIndex;
+  readonly selfForgeableSecrets?: readonly string[];
+  readonly onSelect: (id: string) => void;
+  readonly depth?: number;
+}) {
+  const forgeSet = new Set(selfForgeableSecrets);
+  if (isTrustAnchorLeaf(expr)) {
+    return <AnchorLeafRow leaf={expr} idx={idx} selfForgeable={forgeSet} onSelect={onSelect} />;
+  }
+  const op = "allOf" in expr ? "allOf" : "anyOf";
+  const children = "allOf" in expr ? expr.allOf : expr.anyOf;
+  return (
+    <div
+      data-slot="trust-formula-group"
+      data-op={op}
+      className={cn(
+        "space-y-1.5 rounded-md border border-hairline-strong bg-sunken/35 p-2",
+        depth > 0 && "ml-2 border-dashed",
+      )}
+    >
+      <div className="flex items-center gap-1.5 font-mono text-micro text-ink-3">
+        <GraphChip tone={op === "allOf" ? "scope" : "kind"}>{op === "allOf" ? "ALL OF" : "ANY OF"}</GraphChip>
+        <span>{op === "allOf" ? "every anchor required" : "any single branch satisfies"}</span>
+      </div>
+      <div className="space-y-1">
+        {children.map((child, i) => (
+          <TrustFormulaTree
+            key={`${op}:${i}:${isTrustAnchorLeaf(child) ? child.srn : i}`}
+            expr={child}
+            idx={idx}
+            selfForgeableSecrets={selfForgeableSecrets}
+            onSelect={onSelect}
+            depth={depth + 1}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Renders presentation-layer aliased principal chips with raw SRN hover tooltip. */
+export function PrincipalChips({
+  srns,
+  idx,
+  onSelect,
+}: {
+  readonly srns: readonly string[];
+  readonly idx: GraphIndex;
+  readonly onSelect?: (id: string) => void;
+}) {
+  if (srns.length === 0) return <span className="text-micro text-ink-3">None</span>;
+  return (
+    <div data-slot="principal-chips" className="flex flex-wrap gap-1.5">
+      {srns.map((srn) => {
+        const chip = resolvePrincipalChip(idx, srn);
+        const badge = (
+          <>
+            <span>{chip.label}</span>
+            {chip.independent && (
+              <span className="ml-1 font-mono text-micro uppercase text-warn" title="Independent object state">
+                ind
+              </span>
+            )}
+          </>
+        );
+        if (chip.nodeId && onSelect) {
+          const targetId = chip.nodeId;
+          return (
+            <button
+              key={srn}
+              type="button"
+              onClick={() => onSelect(targetId)}
+              title={`${chip.srn}${chip.stateKind ? ` (${chip.stateKind})` : ""}`}
+              className="inline-flex cursor-pointer items-center rounded-xs border border-hairline-strong bg-panel px-2.5 py-0.5 text-micro font-medium text-ink transition-colors hover:border-accent/60 hover:text-accent"
+            >
+              {badge}
+            </button>
+          );
+        }
+        return (
+          <span key={srn} title={chip.srn}>
+            <GraphChip tone={chip.aliased ? "kind" : "scope"}>{badge}</GraphChip>
+          </span>
+        );
+      })}
+    </div>
+  );
+}

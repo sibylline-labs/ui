@@ -1,0 +1,348 @@
+"use client";
+
+/**
+ * Header and filter controls for the Graph Lab: instant command jump (`/`), hop depth stepper,
+ * and a collapsible kind/seam filter ribbon with quick presets.
+ */
+import { Globe, Layers, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { cn } from "../cn.ts";
+import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
+import { asLabel, type GraphIndex, KIND_PLURAL, KIND_WORD, TYPE_WORD } from "./scene.ts";
+import { KIND_ICON, KIND_TEXT, TYPE_BG } from "./palette.ts";
+
+export function DepthStepper({
+  depth,
+  max,
+  onChange,
+  disabled,
+}: {
+  readonly depth: number;
+  readonly max: number;
+  readonly onChange: (d: number | undefined) => void;
+  readonly disabled: boolean;
+}) {
+  const shown = depth === 0 || depth >= max ? "all" : String(depth);
+  return (
+    <div
+      className={cn(
+        "flex h-7 items-center gap-1 rounded-md border border-hairline-strong bg-panel px-1.5 text-micro text-ink-3",
+        disabled && "pointer-events-none opacity-40",
+      )}
+      title="Hops walked ([ and ])"
+    >
+      <span className="pl-0.5">Hops</span>
+      <button
+        type="button"
+        aria-label="Fewer hops"
+        className="size-5 cursor-pointer rounded-sm text-ink-2 hover:bg-ink/6 hover:text-ink"
+        onClick={() => onChange(Math.max(1, (depth === 0 ? max : depth) - 1))}
+      >
+        –
+      </button>
+      <span className="w-6 text-center font-mono text-ink tabular-nums">{shown}</span>
+      <button
+        type="button"
+        aria-label="More hops"
+        className="size-5 cursor-pointer rounded-sm text-ink-2 hover:bg-ink/6 hover:text-ink"
+        onClick={() => onChange(depth === 0 || depth + 1 >= max ? 0 : depth + 1)}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
+function ChipGroup<K extends string>({
+  label,
+  values,
+  on,
+  counts,
+  word,
+  color,
+  icon,
+  onChange,
+}: {
+  readonly label: string;
+  readonly values: readonly K[];
+  readonly on: ReadonlySet<K>;
+  readonly counts: ReadonlyMap<K, number>;
+  readonly word: (k: K) => string;
+  readonly color: (k: K) => string;
+  readonly icon?: (k: K) => (typeof KIND_ICON)[NodeKind];
+  readonly onChange: (next: Set<K>) => void;
+}) {
+  return (
+    <div className="flex shrink-0 flex-nowrap items-center gap-1 lg:shrink lg:flex-wrap">
+      <span className="mr-1 shrink-0 font-mono text-micro font-medium text-ink-3">{label}</span>
+      {values.map((k) => {
+        const n = counts.get(k) ?? 0;
+        const active = on.has(k);
+        const Icon = icon?.(k);
+        return (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={active}
+            title="Click to toggle · alt-click to isolate"
+            onClick={(e) => {
+              if (e.altKey) return onChange(new Set([k]));
+              const next = new Set(on);
+              if (next.has(k)) next.delete(k);
+              else next.add(k);
+              onChange(next);
+            }}
+            className={cn(
+              "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border px-2.5 text-micro whitespace-nowrap transition-colors duration-150",
+              active ? "border-hairline-strong bg-panel text-ink" : "border-hairline text-ink-3 line-through decoration-ink-3/50 hover:text-ink-2",
+              n === 0 && "opacity-50",
+            )}
+          >
+            {Icon ? <Icon className={cn("size-3", color(k))} aria-hidden="true" /> : <span aria-hidden="true" className={cn("h-0.5 w-3 rounded-xs", color(k))} />}
+            {word(k)}
+            <span className="font-mono text-ink-3 tabular-nums">{n}</span>
+          </button>
+        );
+      })}
+      {on.size < values.length && (
+        <button type="button" className="shrink-0 cursor-pointer px-1 text-micro text-accent underline underline-offset-2 hover:text-accent-strong" onClick={() => onChange(new Set(values))}>
+          all
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function FilterBar({
+  presentKinds,
+  presentTypes,
+  kinds,
+  types,
+  counts,
+  onKinds,
+  onTypes,
+  onServicesOnly,
+  onResetAll,
+}: {
+  readonly presentKinds: readonly NodeKind[];
+  readonly presentTypes: readonly EdgeType[];
+  readonly kinds: ReadonlySet<NodeKind>;
+  readonly types: ReadonlySet<EdgeType>;
+  readonly counts: { readonly node: ReadonlyMap<NodeKind, number>; readonly seam: ReadonlyMap<EdgeType, number> };
+  readonly onKinds: (next: Set<NodeKind>) => void;
+  readonly onTypes: (next: Set<EdgeType>) => void;
+  readonly onServicesOnly: () => void;
+  readonly onResetAll: () => void;
+}) {
+  const isServicesOnly = kinds.size === 1 && kinds.has("svc");
+  const isFiltered = kinds.size < presentKinds.length || types.size < presentTypes.length;
+  return (
+    <div className="flex flex-nowrap items-center gap-x-4 gap-y-1.5 overflow-x-auto border-t border-hairline bg-sunken/40 px-4 py-2 lg:flex-wrap lg:gap-x-5 lg:overflow-visible lg:px-6">
+      <div className="flex shrink-0 items-center gap-1 border-r border-hairline pr-3 lg:border-r-0 lg:pr-0">
+        <button
+          type="button"
+          aria-pressed={isServicesOnly}
+          onClick={isServicesOnly ? onResetAll : onServicesOnly}
+          className={cn(
+            "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border px-2.5 text-micro whitespace-nowrap transition-colors duration-150",
+            isServicesOnly ? "border-accent/50 bg-accent/10 font-medium text-ink" : "border-hairline-strong bg-panel text-ink-2 hover:text-ink",
+          )}
+        >
+          <Layers className="size-3 text-accent" aria-hidden="true" />
+          Services only
+        </button>
+        {isFiltered && !isServicesOnly && (
+          <button type="button" onClick={onResetAll} className="cursor-pointer px-1.5 text-micro text-ink-3 underline underline-offset-2 hover:text-ink">
+            Reset
+          </button>
+        )}
+      </div>
+      <ChipGroup<NodeKind>
+        label="Nodes"
+        values={presentKinds}
+        on={kinds}
+        counts={counts.node}
+        word={(k) => asLabel(KIND_PLURAL[k])}
+        color={(k) => KIND_TEXT[k]}
+        icon={(k) => KIND_ICON[k]}
+        onChange={onKinds}
+      />
+      <ChipGroup<EdgeType>
+        label="Seams"
+        values={presentTypes}
+        on={types}
+        counts={counts.seam}
+        word={(t) => asLabel(TYPE_WORD[t])}
+        color={(t) => TYPE_BG[t]}
+        onChange={onTypes}
+      />
+    </div>
+  );
+}
+
+function JumpResultsMenu({
+  idx,
+  results,
+  cursor,
+  onCursor,
+  onPick,
+}: {
+  readonly idx: GraphIndex;
+  readonly results: readonly (LabGraph["nodes"][number] | null)[];
+  readonly cursor: number;
+  readonly onCursor: (i: number) => void;
+  readonly onPick: (i: number, inspectOnly: boolean) => void;
+}) {
+  return (
+    <div className="absolute top-8.5 left-0 z-30 w-full rounded-lg border border-hairline-strong bg-raised p-1 shadow-panel sm:w-96">
+      <ul className="max-h-80 overflow-y-auto">
+        {results.map((n, i) => {
+          const Icon = n === null ? Globe : KIND_ICON[n.kind];
+          const deg = n === null ? null : (idx.out.get(n.id)?.length ?? 0) + (idx.in.get(n.id)?.length ?? 0);
+          return (
+            <li key={n?.id ?? "estate"}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => onPick(i, e.shiftKey)}
+                onMouseEnter={() => onCursor(i)}
+                className={cn("flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-micro transition-colors", i === cursor ? "bg-ink/6 text-ink" : "text-ink-2")}
+              >
+                <Icon className={cn("size-3.5 shrink-0", n === null ? "text-ink-3" : KIND_TEXT[n.kind])} aria-hidden="true" />
+                <span className="truncate font-medium">{n === null ? "Whole estate" : n.name}</span>
+                {deg !== null && <span className="ml-auto shrink-0 font-mono text-ink-3 tabular-nums">{deg}</span>}
+                <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto")}>{n === null ? "E" : asLabel(KIND_WORD[n.kind])}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex items-center justify-between gap-2 border-t border-hairline px-2 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3">
+        <span>↵ walk</span>
+        <span>⇧↵ inspect</span>
+      </div>
+    </div>
+  );
+}
+
+function rankJumpCandidates(idx: GraphIndex, nodes: LabGraph["nodes"], rawText: string) {
+  const q = rawText.trim().toLowerCase();
+  const scored: { readonly n: LabGraph["nodes"][number]; readonly score: number; readonly deg: number }[] = [];
+  for (const n of nodes) {
+    const name = n.name.toLowerCase();
+    const score = q === "" ? (n.kind === "svc" ? 0 : 9) : name.startsWith(q) ? 0 : name.includes(q) ? 1 : n.id.toLowerCase().includes(q) ? 2 : -1;
+    if (score >= 0) scored.push({ n, score, deg: (idx.out.get(n.id)?.length ?? 0) + (idx.in.get(n.id)?.length ?? 0) });
+  }
+  scored.sort(
+    (a, b) =>
+      a.score - b.score || (a.n.kind === "svc" ? 0 : 1) - (b.n.kind === "svc" ? 0 : 1) || b.deg - a.deg || a.n.name.localeCompare(b.n.name),
+  );
+  return [null, ...scored.slice(0, 14).map((s) => s.n)];
+}
+
+export function CommandJump({
+  idx,
+  graph,
+  root,
+  nameOf,
+  onPickRoot,
+  onInspectNode,
+  inputRef,
+}: {
+  readonly idx: GraphIndex;
+  readonly graph: LabGraph;
+  readonly root: string | null;
+  readonly nameOf: (id: string) => string;
+  readonly onPickRoot: (id: string | null) => void;
+  readonly onInspectNode: (id: string) => void;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+}) {
+  const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelClose = () => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  };
+  useEffect(() => cancelClose, []);
+
+  const results = useMemo(() => (focused ? rankJumpCandidates(idx, graph.nodes, text) : []), [focused, graph.nodes, idx, text]);
+
+  const pick = (i: number, inspectOnly = false) => {
+    const r = results[i];
+    if (r === null || r === undefined) onPickRoot(null);
+    else if (inspectOnly) onInspectNode(r.id);
+    else onPickRoot(r.id);
+    setText("");
+    setFocused(false);
+    inputRef.current?.blur();
+  };
+
+  const rootNode = root !== null ? idx.nodes.get(root) : undefined;
+  const RootIcon = rootNode ? KIND_ICON[rootNode.kind] : Globe;
+
+  return (
+    <div className="relative w-full lg:w-auto">
+      <div className="flex h-7 w-full items-center gap-1.5 rounded-md border border-hairline-strong bg-panel px-2 transition-colors focus-within:border-accent lg:w-52 xl:w-60 2xl:w-64">
+        {rootNode ? (
+          <RootIcon className={cn("size-3.5 shrink-0", KIND_TEXT[rootNode.kind])} aria-hidden="true" />
+        ) : (
+          <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
+        )}
+        <input
+          ref={inputRef}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCursor(0);
+          }}
+          onFocus={() => {
+            cancelClose();
+            setFocused(true);
+            setCursor(0);
+          }}
+          onBlur={() => {
+            cancelClose();
+            closeTimer.current = setTimeout(() => setFocused(false), 120);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setCursor((c) => Math.min(results.length - 1, c + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setCursor((c) => Math.max(0, c - 1));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              pick(cursor, e.shiftKey);
+            } else if (e.key === "Escape") {
+              setText("");
+              setFocused(false);
+              inputRef.current?.blur();
+            }
+          }}
+          placeholder={root === null ? "Whole estate · jump to node" : nameOf(root)}
+          aria-label="Jump to node or root"
+          className={cn("min-w-0 flex-1 bg-transparent text-micro text-ink outline-none placeholder:text-ink-3", root !== null && "font-medium placeholder:text-ink")}
+        />
+        {root !== null && text === "" ? (
+          <button
+            type="button"
+            aria-label="Return to whole estate (E)"
+            title="Whole estate (E)"
+            onClick={() => onPickRoot(null)}
+            className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-3 hover:bg-ink/6 hover:text-ink"
+          >
+            <X className="size-3" aria-hidden="true" />
+          </button>
+        ) : (
+          <kbd className="hidden shrink-0 rounded-xs border border-hairline bg-sunken px-1 font-mono text-micro text-ink-3 lg:inline lg:max-xl:hidden">/</kbd>
+        )}
+      </div>
+      {focused && results.length > 0 && <JumpResultsMenu idx={idx} results={results} cursor={cursor} onCursor={setCursor} onPick={pick} />}
+    </div>
+  );
+}

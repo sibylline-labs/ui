@@ -1,0 +1,745 @@
+"use client";
+
+/**
+ * Demand-driven RAF engine hook for the Graph Lab HTML5 Canvas 2D surface.
+ */
+import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+
+import type { Box, Layout, Point } from "./layout.ts";
+import type { Scene } from "./scene.ts";
+import { buildSpatialIndex } from "./spatial.ts";
+import {
+  type CameraState,
+  createCamera,
+  fitViewForBounds,
+  floatingInspectorInset,
+  frameBoxesView,
+  positionTooltipEl,
+  screenToWorld,
+  startCameraGlide,
+  stepCamera,
+  zoomAroundPoint,
+} from "./camera.ts";
+import type { FocusRequest, Highlight } from "./canvas.tsx";
+import type { HoverTipData } from "./canvas-overlays.tsx";
+import { type CanvasPalette, resolveCanvasPalette } from "./canvas-theme.ts";
+import type { MinimapHandle } from "./minimap.tsx";
+import { drawGraphFrame, type PreparedScene, prepareScene } from "./renderer.ts";
+
+const PULSE_BURST_MS = 2200;
+
+type EngineSnapshot = {
+  readonly scene: Scene;
+  readonly layout: Layout;
+  readonly prepared: PreparedScene;
+  readonly palette: CanvasPalette | null;
+  readonly highlight: Highlight;
+  readonly cut: ReadonlySet<string> | null;
+  readonly lost: ReadonlySet<string> | null;
+  readonly selected: string | null;
+  readonly selectedEdge: string | null;
+  readonly size: { readonly w: number; readonly h: number };
+};
+
+type EngineRuntime = {
+  cam: CameraState;
+  reducedMotion: boolean;
+  hidden: boolean;
+  hoverNode: string | null;
+  hoverEdge: string | null;
+  dimAlpha: number;
+  pulseUntilMs: number;
+  morph: { prevBoxes: ReadonlyMap<string, Box>; startMs: number } | null;
+  rafId: number | null;
+  lastFrameMs: number;
+  rect: DOMRect | null;
+  pointers: Map<number, Point>;
+  pinchDist: number | null;
+  drag: { id: number; x: number; y: number; vx: number; vy: number; lastMs: number; moving: boolean } | null;
+};
+
+function createRuntime(): EngineRuntime {
+  return {
+    cam: createCamera(),
+    reducedMotion: false,
+    hidden: false,
+    hoverNode: null,
+    hoverEdge: null,
+    dimAlpha: 0,
+    pulseUntilMs: 0,
+    morph: null,
+    rafId: null,
+    lastFrameMs: 0,
+    rect: null,
+    pointers: new Map(),
+    pinchDist: null,
+    drag: null,
+  };
+}
+
+function localNodeHighlight(scene: Scene, prepared: PreparedScene, focus: string): { nodes: Set<string>; edges: Set<string> } {
+  const nodes = new Set<string>([focus]);
+  const edges = new Set<string>();
+  for (const e of prepared.incidentEdges.get(focus) ?? []) {
+    edges.add(e.id);
+    nodes.add(e.from);
+    nodes.add(e.to);
+  }
+  let cur = scene.nodes.get(focus);
+  while (cur?.parent) {
+    const first = cur.members[0];
+    if (first !== undefined) {
+      const p = scene.reach.parent.get(first);
+      if (p) edges.add(scene.memberOf.get(p.edge) ?? p.edge);
+    }
+    nodes.add(cur.parent);
+    cur = scene.nodes.get(cur.parent);
+  }
+  return { nodes, edges };
+}
+
+function resolveLitSets(snap: EngineSnapshot, rt: EngineRuntime): { nodes: ReadonlySet<string> | null; edges: ReadonlySet<string> | null } {
+  if (snap.highlight !== null) return { nodes: snap.highlight.nodes, edges: snap.highlight.edges };
+  if (rt.hoverEdge !== null) {
+    const e = snap.prepared.edgeById.get(rt.hoverEdge);
+    if (e) return { nodes: new Set([e.from, e.to]), edges: new Set([e.id]) };
+  }
+  if (rt.hoverNode !== null) return localNodeHighlight(snap.scene, snap.prepared, rt.hoverNode);
+  return { nodes: null, edges: null };
+}
+
+function paintFrameTick(
+  canvas: HTMLCanvasElement,
+  snap: EngineSnapshot,
+  rt: EngineRuntime,
+  zoomEl: HTMLSpanElement | null,
+  minimap: MinimapHandle | null,
+  nowMs: number,
+): boolean {
+  if (rt.hidden || !snap.palette || snap.size.w <= 0 || snap.size.h <= 0) return false;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+
+  const dtMs = rt.lastFrameMs === 0 ? 16.67 : Math.min(48, nowMs - rt.lastFrameMs);
+  rt.lastFrameMs = nowMs;
+  const reduced = rt.reducedMotion;
+  let needsMore = stepCamera(rt.cam, nowMs, dtMs);
+
+  const lit = resolveLitSets(snap, rt);
+  const targetDim = lit.nodes !== null ? 1 : 0;
+  if (reduced) {
+    rt.dimAlpha = targetDim;
+  } else if (Math.abs(rt.dimAlpha - targetDim) > 0.01) {
+    rt.dimAlpha += (targetDim - rt.dimAlpha) * Math.min(1, dtMs / 130);
+    if (Math.abs(rt.dimAlpha - targetDim) <= 0.01) rt.dimAlpha = targetDim;
+    else needsMore = true;
+  }
+
+  let morphT = 1;
+  let prevBoxes: ReadonlyMap<string, Box> | null = null;
+  if (rt.morph !== null) {
+    const raw = reduced ? 1 : (nowMs - rt.morph.startMs) / 360;
+    if (raw >= 1) rt.morph = null;
+    else {
+      morphT = raw;
+      prevBoxes = rt.morph.prevBoxes;
+      needsMore = true;
+    }
+  }
+
+  const hasEdges = (lit.edges !== null && lit.edges.size > 0 && lit.edges.size <= 80) || snap.selectedEdge !== null || rt.hoverEdge !== null;
+  const pulseActive = !reduced && hasEdges && nowMs < rt.pulseUntilMs;
+  if (pulseActive) needsMore = true;
+
+  const dpr = window.devicePixelRatio || 1;
+  const targetW = Math.round(snap.size.w * dpr);
+  const targetH = Math.round(snap.size.h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  drawGraphFrame({
+    ctx,
+    width: snap.size.w,
+    height: snap.size.h,
+    dpr,
+    view: rt.cam.view,
+    palette: snap.palette,
+    prepared: snap.prepared,
+    scene: snap.scene,
+    prevBoxes,
+    morphT,
+    litNodes: lit.nodes,
+    litEdges: lit.edges,
+    dimAlpha: rt.dimAlpha,
+    cut: snap.cut,
+    lost: snap.lost,
+    selected: snap.selected,
+    selectedEdge: snap.selectedEdge,
+    hoverNode: rt.hoverNode,
+    hoverEdge: rt.hoverEdge,
+    pulsePhase: (nowMs % 1500) / 1500,
+    pulseActive,
+  });
+
+  if (zoomEl) zoomEl.textContent = `${Math.round(rt.cam.view.k * 100)}%`;
+  minimap?.draw(rt.cam.view, snap.size);
+  return needsMore;
+}
+
+function useCanvasPalette(containerRef: React.RefObject<HTMLDivElement | null>): CanvasPalette | null {
+  const [palette, setPalette] = useState<CanvasPalette | null>(null);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const read = () => setPalette(resolveCanvasPalette(el));
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode", "data-skin", "class"] });
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", read);
+    return () => {
+      mo.disconnect();
+      mq.removeEventListener("change", read);
+    };
+  }, [containerRef]);
+  return palette;
+}
+
+export type CanvasEngineInput = {
+  readonly scene: Scene;
+  readonly layout: Layout;
+  readonly fitKey: string;
+  readonly fitSignal: number;
+  readonly focusRequest: FocusRequest | null;
+  readonly highlight: Highlight;
+  readonly inspectorOpen: boolean;
+  readonly cut: ReadonlySet<string> | null;
+  readonly lost: ReadonlySet<string> | null;
+  readonly selected: string | null;
+  readonly selectedEdge: string | null;
+  readonly onSelectNode: (id: string | null, e?: { shift: boolean }) => void;
+  readonly onSelectEdge: (id: string) => void;
+  readonly onOpenNode: (id: string) => void;
+};
+
+function useCanvasLifecycle(
+  input: CanvasEngineInput,
+  prepared: PreparedScene,
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  size: { readonly w: number; readonly h: number },
+  setSize: React.Dispatch<React.SetStateAction<{ w: number; h: number }>>,
+  getRt: () => EngineRuntime,
+  scheduleFrame: () => void,
+) {
+  const lastLayoutRef = useRef<{ kind: Layout["kind"]; boxes: ReadonlyMap<string, Box>; sceneRef: Scene } | null>(null);
+  const fittedKeyRef = useRef<string | null>(null);
+  const prevFitSignalRef = useRef(input.fitSignal);
+  const prevFocusIdRef = useRef<number | null>(null);
+  const recentFocusRef = useRef<{ readonly id: number; readonly atMs: number } | null>(null);
+
+  useEffect(() => {
+    const rt = getRt();
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    rt.reducedMotion = mq.matches;
+    rt.hidden = document.hidden;
+    const onMotion = () => {
+      rt.reducedMotion = mq.matches;
+    };
+    const onVis = () => {
+      rt.hidden = document.hidden;
+      if (!rt.hidden) scheduleFrame();
+    };
+    mq.addEventListener("change", onMotion);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      mq.removeEventListener("change", onMotion);
+      document.removeEventListener("visibilitychange", onVis);
+      if (rt.rafId !== null) {
+        cancelAnimationFrame(rt.rafId);
+        rt.rafId = null;
+      }
+    };
+  }, [getRt, scheduleFrame]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      getRt().rect = r;
+      setSize((prev) => (Math.abs(prev.w - r.width) < 0.5 && Math.abs(prev.h - r.height) < 0.5 ? prev : { w: r.width, h: r.height }));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("scroll", update, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("scroll", update);
+    };
+  }, [containerRef, getRt, setSize]);
+
+  useEffect(() => {
+    const rt = getRt();
+    const prev = lastLayoutRef.current;
+    if (prev !== null && prev.sceneRef === input.scene && prev.kind !== input.layout.kind && !rt.reducedMotion) {
+      rt.morph = { prevBoxes: prev.boxes, startMs: performance.now() };
+    } else {
+      rt.morph = null;
+    }
+    lastLayoutRef.current = { kind: input.layout.kind, boxes: input.layout.boxes, sceneRef: input.scene };
+    scheduleFrame();
+  }, [getRt, input.layout, input.scene, scheduleFrame]);
+
+  useEffect(() => {
+    if (size.w <= 0 || size.h <= 0) return;
+    const rt = getRt();
+    const explicit = input.fitSignal !== prevFitSignalRef.current;
+    prevFitSignalRef.current = input.fitSignal;
+    const isInitial = fittedKeyRef.current === null;
+    if (explicit || fittedKeyRef.current !== input.fitKey) {
+      fittedKeyRef.current = input.fitKey;
+      const target = fitViewForBounds(input.layout.bounds, size.w, size.h, input.layout.kind, 28, floatingInspectorInset(input.inspectorOpen));
+      startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion || isInitial, explicit ? 260 : 340);
+      scheduleFrame();
+    }
+  }, [getRt, input.fitKey, input.fitSignal, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+
+  // Keep a selected node legible and clear of any floating inspector panel.
+  useEffect(() => {
+    if (!input.selected || !input.inspectorOpen || size.w <= 0 || size.h <= 0) return;
+    const box = input.layout.boxes.get(input.selected);
+    if (!box) return;
+    const rt = getRt();
+    const inset = floatingInspectorInset(true);
+    const room = size.w - inset;
+    if (rt.cam.view.k < 0.48) {
+      const ids = new Set<string>([input.selected]);
+      for (const e of prepared.incidentEdges.get(input.selected) ?? []) {
+        ids.add(e.from);
+        ids.add(e.to);
+      }
+      const boxes: Box[] = [];
+      for (const id of ids) {
+        const b = input.layout.boxes.get(id);
+        if (b) boxes.push(b);
+      }
+      const framed = frameBoxesView(boxes, size.w, size.h, 1.05, inset);
+      if (framed) {
+        startCameraGlide(rt.cam, framed, performance.now(), rt.reducedMotion, 240);
+        scheduleFrame();
+        return;
+      }
+    }
+    const sx = rt.cam.view.x + box.x * rt.cam.view.k;
+    const halfW = (box.w / 2) * rt.cam.view.k;
+    if (sx + halfW > room - 28) {
+      const shift = sx - room / 2;
+      startCameraGlide(rt.cam, { ...rt.cam.view, x: rt.cam.view.x - shift }, performance.now(), rt.reducedMotion, 240);
+      scheduleFrame();
+    }
+  }, [getRt, input.inspectorOpen, input.layout, input.selected, prepared, scheduleFrame, size.h, size.w]);
+
+  useEffect(() => {
+    const req = input.focusRequest;
+    if (!req || size.w <= 0 || size.h <= 0) return;
+    const now = performance.now();
+    const isNew = req.id !== prevFocusIdRef.current;
+    const prevFocus = recentFocusRef.current;
+    const isFreshResize = !isNew && prevFocus !== null && prevFocus.id === req.id && now - prevFocus.atMs < 400;
+    if (!isNew && !isFreshResize) return;
+    prevFocusIdRef.current = req.id;
+    if (isNew) recentFocusRef.current = { id: req.id, atMs: now };
+    const boxes: Box[] = [];
+    for (const id of req.nodeIds) {
+      const b = input.layout.boxes.get(id);
+      if (b) boxes.push(b);
+    }
+    const target = frameBoxesView(boxes, size.w, size.h, 1.25, floatingInspectorInset(input.inspectorOpen));
+    if (target) {
+      const rt = getRt();
+      startCameraGlide(rt.cam, target, now, rt.reducedMotion, isFreshResize ? 200 : 320);
+      scheduleFrame();
+    }
+  }, [getRt, input.focusRequest, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+}
+
+function applyTwoFingerPinch(rt: EngineRuntime, e: ReactPointerEvent<HTMLCanvasElement>, rect: DOMRect, prev: Point): void {
+  const pts = [...rt.pointers.values()];
+  const a = pts[0];
+  const b = pts[1];
+  if (!a || !b) return;
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  if (rt.pinchDist !== null && rt.pinchDist > 1 && dist > 1) {
+    rt.cam.view = zoomAroundPoint(rt.cam.view, (a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top, dist / rt.pinchDist);
+  }
+  rt.pinchDist = dist;
+  rt.cam.view = { ...rt.cam.view, x: rt.cam.view.x + (e.clientX - prev.x) * 0.5, y: rt.cam.view.y + (e.clientY - prev.y) * 0.5 };
+}
+
+function applyDragPan(rt: EngineRuntime, e: ReactPointerEvent<HTMLCanvasElement>, onStartDrag: () => void): boolean {
+  const d = rt.drag;
+  if (!d || d.id !== e.pointerId) return false;
+  const dx = e.clientX - d.x;
+  const dy = e.clientY - d.y;
+  if (!d.moving) {
+    if (Math.hypot(dx, dy) < 4) return true;
+    d.moving = true;
+    onStartDrag();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }
+  const now = performance.now();
+  const dt = Math.max(4, now - d.lastMs);
+  d.vx = d.vx * 0.55 + (dx / dt) * 16.67 * 0.45;
+  d.vy = d.vy * 0.55 + (dy / dt) * 16.67 * 0.45;
+  d.x = e.clientX;
+  d.y = e.clientY;
+  d.lastMs = now;
+  rt.cam.view = { ...rt.cam.view, x: rt.cam.view.x + dx, y: rt.cam.view.y + dy };
+  return true;
+}
+
+function applyWheelEvent(rt: EngineRuntime, e: WheelEvent, rect: DOMRect): void {
+  rt.cam.anim = null;
+  rt.cam.vx = 0;
+  rt.cam.vy = 0;
+  const mult = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  const dx = e.deltaX * mult;
+  const dy = e.deltaY * mult;
+  const isPinch = e.ctrlKey || e.metaKey;
+  const isDiscreteWheel = !isPinch && dx === 0 && (e.deltaMode !== 0 || (Number.isInteger(dy) && Math.abs(dy) >= 48));
+  if (isPinch || isDiscreteWheel) {
+    const factor = Math.exp(-dy * (isPinch ? 0.01 : 0.002));
+    rt.cam.view = zoomAroundPoint(rt.cam.view, e.clientX - rect.left, e.clientY - rect.top, factor);
+  } else {
+    rt.cam.view = { ...rt.cam.view, x: rt.cam.view.x - dx, y: rt.cam.view.y - dy };
+  }
+}
+
+function buildDegreeMap(scene: Scene): { readonly inDeg: ReadonlyMap<string, number>; readonly outDeg: ReadonlyMap<string, number> } {
+  const inDeg = new Map<string, number>();
+  const outDeg = new Map<string, number>();
+  for (const e of scene.edges) {
+    outDeg.set(e.from, (outDeg.get(e.from) ?? 0) + 1);
+    inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
+  }
+  return { inDeg, outDeg };
+}
+
+type PointerOpts = {
+  readonly scene: Scene;
+  readonly prepared: PreparedScene;
+  readonly layout: Layout;
+  readonly size: { readonly w: number; readonly h: number };
+  readonly inspectorOpen: boolean;
+  readonly spatial: ReturnType<typeof buildSpatialIndex>;
+  readonly degreeMap: { readonly inDeg: ReadonlyMap<string, number>; readonly outDeg: ReadonlyMap<string, number> };
+  readonly tipElRef: React.RefObject<HTMLDivElement | null>;
+  readonly getRt: () => EngineRuntime;
+  readonly scheduleFrame: () => void;
+  readonly setTip: (tip: HoverTipData | null) => void;
+  readonly setCursorMode: (mode: "grab" | "grabbing" | "pointer") => void;
+  readonly onSelectNode: (id: string | null, e?: { shift: boolean }) => void;
+  readonly onSelectEdge: (id: string) => void;
+  readonly onOpenNode: (id: string) => void;
+};
+
+function applyHoverHit(opts: PointerOpts, sx: number, sy: number): void {
+  const { scene, prepared, size, spatial, degreeMap, tipElRef, getRt, scheduleFrame, setTip, setCursorMode } = opts;
+  const rt = getRt();
+  const world = screenToWorld(rt.cam.view, sx, sy);
+  const hitN = spatial.hitNode(world.x, world.y, 4 / Math.max(rt.cam.view.k, 0.25));
+  if (hitN !== null) {
+    const changed = rt.hoverNode !== hitN || rt.hoverEdge !== null;
+    rt.hoverNode = hitN;
+    rt.hoverEdge = null;
+    if (changed) {
+      rt.pulseUntilMs = performance.now() + PULSE_BURST_MS;
+      const node = scene.nodes.get(hitN);
+      if (node) setTip({ kind: "node", node, inCount: degreeMap.inDeg.get(hitN) ?? 0, outCount: degreeMap.outDeg.get(hitN) ?? 0, x: sx, y: sy });
+      setCursorMode("pointer");
+      scheduleFrame();
+    }
+    positionTooltipEl(tipElRef.current, sx, sy, size.w, size.h);
+    return;
+  }
+  const hitE = spatial.hitEdge(world.x, world.y, Math.min(18, 9 / Math.max(rt.cam.view.k, 0.35)));
+  if (hitE !== null) {
+    const changed = rt.hoverEdge !== hitE || rt.hoverNode !== null;
+    rt.hoverNode = null;
+    rt.hoverEdge = hitE;
+    if (changed) {
+      rt.pulseUntilMs = performance.now() + PULSE_BURST_MS;
+      const edge = prepared.edgeById.get(hitE);
+      if (edge) setTip({ kind: "edge", edge, x: sx, y: sy });
+      setCursorMode("pointer");
+      scheduleFrame();
+    }
+    positionTooltipEl(tipElRef.current, sx, sy, size.w, size.h);
+    return;
+  }
+  if (rt.hoverNode !== null || rt.hoverEdge !== null) {
+    rt.hoverNode = null;
+    rt.hoverEdge = null;
+    setTip(null);
+    setCursorMode("grab");
+    scheduleFrame();
+  }
+}
+
+function useCanvasPointer(opts: PointerOpts) {
+  const { layout, size, inspectorOpen, spatial, getRt, scheduleFrame, setTip, setCursorMode, onSelectNode, onSelectEdge, onOpenNode } = opts;
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const rt = getRt();
+    rt.cam.anim = null;
+    rt.cam.vx = 0;
+    rt.cam.vy = 0;
+    rt.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (rt.pointers.size === 2) {
+      const pts = [...rt.pointers.values()];
+      const a = pts[0];
+      const b = pts[1];
+      if (a && b) rt.pinchDist = Math.hypot(b.x - a.x, b.y - a.y);
+      rt.drag = null;
+      setTip(null);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      return;
+    }
+    rt.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, vx: 0, vy: 0, lastMs: performance.now(), moving: false };
+  };
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rt = getRt();
+    const rect = rt.rect ?? e.currentTarget.getBoundingClientRect();
+    if (rt.pointers.has(e.pointerId)) {
+      const prev = rt.pointers.get(e.pointerId)!;
+      rt.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (rt.pointers.size === 2) {
+        applyTwoFingerPinch(rt, e, rect, prev);
+        scheduleFrame();
+        return;
+      }
+    }
+    if (
+      applyDragPan(rt, e, () => {
+        setTip(null);
+        setCursorMode("grabbing");
+      })
+    ) {
+      scheduleFrame();
+      return;
+    }
+    if (e.pointerType === "mouse") applyHoverHit(opts, e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  const onPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rt = getRt();
+    rt.pointers.delete(e.pointerId);
+    if (rt.pointers.size < 2) rt.pinchDist = null;
+    const d = rt.drag;
+    if (d && d.id === e.pointerId) rt.drag = null;
+    if (!d || d.id !== e.pointerId) return;
+    if (d.moving) {
+      if (!rt.reducedMotion && Math.hypot(d.vx, d.vy) > 1.2) {
+        rt.cam.vx = Math.max(-36, Math.min(36, d.vx));
+        rt.cam.vy = Math.max(-36, Math.min(36, d.vy));
+        scheduleFrame();
+      }
+      setCursorMode("grab");
+      return;
+    }
+    const rect = rt.rect ?? e.currentTarget.getBoundingClientRect();
+    const world = screenToWorld(rt.cam.view, e.clientX - rect.left, e.clientY - rect.top);
+    const hitN = spatial.hitNode(world.x, world.y, 4 / Math.max(rt.cam.view.k, 0.25));
+    if (hitN !== null) return onSelectNode(hitN, { shift: e.shiftKey });
+    const hitE = spatial.hitEdge(world.x, world.y, Math.min(18, 9 / Math.max(rt.cam.view.k, 0.35)));
+    if (hitE !== null) return onSelectEdge(hitE);
+    onSelectNode(null, { shift: false });
+  };
+
+  const onDoubleClick = (e: ReactMouseEvent<HTMLCanvasElement>) => {
+    const rt = getRt();
+    const rect = rt.rect ?? e.currentTarget.getBoundingClientRect();
+    const world = screenToWorld(rt.cam.view, e.clientX - rect.left, e.clientY - rect.top);
+    const hitN = spatial.hitNode(world.x, world.y, 4 / Math.max(rt.cam.view.k, 0.25));
+    if (hitN !== null) return onOpenNode(hitN);
+    startCameraGlide(rt.cam, fitViewForBounds(layout.bounds, size.w, size.h, layout.kind, 28, floatingInspectorInset(inspectorOpen)), performance.now(), rt.reducedMotion, 280);
+    scheduleFrame();
+  };
+
+  const onPointerLeave = () => {
+    const rt = getRt();
+    if (rt.drag === null && (rt.hoverNode !== null || rt.hoverEdge !== null)) {
+      rt.hoverNode = null;
+      rt.hoverEdge = null;
+      setTip(null);
+      setCursorMode("grab");
+      scheduleFrame();
+    }
+  };
+
+  const onPointerCancel = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const rt = getRt();
+    rt.pointers.delete(e.pointerId);
+    rt.pinchDist = null;
+    rt.drag = null;
+    setCursorMode("grab");
+  };
+
+  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onDoubleClick };
+}
+
+export function useCanvasEngine(input: CanvasEngineInput) {
+  const { scene, layout, highlight, cut, lost, selected, selectedEdge, onSelectNode, onSelectEdge, onOpenNode } = input;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const zoomTextRef = useRef<HTMLSpanElement | null>(null);
+  const minimapRef = useRef<MinimapHandle | null>(null);
+  const tipElRef = useRef<HTMLDivElement | null>(null);
+
+  const palette = useCanvasPalette(containerRef);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [tip, setTip] = useState<HoverTipData | null>(null);
+  const [cursorMode, setCursorMode] = useState<"grab" | "grabbing" | "pointer">("grab");
+
+  const spatial = useMemo(() => buildSpatialIndex(layout, scene.nodes.keys(), scene.edges.map((e) => e.id)), [layout, scene]);
+  const prepared = useMemo(() => prepareScene(scene, layout, spatial), [scene, layout, spatial]);
+  const degreeMap = useMemo(() => buildDegreeMap(scene), [scene]);
+
+  const rtRef = useRef<EngineRuntime | null>(null);
+  const getRt = useCallback((): EngineRuntime => {
+    if (rtRef.current === null) rtRef.current = createRuntime();
+    return rtRef.current;
+  }, []);
+  const snapshotRef = useRef<EngineSnapshot | null>(null);
+
+  const scheduleFrame = useCallback(() => {
+    const rt = getRt();
+    if (rt.rafId !== null || rt.hidden) return;
+    const step = (nowMs: number) => {
+      rt.rafId = null;
+      const canvas = canvasRef.current;
+      const snap = snapshotRef.current;
+      if (!canvas || !snap) return;
+      if (paintFrameTick(canvas, snap, rt, zoomTextRef.current, minimapRef.current, nowMs)) {
+        rt.rafId = requestAnimationFrame(step);
+      } else {
+        rt.lastFrameMs = 0;
+      }
+    };
+    rt.rafId = requestAnimationFrame(step);
+  }, [getRt]);
+
+  useEffect(() => {
+    snapshotRef.current = { scene, layout, prepared, palette, highlight, cut, lost, selected, selectedEdge, size };
+    scheduleFrame();
+  }, [scene, layout, prepared, palette, highlight, cut, lost, selected, selectedEdge, size, scheduleFrame]);
+
+  useEffect(() => {
+    if (highlight !== null || selectedEdge !== null) {
+      getRt().pulseUntilMs = performance.now() + PULSE_BURST_MS;
+      scheduleFrame();
+    }
+  }, [getRt, highlight, scheduleFrame, selectedEdge]);
+
+  useCanvasLifecycle(input, prepared, containerRef, size, setSize, getRt, scheduleFrame);
+
+  const onWheelEvent = useEffectEvent((e: WheelEvent) => {
+    e.preventDefault();
+    const el = containerRef.current;
+    if (!el) return;
+    const rt = getRt();
+    applyWheelEvent(rt, e, rt.rect ?? el.getBoundingClientRect());
+    scheduleFrame();
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => onWheelEvent(e);
+    el.addEventListener("wheel", handler, { passive: false });
+    return () => el.removeEventListener("wheel", handler);
+  }, []);
+
+  const handlers = useCanvasPointer({
+    scene,
+    prepared,
+    layout,
+    size,
+    inspectorOpen: input.inspectorOpen,
+    spatial,
+    degreeMap,
+    tipElRef,
+    getRt,
+    scheduleFrame,
+    setTip,
+    setCursorMode,
+    onSelectNode,
+    onSelectEdge,
+    onOpenNode,
+  });
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const rt = getRt();
+      const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
+      startCameraGlide(rt.cam, zoomAroundPoint(rt.cam.view, s.w / 2, s.h / 2, factor), performance.now(), rt.reducedMotion, 180);
+      scheduleFrame();
+    },
+    [getRt, scheduleFrame],
+  );
+
+  const fit = useCallback(() => {
+    const rt = getRt();
+    const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
+    startCameraGlide(rt.cam, fitViewForBounds(layout.bounds, s.w, s.h, layout.kind, 28, floatingInspectorInset(input.inspectorOpen)), performance.now(), rt.reducedMotion, 260);
+    scheduleFrame();
+  }, [getRt, input.inspectorOpen, layout, scheduleFrame]);
+
+  const panBy = useCallback(
+    (dx: number, dy: number) => {
+      const rt = getRt();
+      startCameraGlide(rt.cam, { ...rt.cam.view, x: rt.cam.view.x + dx, y: rt.cam.view.y + dy }, performance.now(), rt.reducedMotion, 140);
+      scheduleFrame();
+    },
+    [getRt, scheduleFrame],
+  );
+
+  const centreOn = useCallback(
+    (wx: number, wy: number) => {
+      const rt = getRt();
+      const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
+      rt.cam.anim = null;
+      rt.cam.vx = 0;
+      rt.cam.vy = 0;
+      rt.cam.view = { ...rt.cam.view, x: s.w / 2 - wx * rt.cam.view.k, y: s.h / 2 - wy * rt.cam.view.k };
+      scheduleFrame();
+    },
+    [getRt, scheduleFrame],
+  );
+
+  const frameNodeIds = useCallback(
+    (nodeIds: readonly string[]) => {
+      const rt = getRt();
+      const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
+      const boxes: Box[] = [];
+      for (const id of nodeIds) {
+        const b = layout.boxes.get(id);
+        if (b) boxes.push(b);
+      }
+      const target = frameBoxesView(boxes, s.w, s.h, 1.25, floatingInspectorInset(input.inspectorOpen));
+      if (target) {
+        startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion, 320);
+        scheduleFrame();
+      }
+    },
+    [getRt, input.inspectorOpen, layout, scheduleFrame],
+  );
+
+  return { containerRef, canvasRef, zoomTextRef, minimapRef, tipElRef, palette, size, tip, cursorMode, zoomBy, fit, panBy, centreOn, frameNodeIds, handlers };
+}

@@ -1,0 +1,268 @@
+"use client";
+
+/**
+ * Floating HUD overlays for the Graph Lab canvas: hover tooltip, collapsible Key legend,
+ * keyboard shortcuts popover, and active-lens focus banner.
+ */
+import { Crosshair, HelpCircle, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { cn } from "../cn.ts";
+import { Button } from "../components/button.tsx";
+import type { EdgeType, NodeKind } from "./model.ts";
+import { asLabel, KIND_WORD, type Scene, type SceneEdge, type SceneNode, TYPE_WORD } from "./scene.ts";
+import { positionTooltipEl } from "./camera.ts";
+import { dashOf, FOLD_ICON, KIND_ICON, KIND_TEXT, TYPE_COLOR, TYPE_TEXT, widthOf } from "./palette.ts";
+
+export type HoverTipData =
+  | { readonly kind: "node"; readonly node: SceneNode; readonly inCount: number; readonly outCount: number; readonly x: number; readonly y: number }
+  | { readonly kind: "edge"; readonly edge: SceneEdge; readonly x: number; readonly y: number };
+
+function useDismissPopover(open: boolean, ref: React.RefObject<HTMLDivElement | null>, onClose: () => void): void {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [onClose, open, ref]);
+}
+
+function NodeTooltipBody({ node, inCount, outCount }: { readonly node: SceneNode; readonly inCount: number; readonly outCount: number }) {
+  const secret = node.secrets > 0;
+  const Icon = node.fold ? FOLD_ICON : KIND_ICON[node.kind];
+  const colorClass = KIND_TEXT[node.kind];
+  const label = node.fold ? "Folded fan" : asLabel(KIND_WORD[node.kind]);
+  return (
+    <>
+      <div className="flex items-center gap-1.5 text-ink-3">
+        <Icon className={cn("size-3 shrink-0", colorClass)} aria-hidden="true" />
+        <span>{label}</span>
+        {node.drift !== null && <span className="text-danger">· drift</span>}
+        {node.fold && secret && <span className="text-(--gl-secret)">· {node.secrets} secret</span>}
+      </div>
+      <div className="mt-0.5 truncate text-ui font-medium text-ink">{node.name}</div>
+      <div className="mt-1 flex items-center gap-2 font-mono text-ink-3 tabular-nums">
+        <span>{inCount} in</span>
+        <span>·</span>
+        <span>{outCount} out</span>
+        <span className="ml-auto font-sans text-ink-3/80">{node.fold ? "Double-click to unfold" : "Double-click to walk"}</span>
+      </div>
+    </>
+  );
+}
+
+function edgeFactSummary(e: SceneEdge): string {
+  const s = e.edge;
+  if (!s) return `${e.members.length} seams, folded`;
+  const parts: string[] = [];
+  if (s.via) parts.push(`via ${s.via}`);
+  if (s.provenance !== "authored") parts.push(s.provenance);
+  if (s.type === "calls") {
+    parts.push(s.open ? `open: ${s.open.because}` : s.trustAnchors ? "anchored" : "unanchored");
+  }
+  if (s.envelope) parts.push("wire");
+  if (s.drift) parts.push(`drift (${s.drift})`);
+  return parts.join(" · ");
+}
+
+function EdgeTooltipBody({ edge, nameOf }: { readonly edge: SceneEdge; readonly nameOf: (id: string) => string }) {
+  return (
+    <>
+      <div className="font-medium text-ink">
+        {nameOf(edge.from)} <span className={TYPE_TEXT[edge.type]}>{edge.type.replace(/_/g, " ")}</span> {nameOf(edge.to)}
+      </div>
+      <div className="mt-1 text-ink-3">{edgeFactSummary(edge)}</div>
+      {edge.edge?.site && (
+        <div className="mt-1 truncate font-mono text-ink-3">
+          {edge.edge.site.repo}/{edge.edge.site.path}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function CanvasTooltip({
+  tip,
+  tipElRef,
+  viewport,
+  nameOf,
+}: {
+  readonly tip: HoverTipData;
+  readonly tipElRef: React.RefObject<HTMLDivElement | null>;
+  readonly viewport: { readonly w: number; readonly h: number };
+  readonly nameOf: (id: string) => string;
+}) {
+  useEffect(() => {
+    positionTooltipEl(tipElRef.current, tip.x, tip.y, viewport.w, viewport.h);
+  }, [tip, tipElRef, viewport.h, viewport.w]);
+
+  return (
+    <div
+      ref={tipElRef}
+      className="pointer-events-none absolute top-0 left-0 z-20 max-w-76 rounded-lg border border-hairline-strong bg-raised px-3 py-2 text-micro shadow-panel"
+    >
+      {tip.kind === "node" ? <NodeTooltipBody node={tip.node} inCount={tip.inCount} outCount={tip.outCount} /> : <EdgeTooltipBody edge={tip.edge} nameOf={nameOf} />}
+    </div>
+  );
+}
+
+export function FocusBanner({
+  label,
+  detail,
+  inspectorOpen,
+  onFrame,
+  onClear,
+}: {
+  readonly label: string;
+  readonly detail?: string | undefined;
+  readonly inspectorOpen: boolean;
+  readonly onFrame: () => void;
+  readonly onClear: () => void;
+}) {
+  return (
+    <div
+      className={
+        inspectorOpen
+          ? "pointer-events-none absolute top-3 right-3 left-3 z-10 flex justify-center lg:right-94 2xl:right-3"
+          : "pointer-events-none absolute top-3 right-3 left-3 z-10 flex justify-center"
+      }
+    >
+      <div
+        className="pointer-events-auto flex max-w-md items-center gap-2 rounded-sm border border-hairline-strong bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-[50%] bg-accent" />
+        <span className="truncate font-medium text-ink">{label}</span>
+        {detail && <span className="hidden shrink-0 font-mono text-ink-3 tabular-nums sm:inline">{detail}</span>}
+        <Button type="button" variant="ghost" size="sm" className="min-h-7 px-2 py-0.5 text-micro" onClick={onFrame} title="Frame highlighted nodes">
+          <Crosshair aria-hidden="true" />
+          Frame
+        </Button>
+        <Button type="button" variant="ghost" size="icon" className="size-7 min-h-0" aria-label="Clear focus (Esc)" onClick={onClear}>
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const SHORTCUTS: readonly { readonly keys: string; readonly label: string }[] = [
+  { keys: "/", label: "Jump to node or root" },
+  { keys: "F · 0", label: "Fit graph to view" },
+  { keys: "1 2 3", label: "Bands · Rings · Web" },
+  { keys: "E", label: "Whole estate" },
+  { keys: "D", label: "Cycle walk direction" },
+  { keys: "[ ]", label: "Adjust hop depth" },
+  { keys: "R", label: "Walk from selection" },
+  { keys: "+ −", label: "Zoom in / out" },
+  { keys: "←↑↓→", label: "Pan focused canvas" },
+  { keys: "Esc", label: "Clear selection" },
+];
+
+export function ShortcutsButton() {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismissPopover(open, boxRef, close);
+  return (
+    <div ref={boxRef} className="relative">
+      <Button type="button" variant="ghost" size="icon" className="size-7 min-h-0" aria-label="Keyboard shortcuts" aria-expanded={open} title="Shortcuts" onClick={() => setOpen((o) => !o)}>
+        <HelpCircle />
+      </Button>
+      {open && (
+        <div className="absolute right-0 bottom-10 z-30 w-64 rounded-lg border border-hairline-strong bg-raised p-3 text-micro shadow-panel">
+          <div className="mb-2 font-medium text-ink">Keyboard shortcuts</div>
+          <dl className="space-y-1.5">
+            {SHORTCUTS.map((s) => (
+              <div key={s.keys} className="flex items-center justify-between gap-3">
+                <dt className="text-ink-2">{s.label}</dt>
+                <dd className="shrink-0 rounded-xs border border-hairline-strong bg-sunken px-1.5 py-0.5 font-mono text-ink-3">{s.keys}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LegendLine({ color, dash, w = 1.6 }: { readonly color: string; readonly dash?: string | undefined; readonly w?: number }) {
+  return (
+    <svg width="24" height="8" aria-hidden="true" className="shrink-0">
+      <line x1="1" y1="4" x2="23" y2="4" stroke={color} strokeWidth={w} strokeDasharray={dash} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function Legend({ scene, className }: { readonly scene: Scene; readonly className?: string | undefined }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismissPopover(open, boxRef, close);
+
+  const kinds = useMemo(() => [...new Set([...scene.nodes.values()].map((n) => n.kind))] as NodeKind[], [scene]);
+  const types = useMemo(() => [...new Set(scene.edges.map((e) => e.type))] as EdgeType[], [scene]);
+  const vias = useMemo(() => [...new Set(scene.edges.flatMap((e) => (e.edge?.via ? [e.edge.via] : [])))].toSorted(), [scene]);
+  const derived = useMemo(() => scene.edges.some((e) => e.edge && e.edge.provenance === "derived"), [scene]);
+
+  return (
+    <div ref={boxRef} className={cn("absolute bottom-3 left-3 z-10 rounded-lg border border-hairline-strong bg-panel text-micro text-ink-3 shadow-soft", className)} onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button" className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-6 px-3 py-1.5 text-left hover:text-ink-2 sm:min-h-0" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        Key <span aria-hidden="true">{open ? "–" : "+"}</span>
+      </button>
+      {open && (
+        <div className="w-64 space-y-2.5 px-3 pb-3">
+          <div className="space-y-1">
+            <div className="font-mono text-ink-3">Nodes</div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+              {kinds.map((k) => {
+                const Icon = KIND_ICON[k];
+                return (
+                  <div key={k} className="flex items-center gap-1.5 text-ink-2">
+                    <Icon className={cn("size-3 shrink-0", KIND_TEXT[k])} aria-hidden="true" />
+                    <span className="truncate">{asLabel(KIND_WORD[k])}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="space-y-1 border-t border-hairline pt-2">
+            <div className="font-mono text-ink-3">Seams</div>
+            {types.map((t) => (
+              <div key={t} className="flex items-center gap-2 text-ink-2">
+                <LegendLine color={TYPE_COLOR[t]} dash={t === "reads" ? "3 3" : undefined} w={widthOf(t)} />
+                <span>{asLabel(TYPE_WORD[t])}</span>
+              </div>
+            ))}
+            {vias.map((v) => (
+              <div key={v} className="flex items-center gap-2 text-ink-2">
+                <LegendLine color="var(--color-ink-3)" dash={dashOf("calls", v, "authored")} />
+                <span>Via {v}</span>
+              </div>
+            ))}
+            {derived && (
+              <div className="flex items-center gap-2 text-ink-2">
+                <LegendLine color="var(--color-ink-3)" dash="2 4" />
+                <span>Derived, not authored</span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 text-ink-2">
+              <LegendLine color="var(--color-danger)" />
+              <span>Open drift</span>
+            </div>
+          </div>
+          <div className="border-t border-hairline pt-1.5 text-ink-3/80">Scroll/drag to pan · pinch to zoom · double-click to walk</div>
+        </div>
+      )}
+    </div>
+  );
+}

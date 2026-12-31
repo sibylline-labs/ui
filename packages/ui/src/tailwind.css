@@ -9,6 +9,7 @@
 
 /* The classes the components use. Tailwind skips `node_modules`, so without this they would not be made. */
 @source "./components";
+@source "./graph-lab";
 @source "./control.ts";
 @source "./control.js";
 

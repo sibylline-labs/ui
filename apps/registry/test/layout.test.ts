@@ -693,4 +693,40 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await checkAllSkins();
     await close(page);
   }, SLOW);
+
+  for (const screen of ["phone", "laptop", "desktop"] as const) {
+    // admits: integration: HiDPI Canvas 2D paint, toolbar layout, Ask panel, Inspector overlay and WCAG contrast exist only in a real browser.
+    test.concurrent(`graph-lab renders cleanly at ${screen} width in every skin`, async () => {
+      const page = await open(screen, "graph-lab");
+      await page.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(page);
+      expect(await audit(page, "graph-lab")).toEqual({});
+      await close(page);
+    }, SLOW);
+  }
+
+  // admits: integration: switching layouts, clicking Ask rows and opening the Node Inspector combine canvas hit-testing, DOM overlays and focus.
+  test.concurrent("graph-lab supports layout switching, Ask lenses and node inspection", async () => {
+    const page = await open("desktop", "graph-lab");
+    const canvas = page.locator("canvas").first();
+    await canvas.waitFor({ state: "visible" });
+    const canvasBox = await canvas.boundingBox();
+    expect(canvasBox?.width ?? 0).toBeGreaterThan(400);
+    expect(canvasBox?.height ?? 0).toBeGreaterThan(400);
+
+    await page.getByRole("radio", { name: "Rings" }).click();
+    await settle(page);
+    await page.getByRole("radio", { name: "Bands" }).click();
+    await settle(page);
+
+    const ask = page.getByRole("complementary", { name: "Ask the graph" });
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.waitFor({ state: "visible" });
+    await settle(page);
+    expect(await audit(page, "graph-lab-inspector")).toEqual({});
+    await page.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await close(page);
+  }, SLOW);
 });
