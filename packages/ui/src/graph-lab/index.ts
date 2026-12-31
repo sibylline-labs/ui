@@ -12,7 +12,7 @@ export {
   type NodeRecordSummary,
   type PromptResult,
 } from "./agent-prompt.ts";
-export { anchorFreshness, FRESHNESS_TONE, type AnchorFreshness } from "./anchor-freshness.ts";
+export { anchorFreshness, formatAge, FRESHNESS_TONE, type AnchorFreshness } from "./anchor-freshness.ts";
 export {
   answer,
   askText,
@@ -20,6 +20,7 @@ export {
   flagsIn,
   OBJECT_QUESTIONS,
   QUESTION_IDS,
+  reachable,
   whatIf,
   type QuestionId,
   type Row,
@@ -30,26 +31,39 @@ export {
 export { AskPanel, type AskPanelProps } from "./ask-panel.tsx";
 export { fitViewForBounds, frameBoxesView, type View } from "./camera.ts";
 export { GraphCanvas, type CanvasProps, type FocusRequest, type Highlight } from "./canvas.tsx";
+export { dashArrayOf, resolveCanvasPalette, type CanvasPalette } from "./canvas-theme.ts";
+export { explainMeta, GLOSSARY } from "./glossary.ts";
 export { Inspector, type InspectorProps, type NodeInspectorSlotContext } from "./inspector.tsx";
 export { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx";
+export { isTypingTarget } from "./keys.ts";
 export { GraphLab, type GraphLabCommandContext, type GraphLabProps, type LabSearch } from "./lab.tsx";
 export { layoutScene, pillSize, type Box, type Guide, type Layout, type LayoutKind, type Point, type Route } from "./layout.ts";
 export {
+  isSafeGithubHref,
   resolveSiteHref,
+  siteHref,
+  type DoorExposure,
+  type DriftMark,
   type EdgeType,
+  type Env,
+  type ImpactFloor,
+  type LabAnchorObservation,
   type LabDrift,
   type LabEdge,
   type LabGraph,
   type LabNode,
   type LabObjectStateDef,
   type LabOpenReason,
+  type LabTransition,
   type LabTrustAnchorExpr,
   type LabTrustAnchorLeaf,
   type LabWireRefusal,
   type NodeKind,
+  type Provenance,
   type Site,
 } from "./model.ts";
 export { NodeAgentPromptCard } from "./node-prompt-card.tsx";
+export { dashOf, widthOf } from "./palette.ts";
 export {
   labGraphFromPragma,
   type PragmaDeclarationJson,
@@ -59,10 +73,12 @@ export {
   type PragmaTransitionJson,
 } from "./pragma-adapter.ts";
 export { CopyId, GraphChip, RelativeTimestamp, useClipboardCopy } from "./primitives.tsx";
+export { prepareScene, type PreparedEdge, type PreparedScene } from "./renderer-scene.ts";
 export {
   asLabel,
   EDGE_TYPES,
   indexGraph,
+  KIND_PLURAL,
   KIND_WORD,
   NODE_KINDS,
   project,
@@ -71,6 +87,7 @@ export {
   walk,
   type Direction,
   type GraphIndex,
+  type Query,
   type Reach,
   type Scene,
   type SceneEdge,
@@ -91,10 +108,15 @@ export {
 } from "./seam-inspector.ts";
 export { SeamInspectorView, type SeamInspectorViewProps } from "./seam-inspector-view.tsx";
 export { activeSource, estateName, estateStats, scopeToSource, type EstateStat } from "./source-scope.ts";
+export { buildSpatialIndex, type SpatialIndex, type ViewportRect } from "./spatial.ts";
 export {
   auditAnchorBlastRadius,
   evaluateTrustPosture,
+  findDerivedParamIssues,
+  findOrphanedMintedStates,
+  formatTrustFormula,
   isTrustAnchorLeaf,
+  listTrustRoots,
   resolvePrincipalChip,
   seamCustodyReads,
   shortAnchorLabel,
