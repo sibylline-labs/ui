@@ -30,6 +30,8 @@ const beside = (edge: string) => `<div style="position:relative;width:260px"><p>
 const price = (line: number) => `<div style="font-size:160px;line-height:${line}px">3</div><p style="font-size:24px">per seat, each month</p>`;
 const drawing = (fill: string) => `<svg width="300" height="80"><text x="20" y="40">Next session</text><rect x="4" y="10" width="280" height="50" fill="${fill}" stroke="#000" /><text x="20" y="40">Later session</text></svg>`;
 const panel = (ground: string) => `<div style="position:relative;height:200px"><p>Leeds to York</p><button>Find trains</button><div style="position:absolute;inset:0;background:${ground}"><p>Calling at Garforth</p></div></div>`;
+// Chrome calls text in a part of a drawing that is not displayed visible, and gives it a box, while an animation runs on it.
+const arrival = (display: string) => `<svg width="300" height="80"><text x="20" y="40">Next session</text><g style="display:${display}" opacity="0"><text x="20" y="40">Later session</text><animate attributeName="opacity" values="1;1" dur="1s" repeatCount="indefinite" /></g></svg>`;
 const rows = (overflow: string) => `<div style="height:40px;overflow:${overflow}">${'<p style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Leeds to York, calling at Garforth</p>'.repeat(3)}</div><button>Actions</button>`;
 
 /** What each fault is called, the page that has it, and the page without it. */
@@ -45,6 +47,7 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "a price that runs into what it buys": ["overlap: ", price(40), price(120)],
   "two labels on one spot of a drawing": ["overlap: ", drawing("none"), drawing("#fff")],
   "a panel that what is under it shows through": ["overlap: ", panel("none"), panel("#fff")],
+  "a label that arrives on top of another": ["overlap: ", arrival("inline"), arrival("none")],
   "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), `<div style="padding-top:900px">${ALERT}</div>`.repeat(4)],
   "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
   "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
