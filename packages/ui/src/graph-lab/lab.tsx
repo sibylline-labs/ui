@@ -376,7 +376,7 @@ export function GraphLab({
         {(askOpen || mobileAsk) && lab.flat && (
           <AskPanel
             // Between `lg` and `xl` there is room for the graph and one panel: the inspector takes the place of the questions.
-            className={cn(!mobileAsk && "hidden lg:flex", !askOpen && "lg:hidden", inspectorOpen && "lg:max-xl:hidden", mobileAsk && "max-lg:absolute max-lg:inset-0 max-lg:z-20")}
+            className={cn(!mobileAsk && "hidden lg:flex", !askOpen && "lg:hidden", inspectorOpen && "lg:max-xl:hidden", mobileAsk && "max-lg:absolute max-lg:inset-0 max-lg:z-30")}
             questions={lab.questions}
             question={lab.ask}
             onQuestion={(q) => onSearch(askingFor(q, lab, search.kinds !== undefined, graph.nodes.length))}

@@ -705,6 +705,10 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
         await page.getByRole("button", { name: "Key", exact: true }).click();
         await settle(page);
         expect(await audit(page, "graph-lab-key")).toEqual({});
+        await page.getByRole("button", { name: "Key", exact: true }).click();
+        await page.getByRole("button", { name: /^Ask/ }).click();
+        await settle(page);
+        expect(await audit(page, "graph-lab-ask")).toEqual({});
       }
       await close(page);
     }, SLOW);
