@@ -39,7 +39,7 @@ const COMPONENTS: Readonly<Record<string, string>> = {
   "copy-button": "Copies text and says how it went, without changing size.",
   dialog: "A question the page waits on.",
   disclosure: "Detail most people can skip, which the browser's own find can still open.",
-  field: "Names a control, describes it, and says what is wrong with it.",
+  field: "Names a control, describes it, and says what is wrong with it. Fields in a row share their lines.",
   input: "One line of text.",
   "ledger-row": "Rows of terms and money, with a total that rules off when it settles.",
   "metric-strip": "Figures side by side, on one baseline at every width.",

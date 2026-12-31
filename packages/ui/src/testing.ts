@@ -240,6 +240,47 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     if (Math.max(...insets) - Math.min(...insets) > 4) found.add(`uneven inset across a row: ${insets.map(Math.round).join(", ")}px from ${name(second.el)}`);
   }
 
+  // Fields side by side keep their labels on one line and their controls on another, whatever is said between or below them.
+  const fields: { label: Element; title: DOMRect; control: DOMRect; el: Element }[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>("input:not([type=checkbox], [type=radio], [type=range]), select, textarea, button[role=combobox]")) {
+    const label = "labels" in el && el.labels instanceof NodeList ? el.labels[0] : undefined;
+    const named = label ?? document.getElementById(el.getAttribute("aria-labelledby")?.split(" ")[0] ?? "");
+    if (!(named instanceof Element) || !seen(el) || !seen(named)) continue;
+    const [title, control] = [named.getBoundingClientRect(), el.getBoundingClientRect()];
+    if (title.height > 2 && control.height > 2 && title.bottom <= control.top + 1) fields.push({ label: named, title, control, el });
+  }
+  for (const [at, one] of fields.entries()) {
+    for (const other of fields.slice(at + 1)) {
+      let row = one.el.parentElement;
+      while (row && !row.contains(other.el)) row = row.parentElement;
+      if (!row || !/grid|flex/.test(getComputedStyle(row).display)) continue;
+      // A part of the page that holds more than its one field, as a panel does, keeps lines of its own.
+      const cells = [...row.children].filter((cell) => cell.contains(one.el) || cell.contains(other.el));
+      if (cells.some((cell) => cell.querySelector("h1, h2, h3, h4, legend") || fields.filter(({ el }) => cell.contains(el)).length > 1)) continue;
+      const beside = one.control.right <= other.control.left + 1 || other.control.right <= one.control.left + 1;
+      if (!beside || one.title.top >= other.control.bottom || other.title.top >= one.control.bottom) continue;
+      const [labels, controls] = [Math.abs(one.title.top - other.title.top), Math.abs(one.control.top - other.control.top)];
+      if (Math.max(labels, controls) > 2) found.add(`fields off one line: ${name(one.label)} and ${name(other.label)}, labels ${Math.round(labels)}px apart, controls ${Math.round(controls)}px`);
+    }
+  }
+
+  // A button that stands beside a field, with nothing else in its cell, is level with the control.
+  for (const button of document.querySelectorAll("button:not([role=combobox])")) {
+    if (!seen(button)) continue;
+    const box = button.getBoundingClientRect();
+    let cell = button;
+    while (cell.parentElement && squash(cell.parentElement.textContent) === squash(button.textContent) && !cell.parentElement.querySelector("input, select, textarea")) cell = cell.parentElement;
+    const row = cell.parentElement;
+    if (!row || !/grid|flex/.test(getComputedStyle(row).display)) continue;
+    const field = fields.find(({ el, title, control }) => {
+      const holder = [...row.children].find((child) => child.contains(el));
+      return holder && holder !== cell && !el.matches("textarea") && !holder.querySelector("h1, h2, h3, h4, legend") && fields.filter((other) => holder.contains(other.el)).length === 1 && (box.left >= control.right - 1 || box.right <= control.left + 1) && box.bottom > title.top && box.top < control.bottom + 40;
+    });
+    if (!field) continue;
+    const off = Math.abs((box.top + box.bottom - field.control.top - field.control.bottom) / 2);
+    if (off > 2) found.add(`a button off the line of its field: ${name(button)} and ${name(field.label)}, ${Math.round(off)}px apart`);
+  }
+
   for (const group of document.querySelectorAll("[role=radiogroup], [role=tablist]")) {
     const cells = [...group.querySelectorAll("[role=radio], [role=tab]")].filter(seen).map((cell) => cell.getBoundingClientRect());
     if (cells.length < 2) continue;
