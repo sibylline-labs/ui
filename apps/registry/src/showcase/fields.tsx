@@ -1,4 +1,4 @@
-import { Checkbox, Combobox, Field, Input, Select, Switch, Textarea } from "@sibylline-labs/ui";
+import { Button, Checkbox, Combobox, Field, FieldAction, FieldRow, Input, Select, Switch, Textarea } from "@sibylline-labs/ui";
 import { Section, Specimen, Specimens } from "./specimen.tsx";
 import { STATIONS } from "./stations.ts";
 
@@ -13,14 +13,17 @@ export const Fields = () => (
   <Section id="fields" title="Fields">
     <Specimens>
       <Specimen of="field" wide>
-        <div className="grid gap-5 sm:grid-cols-2">
+        <FieldRow className="sm:grid-cols-[1fr_1fr_auto]">
           <Field label="Email" description="Where the ticket is sent.">
             <Input type="email" defaultValue="rider@example.com" />
           </Field>
           <Field label="Booking reference" error="A reference is eight letters or numbers.">
             <Input defaultValue="7QX2" />
           </Field>
-        </div>
+          <FieldAction>
+            <Button variant="secondary">Find booking</Button>
+          </FieldAction>
+        </FieldRow>
       </Specimen>
       <Specimen of="input">
         <Field label="Name on ticket">

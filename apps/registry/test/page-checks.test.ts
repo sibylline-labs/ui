@@ -21,6 +21,13 @@ const pairs = (style: string) => `<dl style="display:grid;grid-template-columns:
   <dd style="margin:0;${style}">${ADDRESS}</dd><dd style="margin:0">Harness</dd></dl>`;
 const figures = (inset: string) => `<div class=row><p>Received 447</p><p>Filed 440</p><p style="padding-left:${inset}">Pending 4</p><p>Failed 3</p></div>`;
 
+// One field has a line under its label and the other has none, so the second box rides up.
+const form = (style: string) => `<div style="display:grid;grid-template-columns:160px 160px;gap:0 16px;${style}">
+  <div class=field><label for=token>Token name</label><p>Shown in logs</p><input id=token style="width:100%"></div>
+  <div class=field><label for=team>Team</label><input id=team style="width:100%;grid-row:3"></div></div>`;
+const LINED = "</div><style>.field { display: grid; grid-template-rows: subgrid; grid-row: span 3 }</style><div>";
+
+const invite = (align: string) => `<form style="display:flex;gap:16px;align-items:${align}"><div><label for=who style="display:block">Name</label><input id=who style="height:36px"><p style="height:24px;margin-bottom:-24px"></p></div><div><button style="height:36px">Invite</button></div></form>`;
 const cell = (cut: string) => `<div style="display:grid;grid-template-columns:120px 120px"><div style="white-space:nowrap;${cut}"><a href="#">The 09:18 to Leeds calls at Garforth</a></div><span>On time</span></div>`;
 // A run that wraps has a box as wide as the paragraph, with the next run inside it.
 const code = (nudge: string) => `<div style="width:260px">Run <code>bun run typecheck --watch</code> and then <code style="${nudge}">bun run lint</code> before you push.</div>`;
@@ -50,6 +57,8 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "a label that arrives on top of another": ["overlap: ", arrival("inline"), arrival("none")],
   "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), `<div style="padding-top:900px">${ALERT}</div>`.repeat(4)],
   "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
+  "two fields whose boxes are not level": ["fields off one line: ", form("").replaceAll("class=field", 'style="display:flex;flex-direction:column"'), form("") + LINED],
+  "a button that is not level with its field": ["a button off the line of its field: ", invite("start"), invite("end")],
   "a page that scrolls past its end": ["the page runs", '<p>Reports</p><div style="height:1400px"></div>', '<p>Reports</p><div class=away><div style="height:1400px"></div></div>'],
   "a row that runs out of its list and under the bar below": ["overlap: ", rows("visible"), rows("auto")],
   "a word cut in two": ['a word is broken across lines: "Sibylline"', '<h1 style="width:80px;overflow-wrap:anywhere">Sibylline</h1>', '<h1 style="overflow-wrap:anywhere">Sibylline</h1>'],
