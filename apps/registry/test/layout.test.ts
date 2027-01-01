@@ -222,6 +222,61 @@ const readGraphLabCanvasMetrics = (page: Page) =>
     };
   });
 
+const inspectGraphLabHeader = (page: Page) =>
+  page.evaluate(() => {
+    const header = document.querySelector("header");
+    const toolbar = header?.querySelector<HTMLElement>("[data-slot=lab-toolbar]");
+    const telemetry = header?.querySelector<HTMLElement>("[data-slot=lab-telemetry]");
+    const layoutControl = header?.querySelector<HTMLElement>("[role=radiogroup][aria-label='Layout']");
+    if (!header || !toolbar || !telemetry) {
+      return {
+        missing: true,
+        wrapped: true,
+        visualRows: 0,
+        scrollOverflow: true,
+        headerH: 0,
+        toolbarH: 0,
+        teleVisible: false,
+        teleText: "",
+        teleWrappedBelowControls: true,
+        teleOverflowRight: true,
+        layoutControlH: 0,
+        gapBeforeTele: -1,
+      };
+    }
+    const toolbarRect = toolbar.getBoundingClientRect();
+    const teleRect = telemetry.getBoundingClientRect();
+    const children = [...toolbar.children]
+      .map((el) => ({ rect: el.getBoundingClientRect(), display: getComputedStyle(el).display }))
+      .filter(({ rect, display }) => rect.width > 0 && rect.height > 0 && display !== "none");
+    let wrapped = false;
+    const rowMids: number[] = [];
+    for (const child of children) {
+      const midY = child.rect.top + child.rect.height / 2;
+      if (!rowMids.some((y) => Math.abs(y - midY) < 12)) rowMids.push(midY);
+      for (const other of children) {
+        if (child.rect.top >= other.rect.bottom - 1) wrapped = true;
+      }
+    }
+    const prevChild = children.length >= 2 ? children.at(-2) : undefined;
+    const teleWrappedBelowControls = prevChild ? teleRect.top >= prevChild.rect.bottom - 1 : false;
+    const gapBeforeTele = prevChild ? Math.round((teleRect.left - prevChild.rect.right) * 10) / 10 : -1;
+    return {
+      missing: false,
+      wrapped,
+      visualRows: rowMids.length,
+      scrollOverflow: toolbar.scrollWidth > toolbar.clientWidth,
+      headerH: Math.round(header.getBoundingClientRect().height * 10) / 10,
+      toolbarH: Math.round(toolbarRect.height * 10) / 10,
+      teleVisible: teleRect.width > 0 && teleRect.height > 0,
+      teleText: telemetry.textContent?.trim() ?? "",
+      teleWrappedBelowControls,
+      teleOverflowRight: teleRect.right > toolbarRect.right + 0.5,
+      layoutControlH: layoutControl ? Math.round(layoutControl.getBoundingClientRect().height * 10) / 10 : 0,
+      gapBeforeTele,
+    };
+  });
+
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
     server = await serve();
@@ -1477,5 +1532,99 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     } finally {
       await wideCtx.close();
     }
+  }, SLOW);
+
+  // admits: integration: CSS flexbox line-wrapping, descendant [data-slot=segmented-control-item] specificity against sm:px-3, cross-skin font metrics across all 4 skins, active filter badge headroom, and rooted row count exist only in a real browser.
+  test.concurrent("graph-lab keeps LabHeader on a single clean row at 1024px laptop and 1280px desktop widths across all skins", async () => {
+    for (const screen of ["laptop", "desktop"] as const) {
+      const page = await open(screen, "graph-lab");
+      await page.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(page);
+
+      for (const skin of SKIN_NAMES) {
+        await wear(page, skin);
+        const header = await inspectGraphLabHeader(page);
+        expect({ screen, skin, ...header }).toMatchObject({
+          screen,
+          skin,
+          missing: false,
+          wrapped: false,
+          visualRows: 1,
+          scrollOverflow: false,
+          teleVisible: true,
+          teleWrappedBelowControls: false,
+          teleOverflowRight: false,
+        });
+        expect(header.headerH).toBeLessThanOrEqual(56);
+        expect(header.toolbarH).toBeLessThanOrEqual(54);
+        expect(header.layoutControlH).toBeLessThanOrEqual(34);
+        expect(header.gapBeforeTele).toBeGreaterThanOrEqual(6);
+        expect(header.teleText).toContain("30 nodes (6 boundary) · 22 seams");
+        expect(await checkPage(page, CORNERS)).toEqual([]);
+        expect(await axeDefects(page)).toEqual([]);
+      }
+
+      if (screen === "laptop") {
+        // Active filter count badge + boundary summary still keep the top toolbar on a single row across all skins.
+        await page.getByRole("button", { name: /^Filters/ }).click();
+        await page.locator("header").getByRole("button", { name: /^Secrets/ }).click();
+        await settle(page);
+        for (const skin of SKIN_NAMES) {
+          await wear(page, skin);
+          const filtered = await inspectGraphLabHeader(page);
+          expect({ skin, ...filtered }).toMatchObject({
+            skin,
+            missing: false,
+            wrapped: false,
+            visualRows: 1,
+            scrollOverflow: false,
+            teleVisible: true,
+            teleWrappedBelowControls: false,
+            teleOverflowRight: false,
+          });
+          expect(filtered.gapBeforeTele).toBeGreaterThanOrEqual(6);
+          expect(filtered.teleText).toContain("27 nodes (6 boundary) · 19 seams");
+          expect(await checkPage(page, CORNERS)).toEqual([]);
+        }
+        await page.locator("header").getByRole("button", { name: /^Secrets/ }).click();
+        await page.getByRole("button", { name: /^Filters/ }).click();
+        await settle(page);
+
+        // Rooted walk keeps toolbar summary on the controls row rather than creating a sparse 3rd row.
+        const ask = page.getByRole("complementary", { name: "Ask the graph" });
+        await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+        const inspector = page.getByRole("complementary", { name: "Inspector" });
+        await inspector.waitFor({ state: "visible" });
+        await inspector.getByRole("button", { name: /Who calls it/ }).click();
+        await inspector.getByRole("button", { name: "Close the inspector (Esc)" }).click();
+        await inspector.waitFor({ state: "hidden" });
+        await settle(page);
+        for (const skin of SKIN_NAMES) {
+          await wear(page, skin);
+          const rooted = await inspectGraphLabHeader(page);
+          expect({ skin, ...rooted }).toMatchObject({
+            skin,
+            missing: false,
+            scrollOverflow: false,
+            teleVisible: true,
+            teleWrappedBelowControls: false,
+            teleOverflowRight: false,
+          });
+          expect(rooted.visualRows).toBeLessThanOrEqual(2);
+          expect(await checkPage(page, CORNERS)).toEqual([]);
+        }
+      }
+
+      await close(page);
+    }
+
+    // Mobile 375px with Controls expanded stays clean across all four skins.
+    const phone = await open("phone", "graph-lab");
+    await phone.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(phone);
+    await phone.getByRole("button", { name: "Controls" }).click();
+    await settle(phone);
+    expect(await audit(phone, "graph-lab-phone-controls")).toEqual({});
+    await close(phone);
   }, SLOW);
 });
