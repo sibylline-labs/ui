@@ -7,6 +7,12 @@ import {
   REGISTER_NAMES,
   type RegisterName,
   skins,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   useSkin,
 } from "@sibylline-labs/ui";
 import { Section } from "./specimen.tsx";
@@ -61,37 +67,32 @@ function Contrast() {
         {held} of {proofs.length} pairs in this skin hold WCAG 2.2 AA. Each figure is the lowest ratio of an ink on any surface of its
         register.
       </p>
-      {/* A named, focusable region, so a keyboard can scroll the table on a phone. */}
-      <div role="region" aria-label="Contrast table" tabIndex={0} className="overflow-x-auto">
-        <table className="w-full border-collapse text-left type-row">
-          <thead>
-            <tr className="border-b border-rule">
-              <th scope="col" className="py-2 pr-4">
-                Ink
-              </th>
-              {REGISTER_NAMES.map((name) => (
-                <th key={name} scope="col" className="px-4 py-2 text-right">
-                  {name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {INKS.map((ink) => (
-              <tr key={ink} className="border-b border-hairline">
-                <th scope="row" className="py-2 pr-4 font-normal">
-                  {ink}
-                </th>
-                {REGISTER_NAMES.map((name) => (
-                  <td key={name} className="px-4 py-2 text-right type-money">
-                    {lowestContrast(skin.registers[name], ink).toFixed(2)}
-                  </td>
-                ))}
-              </tr>
+      <Table label="Contrast table" columns={["fit", "text", "text", "text", "text", "text"]} stack="2xl">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Ink</TableHead>
+            {REGISTER_NAMES.map((name) => (
+              <TableHead key={name} align="end">
+                {name}
+              </TableHead>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {INKS.map((ink) => (
+            <TableRow key={ink}>
+              <TableCell primary className="font-medium text-ink columns:font-normal">
+                {ink}
+              </TableCell>
+              {REGISTER_NAMES.map((name) => (
+                <TableCell key={name} align="end" label={name} className="flex items-baseline justify-between gap-2 columns:block">
+                  <span className="type-money text-ink">{lowestContrast(skin.registers[name], ink).toFixed(2)}</span>
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </>
   );
 }
