@@ -6,10 +6,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { type Metric, MetricStrip } from "@sibylline-labs/ui";
 import { checkPage, watch, type Watched } from "@sibylline-labs/ui/testing";
 import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
 import type { Page } from "playwright-core";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { ITEMS } from "../src/registry.ts";
 import { launch } from "./browser.ts";
 import { serve } from "./serve.ts";
@@ -112,6 +115,57 @@ async function act(page: Page, name: string): Promise<void> {
   await page.keyboard.press("Enter");
   await actions.waitFor({ state: "hidden" });
 }
+
+const LONG_FIGURES = ["£128,400.00", "£12,400,000.00", "JPY 1,234,567,890"] as const;
+
+const metricStripFor = (figure: string, column: 0 | 1): readonly Metric[] => [
+  { label: "Taken today", value: column === 0 ? figure : "£18,204.50", note: "1,204 tickets" },
+  { label: "Refunded, including delay claims still being checked", value: column === 1 ? figure : "£312.00", note: "9 claims", tone: "danger" },
+  { label: "On time", value: "94.2%", note: "Up 1.1 points", tone: "ok" },
+  { label: "Waiting to settle", value: "£2,050.10", note: "By 17:00", tone: "warn" },
+];
+
+const inspectMetricStrips = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = [];
+    const docScroll = document.documentElement.scrollWidth;
+    const docClient = document.documentElement.clientWidth;
+    if (docScroll > docClient) problems.push(`page scrolls sideways: ${docScroll} > ${docClient}`);
+    const host = document.querySelector("[data-long-metrics]");
+    if (!host) return { problems: ["missing mounted metric strips"], multiRowCounts: [] as number[] };
+    const multiRowCounts: number[] = [];
+    for (const box of host.querySelectorAll<HTMLElement>("[data-metric-case]")) {
+      const label = box.dataset["metricCase"] ?? "unknown";
+      const rowTops = new Map<number, number>();
+      for (const dd of box.querySelectorAll<HTMLElement>("[data-metric]")) {
+        const cell = dd.parentElement;
+        if (!cell) continue;
+        const cellRect = cell.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(dd);
+        const textRect = range.getBoundingClientRect();
+        const rects = range.getClientRects();
+        const style = getComputedStyle(dd);
+        const text = dd.textContent ?? "";
+        if (textRect.right > cellRect.right + 1 || textRect.left < cellRect.left - 1) {
+          problems.push(`${label}: "${text}" past cell (${Math.round(textRect.right - cellRect.right)}px)`);
+        }
+        if (dd.scrollWidth > dd.clientWidth + 1) {
+          problems.push(`${label}: "${text}" scrollWidth ${dd.scrollWidth} > clientWidth ${dd.clientWidth}`);
+        }
+        if (style.overflowX !== "visible" || style.textOverflow === "ellipsis") {
+          problems.push(`${label}: "${text}" clipped (${style.overflowX}, ${style.textOverflow})`);
+        }
+        if (rects.length !== 1) {
+          problems.push(`${label}: "${text}" wrapped across ${rects.length} lines`);
+        }
+        const top = Math.round(cellRect.top);
+        rowTops.set(top, (rowTops.get(top) ?? 0) + 1);
+      }
+      multiRowCounts.push(Math.max(0, ...rowTops.values()));
+    }
+    return { problems, multiRowCounts };
+  });
 
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
@@ -692,6 +746,83 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     });
     await checkAllSkins();
     await close(page);
+  }, SLOW);
+
+  // admits: integration: monospace glyph widths, CSS Grid auto-fit stacking, container-query font sizing, cell containment and subgrid baselines across all four skins exist only in a real browser.
+  test.concurrent("long figures fit their cell at phone width in every skin and keep a shared baseline", async () => {
+    const strips = [
+      ...LONG_FIGURES.flatMap((figure) =>
+        ([0, 1] as const).map((column) =>
+          createElement("div", { key: `page-${figure}-${column}`, "data-metric-case": `page:${figure}:col-${column}` }, createElement(MetricStrip, { metrics: metricStripFor(figure, column) })),
+        ),
+      ),
+      ...LONG_FIGURES.flatMap((figure) =>
+        ([0, 1] as const).map((column) =>
+          createElement(
+            "div",
+            { key: `panel-${figure}-${column}`, "data-metric-case": `panel:${figure}:col-${column}`, className: "p-4" },
+            createElement(MetricStrip, { metrics: metricStripFor(figure, column) }),
+          ),
+        ),
+      ),
+      createElement(
+        "div",
+        { key: "stack-jpy", "data-metric-case": "stack:JPY 1,234,567,890" },
+        createElement(MetricStrip, {
+          stack: true,
+          metrics: [
+            { label: "Reconciliation claims pending", value: "JPY 1,234,567,890", note: "9 claims", tone: "danger" },
+            { label: "Taken today", value: "£12,400,000.00", note: "1,204 tickets" },
+          ],
+        }),
+      ),
+      createElement(
+        "div",
+        { key: "narrow-jpy", "data-metric-case": "narrow:JPY 1,234,567,890", style: { width: "220px" } },
+        createElement(MetricStrip, {
+          metrics: [
+            { label: "Taken today", value: "JPY 1,234,567,890", note: "1,204 tickets" },
+            { label: "Waiting to settle", value: "£12,400,000.00", note: "By 17:00", tone: "warn" },
+          ],
+        }),
+      ),
+    ];
+    const markup = renderToStaticMarkup(createElement("div", { className: "grid gap-6", "data-long-metrics": "" }, strips));
+
+    const phone = await open("phone");
+    await phone.locator("[data-specimen=metric-strip]").evaluate((article, html) => {
+      article.insertAdjacentHTML("beforeend", html);
+    }, markup);
+    const phoneFindings: Found = {};
+    for (const skin of SKIN_NAMES) {
+      await wear(phone, skin);
+      const { problems } = await inspectMetricStrips(phone);
+      const defects = [...problems, ...(await checkPage(phone, CORNERS))];
+      if (defects.length > 0) phoneFindings[skin] = defects;
+    }
+    expect(phoneFindings).toEqual({});
+    await phone.locator("[data-long-metrics] [data-metric-case]").first().scrollIntoViewIfNeeded();
+    await close(phone);
+
+    // At tablet width the long-figure strips lay out across multiple columns, proving shared baseline across mixed-height labels.
+    const tablet = await open("tablet");
+    await tablet.locator("[data-specimen=metric-strip]").evaluate((article, html) => {
+      article.insertAdjacentHTML("beforeend", html);
+    }, markup);
+    const tabletFindings: Found = {};
+    for (const skin of SKIN_NAMES) {
+      await wear(tablet, skin);
+      const { problems, multiRowCounts } = await inspectMetricStrips(tablet);
+      const nonMulti = multiRowCounts.slice(0, LONG_FIGURES.length * 2).filter((count) => count < 2);
+      const defects = [
+        ...problems,
+        ...(nonMulti.length > 0 ? [`expected >=2 columns per row at tablet width, got counts: ${multiRowCounts.join(",")}`] : []),
+        ...(await checkPage(tablet, CORNERS)),
+      ];
+      if (defects.length > 0) tabletFindings[skin] = defects;
+    }
+    expect(tabletFindings).toEqual({});
+    await close(tablet);
   }, SLOW);
 
   for (const screen of ["phone", "laptop", "desktop"] as const) {
