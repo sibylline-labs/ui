@@ -63,7 +63,9 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
   const moving = [...landing, ...document.getAnimations().flatMap(({ playState, effect, timeline }) =>
     playState === "running" && timeline === document.timeline && effect instanceof KeyframeEffect && effect.target && effect.getTiming().iterations !== Number.POSITIVE_INFINITY && effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => PLACE.test(key))) ? [effect.target] : [],
   )];
+  // What is on its way out keeps `data-ending-style` until the framework removes it, even after its animation stops.
   const seen = (el: Element) =>
+    !el.closest("[data-ending-style]") &&
     !moving.some((at) => at.contains(el)) &&
     el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
     // Chrome calls a part of a drawing visible while an animation runs on it, even one that is not displayed.
@@ -170,7 +172,7 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
     const stack = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     return stack.slice(0, Math.max(0, stack.indexOf(el))).some((at) => {
       const { backgroundColor, display, opacity } = getComputedStyle(at);
-      if (at.contains(el) || at.closest("a, button, input, textarea, [role=option]") || display.startsWith("inline") || opacity !== "1" || /^rgba|\/|^transparent/.test(backgroundColor)) return false;
+      if (at.contains(el) || at.closest("a, button, input, textarea, [role=option], [data-ending-style]") || display.startsWith("inline") || opacity !== "1" || /^rgba|\/|^transparent/.test(backgroundColor)) return false;
       const edge = at.getBoundingClientRect();
       return edge.left <= box.left && edge.right >= box.right && edge.top <= box.top && edge.bottom >= box.bottom;
     });
@@ -218,6 +220,7 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
   for (const strip of document.querySelectorAll("dl:has([data-metric])")) {
     const rows = new Map<number, number[]>();
     for (const value of strip.querySelectorAll("[data-metric]")) {
+      if (!seen(value)) continue;
       const top = Math.round(value.parentElement?.getBoundingClientRect().top ?? 0);
       rows.set(top, [...(rows.get(top) ?? []), baseline(value)]);
     }
@@ -344,7 +347,7 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
     for (let at: Element | null = el; at; at = at.parentElement) if (/fixed|absolute/.test(getComputedStyle(at).position)) return true;
     return false;
   };
-  const open = () => [...document.querySelectorAll(LAYER)].filter((el) => el.checkVisibility() && el.getBoundingClientRect().height > 1 && over(el));
+  const open = () => [...document.querySelectorAll(LAYER)].filter((el) => !el.closest("[data-ending-style]") && el.checkVisibility() && el.getBoundingClientRect().height > 1 && over(el));
   const label = (el: Element) => (el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.textContent ?? "").trim().replaceAll(/\s+/g, " ").slice(0, 40);
   const title = (el: Element) => `<${el.tagName.toLowerCase()}> "${label(el)}"`;
   interface Place { el: Element; title: string; x: number; y: number; w: number; h: number; scrolled: { x: number; y: number } }
@@ -357,7 +360,7 @@ function observe(defects: typeof pageDefects, settings: CheckOptions, report: st
   };
   const places = (layers: Element[]): Place[] =>
     [...document.querySelectorAll("button, a, input, select, textarea, label, h1, h2, h3, h4, p, img")]
-      .filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !layers.some((at) => at.contains(el)))
+      .filter((el) => !el.closest("[data-ending-style]") && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !layers.some((at) => at.contains(el)))
       .map((el) => ({ el, title: title(el), box: el.getBoundingClientRect() }))
       .filter(({ box }) => box.width > 1 && box.height > 1)
       .map(({ el, title: named, box }) => ({ el, title: named, x: box.x, y: box.y, w: box.width, h: box.height, scrolled: scrolled(el) }));
@@ -523,7 +526,7 @@ function roomFor(page: Page): string | undefined {
 const scroll = (page: Page, to?: number) =>
   page.evaluate((top) => {
     const root = document.scrollingElement ?? document.documentElement;
-    const inner = [...document.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.clientHeight > innerHeight / 2 && el.checkVisibility());
+    const inner = [...document.querySelectorAll("*")].filter((el) => !el.closest("[data-ending-style]") && /auto|scroll/.test(getComputedStyle(el).overflowY) && el.clientHeight > innerHeight / 2 && el.checkVisibility());
     const box = root.scrollHeight > root.clientHeight + 1 ? root : (inner.toSorted((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? root);
     const was = box.scrollTop;
     if (top !== undefined) box.scrollTo({ top, behavior: "instant" });

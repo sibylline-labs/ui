@@ -202,7 +202,7 @@ expect(await watched.found()).toEqual([]);
 - `frames` names a directory for a picture of each state, and of the rest of the page once the journey ends. It needs Chromium.
 - `UI_FRAMES=<directory>` does the same for every watched page of a test run, with no change to the tests.
 - `checkPage(page)` checks one state, for a test that has no journey.
-- What is moving or fading is left out until it arrives. The rest of the page is still checked.
+- What is moving, fading or leaving (`data-ending-style`) is left out. The rest of the page is still checked.
 - Text is judged by what shows of it: a line cut short with an ellipsis stops there, and a borderless button is only its label and its icon.
 
 It measures, so it cannot tell you that a page is dull, that a button is missing, or that a line is two pixels too long. Look at the page as well.
