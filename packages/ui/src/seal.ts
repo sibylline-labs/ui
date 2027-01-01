@@ -89,3 +89,10 @@ export function sealOf(id: string): SealDrawing {
   const inner: Band = { radius: between(36, 38), petals, swell: between(-3.4, 3), lobes: lobes(24, 40), amplitude: between(3.4, 4.8), threads: whole(3, 5) };
   return { threads: [...weave(outer), ...weave(inner)], turn: Number(between(-15, -5).toFixed(1)) };
 }
+
+/** What a sheet is printed on: one band, and a finer one than a seal's, because it is printed far larger. */
+export function laceOf(id: string): SealDrawing {
+  const { between, petals, lobes } = draws(id);
+  const band: Band = { radius: 52, petals, swell: between(3, 5), lobes: lobes(44, 60), amplitude: between(8, 9.8), threads: 6 };
+  return { threads: weave(band), turn: Number(between(-15, -5).toFixed(1)) };
+}

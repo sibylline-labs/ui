@@ -6,7 +6,7 @@ import type { Register, Skin } from "../skin.ts";
 import { SKIN_LABELS } from "./names.ts";
 import { sibylline } from "./sibylline.ts";
 
-const palette = {
+export const palette = {
   white: "#ffffff",
   black: "#0b0c0c",
   blue: "#1d70b8",
@@ -71,6 +71,7 @@ const heading = { weight: 700, tracking: "0em" } as const;
 
 export const govuk = {
   label: SKIN_LABELS.govuk,
+  palette,
   marks: { primary: palette.blue, secondary: palette.green, alert: palette.red },
   dark: "night",
   registers: {

@@ -27,11 +27,15 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 | Group | Components |
 |---|---|
 | Actions and navigation | `Button` `CopyButton` `SegmentedControl` `Tabs` `NavHeader` `CommandPalette` `SkinSwitcher` `ArmedInterlock` |
-| Fields | `Field` `Input` `Textarea` `Select` `Combobox` `Checkbox` `Switch` |
+| Fields | `Field` `Input` `Textarea` `Select` `Combobox` `Checkbox` `RadioGroup` `Switch` |
 | Surfaces | `Card` `Band` `Banner` `Sheet` `Dialog` `Popover` `Disclosure` |
 | Feedback and figures | `MetricStrip` `Badge` `Status` `Seal` `Ledger` `LedgerRow` `Toaster` `Tooltip` |
 
 `Field` names the control inside it. A control on its own takes an `aria-label`.
+
+`Button` takes `pending` when something outside its `onClick` owns the work (such as a form submission): it keeps keyboard focus, sets `aria-busy` and `data-pending`, and refuses a second press or submit.
+
+`RadioGroup` is for long-row choices with optional descriptions, hints or custom `RadioGroupItem` rows; use `SegmentedControl` for a few short labels in one line.
 
 `Sheet` is modal by default; pass `modal={false}` for a panel beside the page with no scrim, focus trap or scroll lock.
 
@@ -161,7 +165,7 @@ A register is a ground with the text, lines, actions and status colours that are
 |---|---|
 | `@sibylline-labs/ui` | The components, `documentMeta`, `cn`, the skin state, the tokens and the font loader |
 | `@sibylline-labs/ui/data-table` | `DataTable`, for a list of records: it sorts, searches, filters, pages, selects and opens rows. Needs `@tanstack/react-table`. The plain `Table` parts are in the main entry |
-| `@sibylline-labs/ui/tokens` | `skins`, `contrastProofs`, `tokensCss` and the scales, as typed data |
+| `@sibylline-labs/ui/tokens` | `skins`, `palettes`, `contrastProofs`, `tokensCss` and the scales, as typed data |
 | `@sibylline-labs/ui/tailwind.css` | Everything a Tailwind page needs |
 | `@sibylline-labs/ui/styles.css` | The same without Tailwind |
 | `@sibylline-labs/ui/inline` | One skin's CSS and fonts as text, for a card in a single HTML file. Build time only, no dependencies |
