@@ -29,7 +29,7 @@ export {
   type WhatIf,
 } from "./ask.ts";
 export { AskPanel, type AskPanelProps } from "./ask-panel.tsx";
-export { fitViewForBounds, frameBoxesView, type View } from "./camera.ts";
+export { fitFullBounds, fitViewForBounds, frameBandStepView, frameBoxesView, visibleBandWindow, type BandWindow, type View } from "./camera.ts";
 export { GraphCanvas, type CanvasProps, type FocusRequest, type Highlight } from "./canvas.tsx";
 export { dashArrayOf, resolveCanvasPalette, type CanvasPalette } from "./canvas-theme.ts";
 export { explainMeta, GLOSSARY } from "./glossary.ts";
@@ -37,7 +37,7 @@ export { Inspector, type InspectorProps, type NodeInspectorSlotContext } from ".
 export { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx";
 export { isTypingTarget } from "./keys.ts";
 export { GraphLab, type GraphLabCommandContext, type GraphLabProps, type LabSearch } from "./lab.tsx";
-export { layoutScene, pillSize, type Box, type Guide, type Layout, type LayoutKind, type Point, type Route } from "./layout.ts";
+export { columnHeadingBox, layoutScene, pillSize, type Box, type ColumnGuide, type Guide, type Layout, type LayoutKind, type Point, type Route } from "./layout.ts";
 export {
   isSafeGithubHref,
   resolveSiteHref,
@@ -107,7 +107,7 @@ export {
   type WireEnvelopeResolution,
 } from "./seam-inspector.ts";
 export { SeamInspectorView, type SeamInspectorViewProps } from "./seam-inspector-view.tsx";
-export { activeSource, estateName, estateStats, scopeToSource, type EstateStat } from "./source-scope.ts";
+export { activeSource, boundaryNodeCount, estateName, estateStats, scopeToSource, type EstateStat } from "./source-scope.ts";
 export { buildSpatialIndex, type SpatialIndex, type ViewportRect } from "./spatial.ts";
 export {
   auditAnchorBlastRadius,

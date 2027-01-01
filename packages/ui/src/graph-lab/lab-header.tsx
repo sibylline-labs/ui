@@ -14,6 +14,7 @@ import type { LayoutKind } from "./layout.ts";
 import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
 import { RelativeTimestamp } from "./primitives.tsx";
 import type { Direction, GraphIndex, Scene } from "./scene.ts";
+import { plural } from "./text.ts";
 
 export type LabHeaderProps = {
   readonly idx: GraphIndex;
@@ -39,6 +40,8 @@ export type LabHeaderProps = {
   readonly kinds: ReadonlySet<NodeKind>;
   readonly types: ReadonlySet<EdgeType>;
   readonly counts: { readonly node: ReadonlyMap<NodeKind, number>; readonly seam: ReadonlyMap<EdgeType, number> };
+  /** Boundary nodes in the visible scene that sit outside any single estate source. */
+  readonly boundaryCount?: number | undefined;
   readonly links?: ReactNode;
   readonly pickerRef: RefObject<HTMLInputElement | null>;
   readonly nameOf: (id: string) => string;
@@ -115,10 +118,12 @@ function ToolbarControls(props: LabHeaderProps) {
 function EstateTelemetry({
   graph,
   scene,
+  boundaryCount = 0,
   mode,
 }: {
   readonly graph: LabGraph;
   readonly scene: Scene | null;
+  readonly boundaryCount?: number | undefined;
   readonly mode: "live" | "snapshot";
 }) {
   const hasObservations = graph.nodes.some((n) => n.envs.length > 0);
@@ -127,7 +132,8 @@ function EstateTelemetry({
     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-micro text-ink-3 tabular-nums lg:ml-auto lg:flex-nowrap">
       {scene && (
         <span className="whitespace-nowrap">
-          {scene.reach.depth.size} nodes · {scene.reach.edges.length} seams
+          {plural(scene.reach.depth.size, "node")}
+          {boundaryCount > 0 ? ` (${boundaryCount} boundary)` : ""} · {plural(scene.reach.edges.length, "seam")}
         </span>
       )}
       {graph.generatedAt && (
@@ -194,7 +200,7 @@ export function LabHeader(props: LabHeaderProps) {
         )}
 
         <ToolbarControls {...props} />
-        <EstateTelemetry graph={props.graph} scene={props.scene} mode={props.telemetryMode} />
+        <EstateTelemetry graph={props.graph} scene={props.scene} boundaryCount={props.boundaryCount} mode={props.telemetryMode} />
       </div>
 
       {props.showFilters && (

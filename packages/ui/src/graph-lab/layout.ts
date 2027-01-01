@@ -18,6 +18,18 @@ export type Guide =
   | { readonly kind: "column"; readonly x: number; readonly top: number; readonly bottom: number; readonly width: number; readonly text: string }
   | { readonly kind: "ring"; readonly r: number; readonly text: string };
 
+export type ColumnGuide = Extract<Guide, { readonly kind: "column" }>;
+
+/**
+ * World-space bounding box of a band column's eyebrow heading (`LAYER N · count`), sized for the
+ * renderer's capped heading font (`<= 22px` world units above `g.top - 20`) so bypass routes
+ * strictly avoid striking through any layer heading.
+ */
+export function columnHeadingBox(g: ColumnGuide): Box {
+  const w = Math.min(g.width + 16, Math.max(96, g.text.length * 14 + 16));
+  return { x: g.x, y: g.top - 31, w, h: 30 };
+}
+
 export type Route = {
   readonly d: string;
   readonly mid: Point;
@@ -143,9 +155,9 @@ const byKindName = (a: SceneNode, b: SceneNode) =>
 // ---------------------------------------------------------------------------------------------------
 
 const WRAP_GAP = 18;
-const ROW_GAP = 10;
+const ROW_GAP = 8;
 const SERVICE_BREAK = 10;
-const BAND_PAD_X = 16;
+const BAND_PAD_X = 14;
 
 function stackColumn(list: readonly SceneNode[], size: ReadonlyMap<string, { w: number; h: number }>, y: Map<string, number>): void {
   let total = 0;
@@ -246,40 +258,66 @@ function sampleCubic(p0: Point, c1: Point, c2: Point, p1: Point, t: number): Poi
   };
 }
 
-function routeHitsBox(route: Route, boxes: ReadonlyMap<string, Box>, ignoreA: string, ignoreB: string, pad = 4): boolean {
+function routeHitsObstacles(
+  route: Route,
+  boxes: ReadonlyMap<string, Box>,
+  ignoreA: string,
+  ignoreB: string,
+  extraBoxes: readonly Box[] = [],
+  pad = 4,
+  extraPad = 6,
+): boolean {
   const minX = Math.min(route.p0.x, route.c1.x, route.c2?.x ?? route.c1.x, route.p1.x);
   const maxX = Math.max(route.p0.x, route.c1.x, route.c2?.x ?? route.c1.x, route.p1.x);
   const minY = Math.min(route.p0.y, route.c1.y, route.c2?.y ?? route.c1.y, route.p1.y);
   const maxY = Math.max(route.p0.y, route.c1.y, route.c2?.y ?? route.c1.y, route.p1.y);
-  const candidates: Box[] = [];
+  const candidates: { readonly box: Box; readonly pad: number }[] = [];
   for (const [id, b] of boxes) {
     if (id === ignoreA || id === ignoreB) continue;
     if (b.x + b.w / 2 + pad < minX || b.x - b.w / 2 - pad > maxX || b.y + b.h / 2 + pad < minY || b.y - b.h / 2 - pad > maxY) continue;
-    candidates.push(b);
+    candidates.push({ box: b, pad });
+  }
+  for (const b of extraBoxes) {
+    if (b.x + b.w / 2 + extraPad < minX || b.x - b.w / 2 - extraPad > maxX || b.y + b.h / 2 + extraPad < minY || b.y - b.h / 2 - extraPad > maxY) continue;
+    candidates.push({ box: b, pad: extraPad });
   }
   if (candidates.length === 0) return false;
-  const STEPS = 18;
+  const STEPS = 32;
   for (let i = 1; i < STEPS; i++) {
     const t = i / STEPS;
     const pt = route.curve === "cubic" && route.c2 ? sampleCubic(route.p0, route.c1, route.c2, route.p1, t) : route.mid;
-    for (const b of candidates) {
-      if (Math.abs(pt.x - b.x) <= b.w / 2 + pad && Math.abs(pt.y - b.y) <= b.h / 2 + pad) return true;
+    for (const { box: b, pad: p } of candidates) {
+      if (Math.abs(pt.x - b.x) <= b.w / 2 + p && Math.abs(pt.y - b.y) <= b.h / 2 + p) return true;
     }
   }
   return false;
 }
 
+function curveYExtrema(route: Route): readonly Point[] {
+  if (route.curve !== "cubic" || !route.c2) return [route.mid];
+  let minPt = route.p0;
+  let maxPt = route.p0;
+  const STEPS = 24;
+  for (let i = 1; i < STEPS; i++) {
+    const pt = sampleCubic(route.p0, route.c1, route.c2, route.p1, i / STEPS);
+    if (pt.y < minPt.y) minPt = pt;
+    if (pt.y > maxPt.y) maxPt = pt;
+  }
+  return [minPt, maxPt];
+}
+
 /**
- * Route edges between band columns. Direct edges that stay clear of unrelated cards use a smooth
- * horizontal S-curve; edges that would cut behind an intermediate card detour cleanly over the
- * top or under the bottom of the intervening band columns so no line reads as touching a node it
- * does not belong to.
+ * Route edges between band columns. Direct edges that stay clear of unrelated cards and column
+ * headings use a smooth horizontal S-curve; edges that would cut behind an intermediate card or
+ * graze a layer heading solve exact cubic apex control points clear above all headings or below
+ * the band bottom.
  */
 function routeBands(
   scene: Scene,
   boxes: ReadonlyMap<string, Box>,
   bandTop: number,
   bandBottom: number,
+  headingBoxes: readonly Box[],
 ): { readonly routes: Map<string, Route>; readonly extraPoints: Point[] } {
   const routes = new Map<string, Route>();
   const extraPoints: Point[] = [];
@@ -310,22 +348,54 @@ function routeBands(
     const h = s * Math.min(span * 0.46, Math.max(54, span * 0.34));
     const direct = cubicRoute({ x: x0, y: ay }, { x: x0 + h, y: ay }, { x: x1 - h, y: by }, { x: x1, y: by });
 
-    if (!routeHitsBox(direct, boxes, e.from, e.to)) {
+    if (!routeHitsObstacles(direct, boxes, e.from, e.to, headingBoxes)) {
       routes.set(e.id, direct);
       continue;
     }
 
-    // Choose top vs bottom bypass corridor by proximity to the edge's midpoint, staggered by lane.
+    const buildBypass = (goTop: boolean, lane: number, tightSpread: boolean): Route => {
+      // Top corridor clears columnHeadingBox top (bandTop - 46) plus 12px margin; bottom clears bandBottom + 10.
+      const offset = (lane % 6) * 16 + Math.floor(lane / 6) * 12;
+      const targetY = goTop ? bandTop - 60 - offset : bandBottom + 24 + offset;
+      // Cubic midpoint y(0.5) = 0.75 * cy + 0.125 * (ay + by) => solve cy so the curve apex reaches targetY.
+      const cy = (targetY - 0.125 * (ay + by)) / 0.75;
+      const spread = tightSpread ? Math.min(44, span * 0.12) : Math.min(72, span * 0.22);
+      return cubicRoute({ x: x0, y: ay }, { x: x0 + s * spread, y: cy }, { x: x1 - s * spread, y: cy }, { x: x1, y: by });
+    };
+
+    const tryCorridor = (goTop: boolean, baseLane: number): Route | null => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = buildBypass(goTop, baseLane + attempt, attempt >= 2);
+        if (!routeHitsObstacles(candidate, boxes, e.from, e.to, headingBoxes)) return candidate;
+      }
+      return null;
+    };
+
     const midY = (ay + by) / 2;
-    const goTop = Math.abs(midY - bandTop) <= Math.abs(midY - bandBottom);
-    const laneIdx = goTop ? topLane++ : bottomLane++;
-    const clearance = 38 + (laneIdx % 6) * 16;
-    const archY = goTop ? bandTop - clearance : bandBottom + clearance;
-    const c1 = { x: x0 + s * Math.min(72, span * 0.22), y: archY };
-    const c2 = { x: x1 - s * Math.min(72, span * 0.22), y: archY };
-    const bypass = cubicRoute({ x: x0, y: ay }, c1, c2, { x: x1, y: by });
-    routes.set(e.id, bypass);
-    extraPoints.push({ x: bypass.mid.x, y: archY });
+    const preferTop = Math.abs(midY - bandTop) <= Math.abs(midY - bandBottom);
+    let chosen: Route | null = null;
+    if (preferTop) {
+      chosen = tryCorridor(true, topLane);
+      if (chosen) topLane += 1;
+      else {
+        chosen = tryCorridor(false, bottomLane);
+        if (chosen) bottomLane += 1;
+      }
+    } else {
+      chosen = tryCorridor(false, bottomLane);
+      if (chosen) bottomLane += 1;
+      else {
+        chosen = tryCorridor(true, topLane);
+        if (chosen) topLane += 1;
+      }
+    }
+    if (!chosen) {
+      // Bottom corridor has no headings; place cleanly below the band as a deterministic fallback.
+      chosen = buildBypass(false, bottomLane + 2, true);
+      bottomLane += 1;
+    }
+    routes.set(e.id, chosen);
+    extraPoints.push(...curveYExtrema(chosen));
   }
   return { routes, extraPoints };
 }
@@ -338,14 +408,22 @@ function bands(scene: Scene): Layout {
   const size = new Map([...scene.nodes.values()].map((n) => [n.id, pillSize(n)]));
   orderColumns(scene, cols, keys, size, y);
 
-  const wrapAt = Math.max(16, Math.min(44, Math.ceil(Math.sqrt(scene.nodes.size * 4))));
-  const colGap = keys.length >= 9 ? 96 : keys.length >= 5 ? 82 : 104;
-  const colMeta = new Map<number, { subs: number; w: number; total: number }>();
+  const wrapAt = Math.max(20, Math.min(44, Math.ceil(Math.sqrt(scene.nodes.size * 5))));
+  const colGap = keys.length >= 9 ? 76 : keys.length >= 5 ? 64 : 80;
+  const colMeta = new Map<number, { subs: number; parts: SceneNode[][]; subWidths: number[]; total: number }>();
   for (const k of keys) {
     const list = cols.get(k) ?? [];
     const subs = Math.max(1, Math.ceil(list.length / wrapAt));
-    const w = Math.max(104, ...list.map((n) => size.get(n.id)?.w ?? 104));
-    colMeta.set(k, { subs, w, total: subs * w + (subs - 1) * WRAP_GAP });
+    const perSub = Math.ceil(list.length / subs);
+    const parts: SceneNode[][] = [];
+    const subWidths: number[] = [];
+    for (let s = 0; s < subs; s++) {
+      const part = list.slice(s * perSub, (s + 1) * perSub);
+      parts.push(part);
+      subWidths.push(Math.max(104, ...part.map((n) => size.get(n.id)?.w ?? 104)));
+    }
+    const total = subWidths.reduce((sum, w) => sum + w, 0) + Math.max(0, subs - 1) * WRAP_GAP;
+    colMeta.set(k, { subs, parts, subWidths, total });
   }
   const xOf = new Map<number, number>();
   const rootKey = keys.includes(0) ? 0 : (keys[0] ?? 0);
@@ -364,14 +442,15 @@ function bands(scene: Scene): Layout {
   let top = Number.POSITIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
   for (const k of keys) {
-    const list = cols.get(k) ?? [];
-    const { subs, w, total } = colMeta.get(k) ?? { subs: 1, w: 104, total: 104 };
+    const meta = colMeta.get(k);
+    if (!meta) continue;
     const cx = xOf.get(k) ?? 0;
-    const perSub = Math.ceil(list.length / subs);
-    for (let s = 0; s < subs; s++) {
-      const part = list.slice(s * perSub, (s + 1) * perSub);
+    let cursorX = cx - meta.total / 2;
+    for (let s = 0; s < meta.parts.length; s++) {
+      const part = meta.parts[s] ?? [];
+      const w = meta.subWidths[s] ?? 104;
       stackColumn(part, size, y);
-      const sx = cx - total / 2 + w / 2 + s * (w + WRAP_GAP);
+      const sx = cursorX + w / 2;
       for (const n of part) {
         const sz = size.get(n.id) ?? { w: 104, h: LEAF_H };
         const ny = y.get(n.id) ?? 0;
@@ -379,6 +458,7 @@ function bands(scene: Scene): Layout {
         top = Math.min(top, ny - sz.h / 2);
         bottom = Math.max(bottom, ny + sz.h / 2);
       }
+      cursorX += w + WRAP_GAP;
     }
   }
   if (!Number.isFinite(top)) {
@@ -386,7 +466,7 @@ function bands(scene: Scene): Layout {
     bottom = 0;
   }
 
-  const guides: Guide[] = keys.map((k) => {
+  const columnGuides: ColumnGuide[] = keys.map((k) => {
     const hop = Math.abs(k);
     const label = scene.root === null ? `layer ${hop}` : k === 0 ? "root" : `${k > 0 ? "depends on" : "depended on by"} · hop ${hop}`;
     const total = colMeta.get(k)?.total ?? 104;
@@ -399,16 +479,16 @@ function bands(scene: Scene): Layout {
       text: `${label} · ${(cols.get(k) ?? []).length}`,
     };
   });
+  const guides: Guide[] = columnGuides;
+  const headingBoxes = columnGuides.map(columnHeadingBox);
 
-  const { routes, extraPoints } = routeBands(scene, boxes, top - 28, bottom + 20);
+  const { routes, extraPoints } = routeBands(scene, boxes, top - 28, bottom + 20, headingBoxes);
   const guidePoints: Point[] = [];
-  for (const g of guides) {
-    if (g.kind === "column") {
-      guidePoints.push(
-        { x: g.x - g.width / 2, y: g.top - 28 },
-        { x: g.x + g.width / 2, y: g.bottom + 14 },
-      );
-    }
+  for (const g of columnGuides) {
+    guidePoints.push(
+      { x: g.x - g.width / 2, y: g.top - 46 },
+      { x: g.x + g.width / 2, y: g.bottom + 14 },
+    );
   }
 
   return {
@@ -418,7 +498,7 @@ function bands(scene: Scene): Layout {
     routes,
     labels: new Map(),
     guides,
-    bounds: boundsOf(boxes, 28, [...guidePoints, ...extraPoints]),
+    bounds: boundsOf(boxes, 20, [...guidePoints, ...extraPoints]),
   };
 }
 

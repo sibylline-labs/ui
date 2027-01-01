@@ -10,7 +10,7 @@ import { cn } from "../cn.ts";
 import { Button } from "../components/button.tsx";
 import type { Layout } from "./layout.ts";
 import type { Scene } from "./scene.ts";
-import { CanvasTooltip, FocusBanner, Legend, ShortcutsButton } from "./canvas-overlays.tsx";
+import { CanvasTooltip, FocusBanner, LayerCue, Legend, ShortcutsButton } from "./canvas-overlays.tsx";
 import { Minimap } from "./minimap.tsx";
 import { useCanvasEngine } from "./use-canvas-engine.ts";
 
@@ -82,7 +82,7 @@ export function GraphCanvas(props: CanvasProps) {
         }}
       />
 
-      {props.focusBanner && (
+      {props.focusBanner ? (
         <FocusBanner
           label={props.focusBanner.label}
           detail={props.focusBanner.detail}
@@ -90,6 +90,16 @@ export function GraphCanvas(props: CanvasProps) {
           onFrame={() => engine.frameNodeIds(props.focusBanner?.nodeIds ?? [])}
           onClear={props.onClearFocus}
         />
+      ) : (
+        engine.bandWindow !== null &&
+        (engine.bandWindow.offLeft > 0 || engine.bandWindow.offRight > 0) && (
+          <LayerCue
+            window={engine.bandWindow}
+            isRooted={props.scene.root !== null}
+            className={props.inspectorOpen ? cn(BEHIND_INSPECTOR, "lg:right-94 2xl:right-3") : undefined}
+            onStep={engine.stepBand}
+          />
+        )
       )}
 
       {engine.tip && <CanvasTooltip tip={engine.tip} tipElRef={engine.tipElRef} viewport={engine.size} nameOf={props.nameOf} />}

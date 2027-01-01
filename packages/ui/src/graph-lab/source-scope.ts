@@ -41,3 +41,23 @@ export function estateStats(graph: LabGraph): readonly EstateStat[] {
     return { source, name: estateName(source), appliedAt, nodes: own.length, services: own.filter((n) => n.kind === "svc").length };
   });
 }
+
+/**
+ * Count boundary nodes outside the active estate scope so header totals reconcile with per-estate
+ * counts: in "All" view (`source === null`), nodes with no matching source in `graph.sources`; in
+ * a single-estate view, nodes pulled across a seam from outside that estate.
+ */
+export function boundaryNodeCount(graph: LabGraph, source: string | null, nodeIds?: ReadonlySet<string>): number {
+  if (graph.sources.length < 2) return 0;
+  const known = source === null ? new Set(graph.sources.map((s) => s.source)) : null;
+  let count = 0;
+  for (const n of graph.nodes) {
+    if (nodeIds && !nodeIds.has(n.id)) continue;
+    if (source === null) {
+      if (n.source === undefined || !known!.has(n.source)) count += 1;
+    } else if (n.source !== source) {
+      count += 1;
+    }
+  }
+  return count;
+}

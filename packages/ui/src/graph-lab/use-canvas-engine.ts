@@ -9,15 +9,19 @@ import type { Box, Layout, Point } from "./layout.ts";
 import type { Scene } from "./scene.ts";
 import { buildSpatialIndex } from "./spatial.ts";
 import {
+  type BandWindow,
   type CameraState,
   createCamera,
+  fitFullBounds,
   fitViewForBounds,
   floatingInspectorInset,
+  frameBandStepView,
   frameBoxesView,
   positionTooltipEl,
   screenToWorld,
   startCameraGlide,
   stepCamera,
+  visibleBandWindow,
   zoomAroundPoint,
 } from "./camera.ts";
 import type { FocusRequest, Highlight } from "./canvas.tsx";
@@ -34,6 +38,7 @@ type EngineSnapshot = {
   readonly prepared: PreparedScene;
   readonly palette: CanvasPalette | null;
   readonly highlight: Highlight;
+  readonly inspectorOpen: boolean;
   readonly cut: ReadonlySet<string> | null;
   readonly lost: ReadonlySet<string> | null;
   readonly selected: string | null;
@@ -43,6 +48,7 @@ type EngineSnapshot = {
 
 type EngineRuntime = {
   cam: CameraState;
+  bandWindow: BandWindow | null;
   reducedMotion: boolean;
   hidden: boolean;
   hoverNode: string | null;
@@ -61,6 +67,7 @@ type EngineRuntime = {
 function createRuntime(): EngineRuntime {
   return {
     cam: createCamera(),
+    bandWindow: null,
     reducedMotion: false,
     hidden: false,
     hoverNode: null,
@@ -75,6 +82,12 @@ function createRuntime(): EngineRuntime {
     pinchDist: null,
     drag: null,
   };
+}
+
+function sameBandWindow(a: BandWindow | null, b: BandWindow | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.total === b.total && a.firstVisible === b.firstVisible && a.lastVisible === b.lastVisible && a.offLeft === b.offLeft && a.offRight === b.offRight;
 }
 
 function localNodeHighlight(scene: Scene, prepared: PreparedScene, focus: string): { nodes: Set<string>; edges: Set<string> } {
@@ -114,6 +127,7 @@ function paintFrameTick(
   rt: EngineRuntime,
   zoomEl: HTMLSpanElement | null,
   minimap: MinimapHandle | null,
+  onBandWindow: (next: BandWindow | null) => void,
   nowMs: number,
 ): boolean {
   if (rt.hidden || !snap.palette || snap.size.w <= 0 || snap.size.h <= 0) return false;
@@ -186,6 +200,11 @@ function paintFrameTick(
 
   if (zoomEl) zoomEl.textContent = `${Math.round(rt.cam.view.k * 100)}%`;
   minimap?.draw(rt.cam.view, snap.size);
+  const nextWindow = snap.layout.kind === "bands" ? visibleBandWindow(rt.cam.view, snap.size.w, snap.layout.guides, floatingInspectorInset(snap.inspectorOpen)) : null;
+  if (!sameBandWindow(rt.bandWindow, nextWindow)) {
+    rt.bandWindow = nextWindow;
+    onBandWindow(nextWindow);
+  }
   return needsMore;
 }
 
@@ -302,7 +321,10 @@ function useCanvasLifecycle(
     const isInitial = fittedKeyRef.current === null;
     if (explicit || fittedKeyRef.current !== input.fitKey) {
       fittedKeyRef.current = input.fitKey;
-      const target = fitViewForBounds(input.layout.bounds, size.w, size.h, input.layout.kind, 28, floatingInspectorInset(input.inspectorOpen));
+      const inset = floatingInspectorInset(input.inspectorOpen);
+      const target = explicit
+        ? fitFullBounds(input.layout.bounds, size.w, size.h, 28, inset)
+        : fitViewForBounds(input.layout.bounds, size.w, size.h, input.layout.kind, 28, inset, input.layout.guides);
       startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion || isInitial, explicit ? 260 : 340);
       scheduleFrame();
     }
@@ -568,7 +590,7 @@ function useCanvasPointer(opts: PointerOpts) {
     const world = screenToWorld(rt.cam.view, e.clientX - rect.left, e.clientY - rect.top);
     const hitN = spatial.hitNode(world.x, world.y, 4 / Math.max(rt.cam.view.k, 0.25));
     if (hitN !== null) return onOpenNode(hitN);
-    startCameraGlide(rt.cam, fitViewForBounds(layout.bounds, size.w, size.h, layout.kind, 28, floatingInspectorInset(inspectorOpen)), performance.now(), rt.reducedMotion, 280);
+    startCameraGlide(rt.cam, fitFullBounds(layout.bounds, size.w, size.h, 28, floatingInspectorInset(inspectorOpen)), performance.now(), rt.reducedMotion, 280);
     scheduleFrame();
   };
 
@@ -606,6 +628,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tip, setTip] = useState<HoverTipData | null>(null);
   const [cursorMode, setCursorMode] = useState<"grab" | "grabbing" | "pointer">("grab");
+  const [bandWindow, setBandWindow] = useState<BandWindow | null>(null);
 
   const spatial = useMemo(() => buildSpatialIndex(layout, scene.nodes.keys(), scene.edges.map((e) => e.id)), [layout, scene]);
   const prepared = useMemo(() => prepareScene(scene, layout, spatial), [scene, layout, spatial]);
@@ -626,7 +649,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
       const canvas = canvasRef.current;
       const snap = snapshotRef.current;
       if (!canvas || !snap) return;
-      if (paintFrameTick(canvas, snap, rt, zoomTextRef.current, minimapRef.current, nowMs)) {
+      if (paintFrameTick(canvas, snap, rt, zoomTextRef.current, minimapRef.current, setBandWindow, nowMs)) {
         rt.rafId = requestAnimationFrame(step);
       } else {
         rt.lastFrameMs = 0;
@@ -636,9 +659,9 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   }, [getRt]);
 
   useEffect(() => {
-    snapshotRef.current = { scene, layout, prepared, palette, highlight, cut, lost, selected, selectedEdge, size };
+    snapshotRef.current = { scene, layout, prepared, palette, highlight, inspectorOpen: input.inspectorOpen, cut, lost, selected, selectedEdge, size };
     scheduleFrame();
-  }, [scene, layout, prepared, palette, highlight, cut, lost, selected, selectedEdge, size, scheduleFrame]);
+  }, [scene, layout, prepared, palette, highlight, input.inspectorOpen, cut, lost, selected, selectedEdge, size, scheduleFrame]);
 
   useEffect(() => {
     if (highlight !== null || selectedEdge !== null) {
@@ -697,9 +720,25 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   const fit = useCallback(() => {
     const rt = getRt();
     const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
-    startCameraGlide(rt.cam, fitViewForBounds(layout.bounds, s.w, s.h, layout.kind, 28, floatingInspectorInset(input.inspectorOpen)), performance.now(), rt.reducedMotion, 260);
+    startCameraGlide(rt.cam, fitFullBounds(layout.bounds, s.w, s.h, 28, floatingInspectorInset(input.inspectorOpen)), performance.now(), rt.reducedMotion, 260);
     scheduleFrame();
   }, [getRt, input.inspectorOpen, layout, scheduleFrame]);
+
+  const stepBand = useCallback(
+    (dir: -1 | 1) => {
+      const rt = getRt();
+      const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
+      const inset = floatingInspectorInset(input.inspectorOpen);
+      const current = visibleBandWindow(rt.cam.view, s.w, layout.guides, inset);
+      if (!current) return;
+      const target = frameBandStepView(layout.bounds, s.w, s.h, layout.guides, current, dir, 28, inset);
+      if (target) {
+        startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion, 260);
+        scheduleFrame();
+      }
+    },
+    [getRt, input.inspectorOpen, layout, scheduleFrame],
+  );
 
   const panBy = useCallback(
     (dx: number, dy: number) => {
@@ -741,5 +780,5 @@ export function useCanvasEngine(input: CanvasEngineInput) {
     [getRt, input.inspectorOpen, layout, scheduleFrame],
   );
 
-  return { containerRef, canvasRef, zoomTextRef, minimapRef, tipElRef, palette, size, tip, cursorMode, zoomBy, fit, panBy, centreOn, frameNodeIds, handlers };
+  return { containerRef, canvasRef, zoomTextRef, minimapRef, tipElRef, palette, size, tip, cursorMode, bandWindow, zoomBy, fit, stepBand, panBy, centreOn, frameNodeIds, handlers };
 }

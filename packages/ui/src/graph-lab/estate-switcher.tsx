@@ -13,11 +13,12 @@ import { Select } from "../components/select.tsx";
 import type { LabGraph } from "./model.ts";
 import { type EstateStat, estateStats } from "./source-scope.ts";
 import { RelativeTimestamp } from "./primitives.tsx";
+import { plural } from "./text.ts";
 
 const ALL = "__all__";
 const SEGMENT_LIMIT = 4;
 
-const figures = (s: EstateStat): string => `${s.nodes} nodes · ${s.services} services`;
+const figures = (s: EstateStat): string => `${plural(s.nodes, "node")} · ${plural(s.services, "service")}`;
 
 export type EstateSwitcherProps = {
   readonly graph: LabGraph;
@@ -57,7 +58,7 @@ export function EstateSwitcher({ graph, source, boundary, onSource }: EstateSwit
               )}
             </li>
           ))}
-        {boundary > 0 && <li>+{boundary} across the boundary</li>}
+        {boundary > 0 && <li>+{plural(boundary, "boundary node")}</li>}
       </ul>
     </div>
   );

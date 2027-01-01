@@ -170,7 +170,7 @@ function estate(ctx: AskContext): Section[] {
   return [
     { heading: "What's here", rows: kinds },
     { heading: "Most called", rows: hubs, note: hubs.length === 0 ? "No calls seams in view." : undefined },
-    { heading: "Most connected services", rows: connected, note: "Double-click any node to walk the graph from it." },
+    { heading: "Most connected services", rows: connected, note: "Select any node to inspect or walk the graph from it." },
   ];
 }
 
