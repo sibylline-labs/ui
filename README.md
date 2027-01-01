@@ -221,6 +221,8 @@ bun run ci    # every gate
 
 The browser gate in `apps/registry/test/layout.test.ts` opens the showcase in Google Chrome at 375, 768, 1024 and 1280px in all four skins. It fails on anything the [page checks](#page-checks) find, in any state a journey passes through, and on any axe-core WCAG 2.2 AA violation. `page-checks.test.ts` holds each check to a small page that has the fault and the same page put right. `UI_SHOTS=<directory>` also writes the screenshots.
 
+Static `ast-grep` rules in `rules/` (`no-pill-controls.yml`, `no-off-system-styles.yml`) fail `bun run ci` on pill-shaped controls, `dark:` variants, raw or arbitrary colour literals outside `packages/ui/src/tokens/skins/`, and cleared Tailwind default scales.
+
 To add a component: write it in `packages/ui/src/components/`, describe it in `apps/registry/scripts/registry.ts`, and show it in a `<Specimen>`. The build or the gate fails if one is missed.
 
 `bun apps/registry/scripts/brand.ts` redraws the showcase's icons and social card from the tokens. Look at the files before you commit them.
