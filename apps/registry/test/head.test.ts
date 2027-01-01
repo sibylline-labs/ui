@@ -8,7 +8,7 @@ const meta: Record<string, string[]> = {};
 const links: Record<string, string | null>[] = [];
 
 beforeAll(async () => {
-  site = await serve(4188);
+  site = await serve();
   const page = new HTMLRewriter()
     .on("head meta", {
       element(tag) {

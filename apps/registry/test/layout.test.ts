@@ -17,8 +17,6 @@ import { ITEMS } from "../src/registry.ts";
 import { launch } from "./browser.ts";
 import { serve } from "./serve.ts";
 
-const PORT = 4187;
-const HOME = `http://localhost:${PORT}/`;
 const SLOW = 90_000;
 const SHOTS = process.env["UI_SHOTS"];
 
@@ -32,6 +30,11 @@ type Screen = keyof typeof SCREENS;
 const browser = await launch();
 let server: Awaited<ReturnType<typeof serve>> | undefined;
 
+function home(): string {
+  if (!server) throw new Error("preview server did not start");
+  return server.home;
+}
+
 /** The largest radius any skin gives. */
 const CORNERS = { maxRadius: 10 } as const;
 const journeys = new WeakMap<Page, Watched>();
@@ -41,7 +44,7 @@ async function open(screen: Screen, path = ""): Promise<Page> {
   const context = await browser.newContext({ ...SCREENS[screen], reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
   journeys.set(page, await watch(page, { ...CORNERS, ...(SHOTS ? { frames: join(SHOTS, `journey-${crypto.randomUUID().slice(0, 8)}`) } : {}) }));
-  await page.goto(HOME + path, { waitUntil: "networkidle" });
+  await page.goto(home() + path, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -169,12 +172,12 @@ const inspectMetricStrips = (page: Page) =>
 
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
-    server = await serve(PORT);
+    server = await serve();
   }, SLOW);
 
   afterAll(async () => {
     await browser?.close();
-    server?.stop();
+    await server?.stop();
   }, SLOW);
 
   for (const screen of Object.keys(SCREENS) as Screen[]) {
@@ -678,13 +681,13 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     const skin = () => page.evaluate(() => document.documentElement.dataset["skin"]);
     const bare = await page.context().newPage();
     await bare.route("**/*.js", (route) => route.abort());
-    await bare.goto(`${HOME}?skin=gbr`);
+    await bare.goto(`${home()}?skin=gbr`);
     expect(await bare.evaluate(() => document.documentElement.dataset["skin"])).toBe("gbr");
     expect(await skin()).toBe("govuk");
     expect(await bare.evaluate(() => localStorage.getItem("sibylline-ui:skin"))).toBe("gbr");
     await page.getByRole("radiogroup", { name: "Skin of this page" }).getByRole("radio", { name: "Fluid" }).click();
     expect(new URL(page.url()).searchParams.get("skin")).toBe("fluid");
-    await page.goto(`${HOME}?skin=nonsense`);
+    await page.goto(`${home()}?skin=nonsense`);
     expect(await skin()).toBe("fluid");
     await close(page);
   }, SLOW);
