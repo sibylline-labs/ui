@@ -79,7 +79,7 @@
 - `input`: One line of text. (`https://ui.sibylline.group/r/input.json`)
 - `ledger-row`: Rows of terms and money, with a total that rules off when it settles. (`https://ui.sibylline.group/r/ledger-row.json`)
 - `metric-strip`: Figures side by side, on one baseline at every width. (`https://ui.sibylline.group/r/metric-strip.json`)
-- `nav-header`: A masthead whose links move into a sheet below desktop width. (`https://ui.sibylline.group/r/nav-header.json`)
+- `nav-header`: A masthead whose links move into a sheet below desktop width, with optional quiet items and a router link slot. (`https://ui.sibylline.group/r/nav-header.json`)
 - `row-menu`: What can be done to one row, behind one quiet button. (`https://ui.sibylline.group/r/row-menu.json`)
 - `seal`: A rosette drawn from a receipt's id, to compare by eye. (`https://ui.sibylline.group/r/seal.json`)
 - `segmented-control`: One of a few options, in equal columns that never wrap. (`https://ui.sibylline.group/r/segmented-control.json`)

@@ -1,18 +1,18 @@
 import type { Option } from "./control.ts";
 
 export interface SearchOption<Value extends string = string> extends Option<Value> {
-  /** Other words that find it. They are not shown. */
+  /** Other words that find it, as well as its name would. They are not shown. */
   readonly keywords?: string;
 }
 
 /** What the field shows once an option is chosen. */
 export const optionText = ({ label, hint }: SearchOption): string => (hint === undefined ? label : `${label} (${hint})`);
 
-/** 0 for its code typed in full, 1 for the start of its name, 2 for the start of a later word, 3 for anywhere, or none. */
+/** 0 for its code typed in full, 1 for the start of its name or of a keyword, 2 for the start of a later word, 3 for anywhere, or none. */
 function rank({ label, hint, keywords }: SearchOption, query: string): number {
   const name = label.toLowerCase();
   if (hint?.toLowerCase() === query) return 0;
-  if (name.startsWith(query)) return 1;
+  if (name.startsWith(query) || (keywords !== undefined && keywords !== "" && ` ${keywords}`.toLowerCase().includes(` ${query}`))) return 1;
   if (name.includes(` ${query}`)) return 2;
   return `${name} ${hint ?? ""} ${keywords ?? ""}`.toLowerCase().includes(query) ? 3 : Number.POSITIVE_INFINITY;
 }

@@ -44,7 +44,7 @@ export const COMPONENTS: Readonly<Record<string, string>> = {
   input: "One line of text.",
   "ledger-row": "Rows of terms and money, with a total that rules off when it settles.",
   "metric-strip": "Figures side by side, on one baseline at every width.",
-  "nav-header": "A masthead whose links move into a sheet below desktop width.",
+  "nav-header": "A masthead whose links move into a sheet below desktop width, with optional quiet items and a router link slot.",
   "row-menu": "What can be done to one row, behind one quiet button.",
   seal: "A rosette drawn from a receipt's id, to compare by eye.",
   "segmented-control": "One of a few options, in equal columns that never wrap.",
