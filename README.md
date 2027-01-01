@@ -163,6 +163,8 @@ A register is a ground with the text, lines, actions and status colours that are
 | `@sibylline-labs/ui/inline` | One skin's CSS and fonts as text, for a card in a single HTML file. Build time only, no dependencies |
 | `@sibylline-labs/ui/fonts` | `loadFaces`, which the card calls in the browser |
 | `@sibylline-labs/ui/testing` | `watch` and `checkPage`, which find what looks broken in a Playwright test. Needs `playwright-core` |
+| `@sibylline-labs/ui/rules/no-pill-controls.yml` | `ast-grep` rules banning pill-shaped controls (`.tsx`, `.ts`, `.css`) |
+| `@sibylline-labs/ui/rules/no-off-system-styles.yml` | `ast-grep` rules banning `dark:` variants, raw/arbitrary colours, and cleared Tailwind default scales |
 
 ```ts
 import { cardStyles, faceBlocks } from "@sibylline-labs/ui/inline";
@@ -210,6 +212,17 @@ It measures, so it cannot tell you that a page is dull, that a button is missing
 `contrastProofs(skin)` computes every text colour on every surface (4.5:1), every control label and notice on its fill (4.5:1), and field borders and focus rings (3:1). CI fails when a pair is short.
 
 Two things are outside it. A button's fill may sit close to the page, because its label identifies it. Hairlines are decoration.
+
+## Lint rules
+
+`@sibylline-labs/ui` ships its `ast-grep` rules under `dist/rules/` (`no-pill-controls.yml` and `no-off-system-styles.yml`). Point your app's `sgconfig.yml` at the installed package with no local rule copy:
+
+```yaml
+ruleDirs:
+  - node_modules/@sibylline-labs/ui/dist/rules
+```
+
+Then run `ast-grep scan` in CI. The rules scan `apps/`, `packages/` and `src/` (`.tsx`, `.ts`, `.css`) while ignoring `dist/`, `node_modules/` and test files, and fail on pill-shaped controls, `dark:` variants, raw or arbitrary colour literals, and cleared Tailwind default scales. Add `- rules` alongside it if your repo keeps its own `ast-grep` rules.
 
 ## Develop
 
