@@ -367,6 +367,30 @@ export function positionTooltipEl(el: HTMLDivElement | null, x: number, y: numbe
   el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
 }
 
+const DESKTOP_INSPECTOR_MIN_W = 1024;
+const DOCKED_INSPECTOR_MIN_W = 1536;
+
+export type InspectorCloseRefitInput = {
+  readonly wasInspectorOpen: boolean;
+  readonly inspectorOpen: boolean;
+  readonly viewportWidth: number;
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+  readonly layout: Layout;
+  readonly pad?: number | undefined;
+};
+
 export function floatingInspectorInset(inspectorOpen: boolean): number {
-  return inspectorOpen && typeof window !== "undefined" && window.innerWidth >= 1024 && window.innerWidth < 1536 ? 372 : 0;
+  return inspectorOpen && typeof window !== "undefined" && window.innerWidth >= DESKTOP_INSPECTOR_MIN_W && window.innerWidth < DOCKED_INSPECTOR_MIN_W ? 372 : 0;
+}
+
+/**
+ * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
+ * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
+ */
+export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View | null {
+  if (!input.wasInspectorOpen || input.inspectorOpen) return null;
+  if (input.viewportWidth < DESKTOP_INSPECTOR_MIN_W) return null;
+  if (input.canvasWidth <= 0 || input.canvasHeight <= 0) return null;
+  return fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides);
 }

@@ -29,7 +29,17 @@ export {
   type WhatIf,
 } from "./ask.ts";
 export { AskPanel, type AskPanelProps } from "./ask-panel.tsx";
-export { fitFullBounds, fitViewForBounds, frameBandStepView, frameBoxesView, visibleBandWindow, type BandWindow, type View } from "./camera.ts";
+export {
+  fitFullBounds,
+  fitViewForBounds,
+  frameBandStepView,
+  frameBoxesView,
+  inspectorCloseRefitView,
+  visibleBandWindow,
+  type BandWindow,
+  type InspectorCloseRefitInput,
+  type View,
+} from "./camera.ts";
 export { GraphCanvas, type CanvasProps, type FocusRequest, type Highlight } from "./canvas.tsx";
 export { dashArrayOf, resolveCanvasPalette, type CanvasPalette } from "./canvas-theme.ts";
 export { explainMeta, GLOSSARY } from "./glossary.ts";
