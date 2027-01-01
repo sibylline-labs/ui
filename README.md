@@ -35,6 +35,8 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 
 `Sheet` is modal by default; pass `modal={false}` for a panel beside the page with no scrim, focus trap or scroll lock.
 
+`NavHeader` draws plain `<a>` links by default; pass `renderLink` to use a router's link component, and mark secondary items `quiet: true`.
+
 `SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies, and is saved, before the first paint. An app that offers only some skins passes the same list to `SkinSwitcher`'s `skins` and to `skinBootScript(allowed)`, and the others are refused.
 
 ### The head
