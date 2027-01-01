@@ -71,27 +71,30 @@ const LAYOUT_OPTIONS = [
   { value: "web", label: "Web" },
 ] as const;
 
+const TOOLBAR_SEGMENT_CLASS =
+  "w-auto gap-0.5 p-0.5 [&_[data-slot=segmented-control-item]]:min-h-6.5 [&_[data-slot=segmented-control-item]]:px-1.5 [&_[data-slot=segmented-control-item]]:py-0.5 [&_[data-slot=segmented-control-item]]:text-micro xl:[&_[data-slot=segmented-control-item]]:px-2.5";
+
 function ToolbarControls(props: LabHeaderProps) {
   const { root, dir, depth, fullDepth, layoutKind, folding } = props;
   return (
-    <div className={cn("w-full flex-wrap items-center gap-2 lg:w-auto", props.mobileControls ? "flex" : "hidden lg:flex")}>
+    <div className={cn("w-full flex-wrap items-center gap-2 lg:w-auto lg:gap-1.5 xl:gap-2", props.mobileControls ? "flex" : "hidden lg:flex")}>
       {root !== null && (
         <>
           <div title="Direction (D)">
-            <SegmentedControl aria-label="Direction" size="sm" className="w-auto p-0.5 [&_[data-slot=item]]:min-h-7 [&_[data-slot=item]]:py-0.5 [&_[data-slot=item]]:text-micro" value={dir} options={DIR_OPTIONS} onValueChange={(v) => props.onSearch({ dir: v === "out" ? undefined : v })} />
+            <SegmentedControl aria-label="Direction" size="sm" className={TOOLBAR_SEGMENT_CLASS} value={dir} options={DIR_OPTIONS} onValueChange={(v) => props.onSearch({ dir: v === "out" ? undefined : v })} />
           </div>
           <DepthStepper disabled={false} depth={depth} max={fullDepth} onChange={(d) => props.onSearch({ depth: d })} />
         </>
       )}
       <div title="Layout (1 bands, 2 rings, 3 web)">
-        <SegmentedControl aria-label="Layout" size="sm" className="w-auto p-0.5 [&_[data-slot=item]]:min-h-7 [&_[data-slot=item]]:py-0.5 [&_[data-slot=item]]:text-micro" value={layoutKind} options={LAYOUT_OPTIONS} onValueChange={(v) => props.onSearch({ layout: v === "bands" ? undefined : v })} />
+        <SegmentedControl aria-label="Layout" size="sm" className={TOOLBAR_SEGMENT_CLASS} value={layoutKind} options={LAYOUT_OPTIONS} onValueChange={(v) => props.onSearch({ layout: v === "bands" ? undefined : v })} />
       </div>
       <button
         type="button"
         aria-pressed={folding}
         onClick={() => props.onSearch({ fold: folding ? false : undefined, open: undefined })}
         className={cn(
-          "h-8 shrink-0 cursor-pointer rounded-md border px-2.5 text-micro font-medium whitespace-nowrap transition-colors duration-150",
+          "h-8 shrink-0 cursor-pointer rounded-md border px-2.5 text-micro font-medium whitespace-nowrap transition-colors duration-150 lg:px-2 xl:px-2.5",
           folding ? "border-accent/50 bg-accent/10 text-ink" : "border-hairline-strong bg-panel text-ink-3 hover:text-ink-2",
         )}
         title="Fold fans of leaves into one counted node"
@@ -103,7 +106,7 @@ function ToolbarControls(props: LabHeaderProps) {
         aria-expanded={props.showFilters}
         onClick={props.onToggleFilters}
         className={cn(
-          "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-micro font-medium whitespace-nowrap transition-colors duration-150",
+          "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-micro font-medium whitespace-nowrap transition-colors duration-150 lg:px-2 xl:px-2.5",
           props.showFilters ? "border-accent/50 bg-accent/10 text-ink" : "border-hairline-strong bg-panel text-ink-2 hover:text-ink",
         )}
       >
@@ -129,7 +132,7 @@ function EstateTelemetry({
   const hasObservations = graph.nodes.some((n) => n.envs.length > 0);
   const driftLabel = graph.drift.length > 0 ? `${graph.drift.length} drifting` : hasObservations ? "no drift" : "monitors not live";
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-micro text-ink-3 tabular-nums lg:ml-auto lg:flex-nowrap">
+    <div data-slot="lab-telemetry" className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-micro text-ink-3 tabular-nums lg:ml-auto lg:flex-nowrap">
       {scene && (
         <span className="whitespace-nowrap">
           {plural(scene.reach.depth.size, "node")}
@@ -141,7 +144,9 @@ function EstateTelemetry({
           · <RelativeTimestamp iso={graph.generatedAt} />
         </span>
       )}
-      {mode === "live" && <span className={cn("whitespace-nowrap", graph.drift.length > 0 && "text-danger")}>· {driftLabel}</span>}
+      {mode === "live" && (
+        <span className={cn("whitespace-nowrap", graph.drift.length > 0 ? "text-danger" : "lg:hidden xl:inline")}>· {driftLabel}</span>
+      )}
     </div>
   );
 }
@@ -150,7 +155,7 @@ export function LabHeader(props: LabHeaderProps) {
   const TitleTag = props.headingLevel;
   return (
     <header className="border-b border-hairline bg-ground">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 lg:px-5">
+      <div data-slot="lab-toolbar" className="flex flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 lg:gap-x-1.5 lg:px-5 xl:gap-x-2">
         <Button
           type="button"
           variant="ghost"
@@ -166,8 +171,8 @@ export function LabHeader(props: LabHeaderProps) {
             {props.mobileAsk ? "Graph" : "Ask"}
           </Button>
         </span>
-        <TitleTag className="mr-0.5 shrink-0 font-display text-lead font-medium text-ink">{props.title}</TitleTag>
-        {props.links === undefined ? null : <span className="mx-2 hidden shrink-0 items-center gap-4 sm:flex">{props.links}</span>}
+        <TitleTag className="shrink-0 font-display text-lead font-medium text-ink xl:mr-0.5">{props.title}</TitleTag>
+        {props.links === undefined ? null : <span className="mx-0.5 hidden shrink-0 items-center gap-3 sm:flex xl:mx-2 xl:gap-4">{props.links}</span>}
 
         <span className="ml-auto lg:hidden">
           <Button type="button" variant="secondary" size="sm" className="h-7 min-h-0 px-2.5 text-micro" aria-expanded={props.mobileControls} onClick={props.onToggleMobileControls}>
