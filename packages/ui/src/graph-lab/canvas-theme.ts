@@ -22,6 +22,11 @@ export type CanvasPalette = {
   readonly ok: string;
   readonly warn: string;
   readonly secret: string;
+  readonly viewportFill: string;
+  readonly columnTint: string;
+  readonly lostHalo: string;
+  readonly lostDotHalo: string;
+  readonly cardShadow: string;
   readonly fontSans: string;
   readonly fontMono: string;
   readonly kind: Readonly<Record<NodeKind, string>>;
@@ -47,6 +52,10 @@ const TYPE_VAR: Readonly<Record<EdgeType, string>> = {
 function readVar(cs: CSSStyleDeclaration, name: string, fallback: string): string {
   const val = cs.getPropertyValue(name).trim();
   return val === "" ? fallback : val;
+}
+
+function tint(color: string, percent: number): string {
+  return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 }
 
 function isDarkSurface(cs: CSSStyleDeclaration, el: HTMLElement): boolean {
@@ -80,13 +89,16 @@ export function resolveCanvasPalette(el: HTMLElement): CanvasPalette {
     calls: readVar(cs, TYPE_VAR.calls, tFb),
     reads: readVar(cs, TYPE_VAR.reads, isDark ? "oklch(0.8 0.12 248)" : "oklch(0.44 0.12 248)"),
   };
+  const ink = readVar(cs, "--color-ink", isDark ? "rgb(245 242 238)" : "rgb(10 10 10)");
+  const danger = readVar(cs, "--color-danger", isDark ? "oklch(0.75 0.15 35)" : "oklch(0.49 0.17 28)");
+  const cardShadow = readVar(cs, "--color-fall", isDark ? "rgb(0 0 0 / 0.34)" : "rgb(13 46 43 / 0.13)");
   return {
     isDark,
     ground: readVar(cs, "--color-ground", isDark ? "oklch(0.2 0.03 185)" : "oklch(0.96 0.01 80)"),
     sunken: readVar(cs, "--color-sunken", isDark ? "oklch(0.17 0.03 185)" : "oklch(0.94 0.01 80)"),
     panel: readVar(cs, "--color-panel", isDark ? "oklch(0.24 0.03 185)" : "oklch(0.99 0.005 80)"),
     raised: readVar(cs, "--color-raised", isDark ? "oklch(0.27 0.03 185)" : "oklch(0.99 0.005 80)"),
-    ink: readVar(cs, "--color-ink", isDark ? "rgb(245 242 238)" : "rgb(10 10 10)"),
+    ink,
     ink2: readVar(cs, "--color-ink-2", isDark ? "rgb(245 242 238 / 0.82)" : "rgb(10 10 10 / 0.72)"),
     ink3: readVar(cs, "--color-ink-3", isDark ? "rgb(245 242 238 / 0.66)" : "rgb(10 10 10 / 0.6)"),
     hairline: readVar(cs, "--color-hairline", isDark ? "rgb(245 242 238 / 0.12)" : "rgb(10 10 10 / 0.1)"),
@@ -94,10 +106,15 @@ export function resolveCanvasPalette(el: HTMLElement): CanvasPalette {
     rule: readVar(cs, "--color-rule", isDark ? "rgb(245 242 238 / 0.34)" : "rgb(10 10 10 / 0.3)"),
     accent: readVar(cs, "--color-accent", isDark ? "oklch(0.77 0.16 128)" : "oklch(0.45 0.11 152)"),
     action: readVar(cs, "--color-action", "oklch(0.77 0.16 128)"),
-    danger: readVar(cs, "--color-danger", isDark ? "oklch(0.75 0.15 35)" : "oklch(0.49 0.17 28)"),
+    danger,
     ok: readVar(cs, "--color-ok", isDark ? "oklch(0.83 0.14 128)" : "oklch(0.45 0.11 152)"),
     warn: readVar(cs, "--color-warn", isDark ? "oklch(0.84 0.12 85)" : "oklch(0.51 0.12 75)"),
     secret: readVar(cs, "--gl-secret", kind.secret),
+    viewportFill: tint(ink, isDark ? 10 : 6),
+    columnTint: tint(ink, isDark ? 4 : 2.5),
+    lostHalo: tint(danger, isDark ? 16 : 12),
+    lostDotHalo: tint(danger, isDark ? 18 : 14),
+    cardShadow,
     fontSans: readVar(cs, "--font-sans", '"DM Sans", ui-sans-serif, system-ui, sans-serif'),
     fontMono: readVar(cs, "--font-mono", '"JetBrains Mono", ui-monospace, monospace'),
     kind,

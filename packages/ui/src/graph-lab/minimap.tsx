@@ -72,7 +72,7 @@ export function Minimap({
       const x2 = Math.max(x1 + 4, Math.min(W - 2, rawX + rawW));
       const y2 = Math.max(y1 + 4, Math.min(H - 2, rawY + rawH));
 
-      ctx.fillStyle = palette.isDark ? "rgb(255 255 255 / 0.1)" : "rgb(0 0 0 / 0.06)";
+      ctx.fillStyle = palette.viewportFill;
       ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 1.25;
       ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
