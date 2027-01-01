@@ -6,27 +6,27 @@ import { cn } from "../cn.ts";
 import { Button } from "./button.tsx";
 import { Sheet } from "./sheet.tsx";
 
-export interface NavItem {
-  readonly href: string;
+export interface NavItem<Href extends string = string> {
+  readonly href: Href;
   readonly label: string;
   /** Drawn quieter, for links most visitors do not need. */
   readonly quiet?: boolean;
 }
 
 /** What the header asks of a link. */
-export interface NavLinkProps {
-  readonly href: string;
+export interface NavLinkProps<Href extends string = string> {
+  readonly href: Href;
   readonly className: string;
   readonly children: string;
   readonly "aria-current": "page" | undefined;
   readonly onClick?: () => void;
 }
 
-export interface NavHeaderProps {
+export interface NavHeaderProps<Href extends string = string> {
   readonly brand: ReactNode;
-  readonly items: readonly NavItem[];
+  readonly items: readonly NavItem<Href>[];
   /** Draws each link, for a router's own link component. A plain `<a>` without it. */
-  readonly renderLink?: (props: NavLinkProps) => ReactNode;
+  readonly renderLink?: (props: NavLinkProps<Href>) => ReactNode;
   /** The `href` of the page it is on. */
   readonly current?: string;
   /** Stays in the bar at every width. */
@@ -46,7 +46,7 @@ const defaultLink = ({ children, ...props }: NavLinkProps): ReactNode => <a {...
  * The bar across the top. Below `lg` its links and preferences move into a sheet. From `lg` to `xl` the links take a row of their
  * own under the brand and preferences, so six links and a pair of switchers fit at 1024px. From `xl` all of it is one row.
  */
-export function NavHeader({
+export function NavHeader<Href extends string = string>({
   brand,
   items,
   renderLink = defaultLink,
@@ -57,7 +57,7 @@ export function NavHeader({
   menuLabel = "Menu",
   closeLabel = "Close menu",
   className,
-}: NavHeaderProps) {
+}: NavHeaderProps<Href>) {
   const [open, setOpen] = useState(false);
   const mark = (href: string) => (href === current ? "page" : undefined);
   return (
