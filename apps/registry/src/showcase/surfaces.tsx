@@ -134,6 +134,23 @@ export const Surfaces = () => (
           <Sheet trigger={<Button>Share</Button>} title="Share this journey" side="bottom">
             <p className="type-row text-ink-2">Anyone with the link sees the times and not the tickets.</p>
           </Sheet>
+          <Sheet
+            trigger={<Button>Inspect train</Button>}
+            title="LNER 1E05"
+            description="Edinburgh to London King's Cross · stays open while you use the page."
+            modal={false}
+          >
+            <div className="grid gap-4">
+              <p className="type-row text-ink-2">
+                Set <code className="type-code text-ink">modal=&#123;false&#125;</code> for a panel beside the page with no scrim, focus trap or scroll lock.
+              </p>
+              <Ledger>
+                <LedgerRow label="Next stop">York, platform 3</LedgerRow>
+                <LedgerRow label="Status">On time</LedgerRow>
+                <LedgerRow label="Coaches">9, standard and first</LedgerRow>
+              </Ledger>
+            </div>
+          </Sheet>
         </div>
       </Specimen>
     </Specimens>

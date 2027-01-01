@@ -84,7 +84,7 @@
 - `seal`: A rosette drawn from a receipt's id, to compare by eye. (`https://ui.sibylline.group/r/seal.json`)
 - `segmented-control`: One of a few options, in equal columns that never wrap. (`https://ui.sibylline.group/r/segmented-control.json`)
 - `select`: One of a short list. (`https://ui.sibylline.group/r/select.json`)
-- `sheet`: A panel from the right, the left or the bottom, over the page. (`https://ui.sibylline.group/r/sheet.json`)
+- `sheet`: A panel from the right, the left or the bottom, modal over the page or non-modal beside it. (`https://ui.sibylline.group/r/sheet.json`)
 - `skin-switcher`: Switches and saves the page's skin. (`https://ui.sibylline.group/r/skin-switcher.json`)
 - `status`: Where something stands: a word, and a mark whose shape repeats it. (`https://ui.sibylline.group/r/status.json`)
 - `switch`: A setting that takes effect at once. (`https://ui.sibylline.group/r/switch.json`)

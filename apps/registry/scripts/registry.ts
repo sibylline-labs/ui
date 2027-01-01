@@ -49,7 +49,7 @@ export const COMPONENTS: Readonly<Record<string, string>> = {
   seal: "A rosette drawn from a receipt's id, to compare by eye.",
   "segmented-control": "One of a few options, in equal columns that never wrap.",
   select: "One of a short list.",
-  sheet: "A panel from the right, the left or the bottom, over the page.",
+  sheet: "A panel from the right, the left or the bottom, modal over the page or non-modal beside it.",
   "skin-switcher": "Switches and saves the page's skin.",
   status: "Where something stands: a word, and a mark whose shape repeats it.",
   switch: "A setting that takes effect at once.",
