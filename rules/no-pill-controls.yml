@@ -6,8 +6,8 @@ language: tsx
 severity: error
 message: "Controls are rectangles. Use a radius token (rounded-xs, -sm, -md, -lg, -sheet), never a pill."
 note: "A round mark is a square element with rounded-[50%]."
-files: ["apps/**/*.tsx", "packages/**/*.tsx"]
-ignores: ["**/dist/**"]
+files: ["apps/**/*.tsx", "packages/**/*.tsx", "src/**/*.tsx"]
+ignores: ["**/dist/**", "**/node_modules/**", "**/test/**", "**/*.test.tsx", "**/*.spec.tsx"]
 rule:
   any:
     - matches: pill-class
@@ -43,8 +43,8 @@ id: no-pill-controls-ts
 language: typescript
 severity: error
 message: "Controls are rectangles. Use a radius token (rounded-xs, -sm, -md, -lg, -sheet), never a pill."
-files: ["apps/**/*.ts", "packages/**/*.ts"]
-ignores: ["**/dist/**"]
+files: ["apps/**/*.ts", "packages/**/*.ts", "src/**/*.ts"]
+ignores: ["**/dist/**", "**/node_modules/**", "**/test/**", "**/*.test.ts", "**/*.spec.ts"]
 rule:
   any:
     - matches: pill-class
@@ -67,8 +67,8 @@ id: no-pill-controls-css
 language: css
 severity: error
 message: "Controls are rectangles. Use a radius token (--radius-xs, -sm, -md, -lg, -sheet), never a pill."
-files: ["apps/**/*.css", "packages/**/*.css"]
-ignores: ["**/dist/**"]
+files: ["apps/**/*.css", "packages/**/*.css", "src/**/*.css"]
+ignores: ["**/dist/**", "**/node_modules/**"]
 rule:
   any:
     - kind: declaration
