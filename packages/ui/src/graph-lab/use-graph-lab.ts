@@ -362,8 +362,12 @@ export function useGraphLab(
   const triggerFit = useCallback(() => setFitSignal((n) => n + 1), []);
   const clearFocus = useCallback(() => {
     setPinned(null);
+    setHoverRow(null);
     setOffFlags(EMPTY_FLAG_SET);
-  }, [setOffFlags, setPinned]);
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement && document.activeElement.closest("aside[aria-label='Ask the graph']")) {
+      document.activeElement.blur();
+    }
+  }, [setHoverRow, setOffFlags, setPinned]);
   const handleSlash = useCallback(() => {
     if (opts?.onOpenPalette) {
       opts.onOpenPalette();

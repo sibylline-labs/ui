@@ -237,7 +237,7 @@ export function drawGuides(ctx: CanvasRenderingContext2D, layout: Layout, view: 
       const colScreenW = g.width * k;
       if (colScreenW >= 22) {
         const compact = colScreenW < 76 ? g.text.replace(/^layer\s+(\d+).*/i, "L$1") : g.text;
-        const fontPx = Math.max(9.5, Math.min(9.5 / k, 58));
+        const fontPx = Math.max(9.5, Math.min(9.5 / k, 22));
         ctx.font = `500 ${fontPx}px ${pal.fontMono}`;
         ctx.fillStyle = pal.ink3;
         ctx.textAlign = "center";

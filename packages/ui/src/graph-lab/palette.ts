@@ -59,7 +59,7 @@ export const FOLD_ICON = Box;
 
 export function dashOf(type: EdgeType, via: string | undefined, provenance: string | undefined): string | undefined {
   if (via === "https") return "7 4";
-  if (via === "queue:push" || via === "queue:pull") return "1.5 4";
+  if (via === "queue" || via === "queue:push" || via === "queue:pull") return "1.5 4";
   if (via === "ws" || via === "cron") return "4 3";
   if (type === "reads") return "3 3";
   if (provenance !== undefined && provenance === "derived") return "2 4";

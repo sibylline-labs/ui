@@ -143,7 +143,7 @@ export function getIconPath(key: IconKey): Path2D | null {
 export function dashArrayOf(type: EdgeType, via: string | undefined, provenance: string | undefined, cut: boolean): readonly number[] {
   if (cut) return [3, 4];
   if (via === "https") return [7, 4];
-  if (via === "queue:push" || via === "queue:pull") return [1.5, 4];
+  if (via === "queue" || via === "queue:push" || via === "queue:pull") return [1.5, 4];
   if (via === "ws" || via === "cron") return [4, 3];
   if (type === "reads") return [3, 3];
   if (provenance !== undefined && provenance === "derived") return [2, 4];

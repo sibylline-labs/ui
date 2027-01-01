@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import {
   answer,
+  boundaryNodeCount,
+  columnHeadingBox,
+  estateStats,
+  fitFullBounds,
   fitViewForBounds,
+  frameBandStepView,
   indexGraph,
   labGraphFromPragma,
   layoutScene,
   pillSize,
   sceneOf,
+  scopeToSource,
+  visibleBandWindow,
   walk,
   type Box,
+  type ColumnGuide,
   type LabGraph,
   type Point,
   type PragmaGraphJson,
@@ -279,5 +287,219 @@ describe("graph-lab", () => {
         expect(row.text.startsWith(`${row.figure} `)).toBe(false);
       }
     }
+  });
+
+  // admits: algorithmic: cubic bypass curves whose raw control point sits near bandTop sag into the LAYER heading band and strike through the heading text.
+  test("bands skip-layer edges never intersect any column LAYER heading box", () => {
+    const nodes = [
+      ...Array.from({ length: 24 }, (_, i) => ({
+        id: `l0-${i}`,
+        kind: (i < 6 ? "door" : "config") as "door" | "config",
+        name: i === 20 ? "rate_limit_per_minute" : `ingress-${i}`,
+        owner: "core",
+        provenance: "authored" as const,
+        repos: [],
+        envs: [],
+        drift: null,
+        driftCases: 0,
+      })),
+      { id: "s1a", kind: "svc" as const, name: "edge-web", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s1b", kind: "svc" as const, name: "edge-ingest", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s2", kind: "svc" as const, name: "core-gateway", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s3a", kind: "svc" as const, name: "core-accounts", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s3b", kind: "svc" as const, name: "core-gates", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s4a", kind: "svc" as const, name: "core-graph", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s4b", kind: "svc" as const, name: "core-events", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+    ];
+    const edges = [
+      { id: "e0", from: "l0-0", to: "s1a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e1", from: "l0-1", to: "s1b", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e2", from: "s1a", to: "s2", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e3", from: "s1b", to: "s2", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e4", from: "s2", to: "s3a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e5", from: "s2", to: "s3b", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e6", from: "s3a", to: "s4a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e7", from: "s3b", to: "s4b", type: "calls" as const, provenance: "authored" as const, drift: null },
+      // Skip-layer arcs that trigger top/bottom bypass corridors across intermediate layers.
+      { id: "skip-0-3", from: "l0-0", to: "s3a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "skip-0-4", from: "l0-2", to: "s4a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "skip-2-4", from: "s2", to: "s4a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "skip-1-4", from: "s1a", to: "s4b", type: "calls" as const, provenance: "authored" as const, drift: null },
+    ];
+    const graph: LabGraph = {
+      generatedAt: "2026-12-31T00:00:00Z",
+      nodes,
+      edges,
+      transitions: [],
+      anchorObservations: [],
+      serviceEnvs: {},
+      drift: [],
+      unplacedDrift: 0,
+      sources: [],
+    };
+    const idx = indexGraph(graph);
+    const reach = walk(idx, { root: null, dir: "out", depth: 0, kinds: new Set(["svc", "door", "config"]), types: new Set(["calls"]) })!;
+    const scene = sceneOf(idx, reach, false, new Set());
+    const layout = layoutScene(scene, "bands");
+    const headingBoxes = layout.guides.filter((g): g is ColumnGuide => g.kind === "column").map(columnHeadingBox);
+    expect(headingBoxes.length).toBe(5);
+
+    for (const route of layout.routes.values()) {
+      for (let i = 1; i < 40; i++) {
+        const pt = samplePointOnRoute(route, i / 40);
+        for (const hbox of headingBoxes) {
+          expect(pointInsideBox(pt, hbox, 0)).toBe(false);
+        }
+      }
+    }
+  });
+
+  // admits: algorithmic: opening framing across desktop, laptop, and phone viewports must keep zoom legible without slicing the next off-screen layer mid-band.
+  test("fitViewForBounds with column guides frames whole readable columns and reports off-screen layers", () => {
+    const nodes = [
+      ...Array.from({ length: 18 }, (_, i) => ({
+        id: `l0-${i}`,
+        kind: (i < 6 ? "door" : "config") as "door" | "config",
+        name: i === 15 ? "rate_limit_per_minute" : `item-${i}`,
+        owner: "core",
+        provenance: "authored" as const,
+        repos: [],
+        envs: [],
+        drift: null,
+        driftCases: 0,
+      })),
+      { id: "s1a", kind: "svc" as const, name: "service-web", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s1b", kind: "svc" as const, name: "service-ingest-hook", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s2", kind: "svc" as const, name: "service-gateway", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "k2", kind: "secret" as const, name: "WEBHOOK_SIGNING_SECRET", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s3a", kind: "svc" as const, name: "service-accounts", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      { id: "s3b", kind: "svc" as const, name: "service-gates", owner: "core", provenance: "authored" as const, repos: [], envs: [], drift: null, driftCases: 0 },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        id: `l4-${i}`,
+        kind: (i < 2 ? "svc" : "secret") as "svc" | "secret",
+        name: i === 3 ? "SESSION_SIGNING_KEY" : `leaf-${i}`,
+        owner: "core",
+        provenance: "authored" as const,
+        repos: [],
+        envs: [],
+        drift: null,
+        driftCases: 0,
+      })),
+    ];
+    const edges = [
+      { id: "e1", from: "l0-0", to: "s1a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e2", from: "l0-1", to: "s1b", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e3", from: "s1a", to: "s2", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e4", from: "s1b", to: "k2", type: "reads" as const, provenance: "authored" as const, drift: null },
+      { id: "e5", from: "s2", to: "s3a", type: "calls" as const, provenance: "authored" as const, drift: null },
+      { id: "e6", from: "s2", to: "s3b", type: "calls" as const, provenance: "authored" as const, drift: null },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        id: `e4-${i}`,
+        from: i % 2 === 0 ? "s3a" : "s3b",
+        to: `l4-${i}`,
+        type: "calls" as const,
+        provenance: "authored" as const,
+        drift: null,
+      })),
+    ];
+    const graph: LabGraph = {
+      generatedAt: "2026-12-31T00:00:00Z",
+      nodes,
+      edges,
+      transitions: [],
+      anchorObservations: [],
+      serviceEnvs: {},
+      drift: [],
+      unplacedDrift: 0,
+      sources: [],
+    };
+    const idx = indexGraph(graph);
+    const reach = walk(idx, { root: null, dir: "out", depth: 0, kinds: new Set(["svc", "door", "secret", "config"]), types: new Set(["calls", "reads"]) })!;
+    const scene = sceneOf(idx, reach, false, new Set());
+    const layout = layoutScene(scene, "bands");
+    const cols = layout.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+
+    for (const [w, h, minK] of [
+      [880, 790, 0.72],
+      [464, 640, 0.6],
+      [390, 610, 0.6],
+      [375, 580, 0.6],
+    ] as const) {
+      const view = fitViewForBounds(layout.bounds, w, h, "bands", 28, 0, layout.guides);
+      expect(view.k).toBeGreaterThanOrEqual(minK);
+      const win = visibleBandWindow(view, w, layout.guides)!;
+      expect(win.firstVisible).toBe(0);
+      expect(win.lastVisible).toBeGreaterThanOrEqual(1);
+      // Framed Layer 0 and Layer 1 sit completely inside the viewport.
+      const col0Left = view.x + (cols[0]!.x - cols[0]!.width / 2) * view.k;
+      const lastFramedRight = view.x + (cols[win.lastVisible]!.x + cols[win.lastVisible]!.width / 2) * view.k;
+      expect(col0Left).toBeGreaterThanOrEqual(12);
+      expect(lastFramedRight).toBeLessThanOrEqual(w - 12);
+      // The first off-screen column (if any) starts strictly past the right edge instead of being sliced in half.
+      if (win.offRight > 0) {
+        const nextCol = cols[win.lastVisible + 1]!;
+        const nextLeft = view.x + (nextCol.x - nextCol.width / 2) * view.k;
+        expect(nextLeft).toBeGreaterThanOrEqual(w);
+        const stepped = frameBandStepView(layout.bounds, w, h, layout.guides, win, 1)!;
+        const steppedWin = visibleBandWindow(stepped, w, layout.guides)!;
+        expect(steppedWin.firstVisible).toBeGreaterThan(win.firstVisible);
+        const steppedFirst = cols[steppedWin.firstVisible]!;
+        const steppedLast = cols[steppedWin.lastVisible]!;
+        expect(stepped.x + (steppedFirst.x - steppedFirst.width / 2) * stepped.k).toBeGreaterThanOrEqual(12);
+        expect(stepped.x + (steppedLast.x + steppedLast.width / 2) * stepped.k).toBeLessThanOrEqual(w - 12);
+      }
+    }
+
+    // Explicit full-bounds fit brings every band into view so the off-screen cue clears.
+    const full = fitFullBounds(layout.bounds, 880, 790);
+    const fullWin = visibleBandWindow(full, 880, layout.guides)!;
+    expect(fullWin.offLeft).toBe(0);
+    expect(fullWin.offRight).toBe(0);
+  });
+
+  // admits: algorithmic: set-partition conservation ensures header totals equal estate counts plus boundary nodes in All and single-estate scopes.
+  test("boundaryNodeCount reconciles total graph nodes with per-estate stats in All and single-estate scopes", () => {
+    const graph: LabGraph = {
+      generatedAt: "2026-12-31T00:00:00Z",
+      nodes: [
+        { id: "a1", kind: "svc", name: "a1", owner: "a", provenance: "authored", repos: ["a"], envs: [], drift: null, driftCases: 0, source: "alpha" },
+        { id: "a2", kind: "door", name: "a2", owner: "a", provenance: "authored", repos: ["a"], envs: [], drift: null, driftCases: 0, source: "alpha" },
+        { id: "b1", kind: "svc", name: "b1", owner: "b", provenance: "authored", repos: ["b"], envs: [], drift: null, driftCases: 0, source: "beta" },
+        { id: "b2", kind: "svc", name: "b2", owner: "b", provenance: "authored", repos: ["b"], envs: [], drift: null, driftCases: 0, source: "beta" },
+        { id: "b3", kind: "secret", name: "S", owner: "b", provenance: "authored", repos: ["b"], envs: [], drift: null, driftCases: 0, source: "beta" },
+        { id: "x1", kind: "flag", name: "shared_flag", owner: "shared", provenance: "authored", repos: [], envs: [], drift: null, driftCases: 0 },
+        { id: "x2", kind: "config", name: "shared_cfg", owner: "shared", provenance: "authored", repos: [], envs: [], drift: null, driftCases: 0 },
+      ],
+      edges: [
+        { id: "e-ab", from: "a1", to: "b1", type: "calls", provenance: "authored", drift: null, source: "alpha" },
+        { id: "e-ax", from: "a1", to: "x1", type: "reads", provenance: "authored", drift: null, source: "alpha" },
+      ],
+      transitions: [],
+      anchorObservations: [],
+      serviceEnvs: {},
+      drift: [],
+      unplacedDrift: 0,
+      sources: [
+        { source: "alpha", appliedAt: "2026-12-21T00:00:00Z", nodeCount: 2 },
+        { source: "beta", appliedAt: "2026-12-21T00:00:00Z", nodeCount: 3 },
+      ],
+    };
+    const stats = estateStats(graph);
+    const allBoundary = boundaryNodeCount(graph, null);
+    expect(allBoundary).toBe(2);
+    expect(stats.reduce((sum, s) => sum + s.nodes, 0) + allBoundary).toBe(graph.nodes.length);
+
+    const alphaScoped = scopeToSource(graph, "alpha");
+    const alphaBoundary = boundaryNodeCount(alphaScoped, "alpha");
+    expect(alphaBoundary).toBe(2); // b1 + x1 across the boundary
+    expect((stats.find((s) => s.source === "alpha")?.nodes ?? 0) + alphaBoundary).toBe(alphaScoped.nodes.length);
+
+    // Filtered scene subsets count only boundary nodes actually present in the scene.
+    expect(boundaryNodeCount(graph, null, new Set(["a1", "b1"]))).toBe(0);
+    expect(boundaryNodeCount(graph, null, new Set(["a1", "x1"]))).toBe(1);
+
+    // Single-source graphs never report boundary nodes.
+    const singleSource: LabGraph = { ...graph, sources: [graph.sources[0]!] };
+    expect(boundaryNodeCount(singleSource, null)).toBe(0);
   });
 });

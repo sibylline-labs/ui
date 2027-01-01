@@ -4,14 +4,14 @@
  * Floating HUD overlays for the Graph Lab canvas: hover tooltip, collapsible Key legend,
  * keyboard shortcuts popover, and active-lens focus banner.
  */
-import { Crosshair, HelpCircle, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crosshair, HelpCircle, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../cn.ts";
 import { Button } from "../components/button.tsx";
 import type { EdgeType, NodeKind } from "./model.ts";
 import { asLabel, KIND_WORD, type Scene, type SceneEdge, type SceneNode, TYPE_WORD } from "./scene.ts";
-import { positionTooltipEl } from "./camera.ts";
+import { type BandWindow, positionTooltipEl } from "./camera.ts";
 import { dashOf, FOLD_ICON, KIND_ICON, KIND_TEXT, TYPE_COLOR, TYPE_TEXT, widthOf } from "./palette.ts";
 
 export type HoverTipData =
@@ -111,6 +111,66 @@ export function CanvasTooltip({
       className="pointer-events-none absolute top-0 left-0 z-20 max-w-76 rounded-lg border border-hairline-strong bg-raised px-3 py-2 text-micro shadow-panel"
     >
       {tip.kind === "node" ? <NodeTooltipBody node={tip.node} inCount={tip.inCount} outCount={tip.outCount} /> : <EdgeTooltipBody edge={tip.edge} nameOf={nameOf} />}
+    </div>
+  );
+}
+
+export function LayerCue({
+  window: win,
+  isRooted,
+  className,
+  onStep,
+}: {
+  readonly window: BandWindow;
+  readonly isRooted: boolean;
+  readonly className?: string | undefined;
+  readonly onStep: (dir: -1 | 1) => void;
+}) {
+  const same = win.firstVisible === win.lastVisible;
+  const label = isRooted
+    ? same
+      ? `Band ${win.firstVisible + 1} of ${win.total}`
+      : `Bands ${win.firstVisible + 1}–${win.lastVisible + 1} of ${win.total}`
+    : same
+      ? `Layer ${win.firstVisible}`
+      : `Layers ${win.firstVisible}–${win.lastVisible}`;
+  const tail = !isRooted && win.offRight > 0 ? ` · ${win.offRight} more` : "";
+  return (
+    <div
+      role="group"
+      aria-label="Graph layers"
+      onPointerDown={(e) => e.stopPropagation()}
+      className={cn(
+        "absolute top-3 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-hairline-strong bg-panel p-0.5 font-mono text-micro text-ink-2 shadow-soft tabular-nums transition-all duration-200",
+        className,
+      )}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-7 min-h-0"
+        aria-label="Previous layer"
+        disabled={win.offLeft === 0}
+        onClick={() => onStep(-1)}
+      >
+        <ChevronLeft />
+      </Button>
+      <span className="px-1.5 whitespace-nowrap">
+        {label}
+        {tail && <span className="text-ink-3">{tail}</span>}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-7 min-h-0"
+        aria-label="Next layer"
+        disabled={win.offRight === 0}
+        onClick={() => onStep(1)}
+      >
+        <ChevronRight />
+      </Button>
     </div>
   );
 }
@@ -257,7 +317,7 @@ export function Legend({ scene, className }: { readonly scene: Scene; readonly c
               <span>Open drift</span>
             </div>
           </div>
-          <div className="border-t border-hairline pt-1.5 text-ink-3">Scroll/drag to pan · pinch to zoom · double-click to walk</div>
+          <div className="border-t border-hairline pt-1.5 text-ink-3">Drag or scroll to pan · pinch to zoom · select a node to inspect</div>
         </div>
       )}
       <button

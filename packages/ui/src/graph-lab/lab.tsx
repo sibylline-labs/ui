@@ -20,7 +20,7 @@ import { LabHeader } from "./lab-header.tsx";
 import type { LayoutKind } from "./layout.ts";
 import type { LabEdge, LabGraph, LabNode, NodeKind } from "./model.ts";
 import type { Direction, GraphIndex } from "./scene.ts";
-import { activeSource, scopeToSource } from "./source-scope.ts";
+import { activeSource, boundaryNodeCount, scopeToSource } from "./source-scope.ts";
 import { asCsv, useGraphLab } from "./use-graph-lab.ts";
 import { serializeKindsParam } from "./view-mode.ts";
 
@@ -296,6 +296,11 @@ export function GraphLab({
   };
 
   const inspectorOpen = lab.scene !== null && (lab.selNode !== null || lab.selEdge !== null);
+  const estateBoundary = useMemo(() => boundaryNodeCount(graph, source), [graph, source]);
+  const sceneBoundary = useMemo(
+    () => (lab.scene ? boundaryNodeCount(graph, source, new Set(lab.scene.reach.depth.keys())) : 0),
+    [graph, lab.scene, source],
+  );
 
   const commandCtx: GraphLabCommandContext | null = renderCommands
     ? {
@@ -347,6 +352,7 @@ export function GraphLab({
           kinds={lab.kinds}
           types={lab.types}
           counts={lab.counts}
+          boundaryCount={sceneBoundary}
           links={headerLinks}
           pickerRef={lab.pickerRef}
           nameOf={lab.nameOf}
@@ -367,7 +373,7 @@ export function GraphLab({
         <EstateSwitcher
           graph={whole}
           source={source}
-          boundary={source === null ? 0 : graph.nodes.filter((n) => n.source !== source).length}
+          boundary={estateBoundary}
           onSource={(next) => onSearch({ source: next ?? undefined, root: undefined, dir: undefined, depth: undefined, sel: undefined, open: undefined })}
         />
       </div>

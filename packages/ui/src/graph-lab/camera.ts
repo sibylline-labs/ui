@@ -3,13 +3,22 @@
  * momentum, trackpad-native pan & pinch-zoom, and clean framing helpers across desktop, laptop,
  * and phone viewports (never clipping layer-band borders).
  */
-import type { Box, Layout, Point } from "./layout.ts";
+import type { Box, ColumnGuide, Guide, Layout, Point } from "./layout.ts";
 
 export type View = { x: number; y: number; k: number };
 
 export const MIN_K = 0.08;
 export const MAX_K = 3.8;
-const MOBILE_READABLE_K = 0.72;
+const DESKTOP_READABLE_K = 0.72;
+const MOBILE_READABLE_K = 0.6;
+
+export type BandWindow = {
+  readonly total: number;
+  readonly firstVisible: number;
+  readonly lastVisible: number;
+  readonly offLeft: number;
+  readonly offRight: number;
+};
 
 export type CameraAnim = {
   readonly from: View;
@@ -41,7 +50,13 @@ export function screenToWorld(view: View, sx: number, sy: number): Point {
   return { x: (sx - view.x) / view.k, y: (sy - view.y) / view.k };
 }
 
-export function fitViewForBounds(b: Layout["bounds"], w: number, h: number, kind: Layout["kind"], pad = 28, rightInset = 0): View {
+function sortedColumnGuides(guides?: readonly Guide[]): ColumnGuide[] {
+  if (!guides || guides.length === 0) return [];
+  return guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+}
+
+/** Fit the entire graph bounds inside the viewport (used by explicit Fit / `F` actions). */
+export function fitFullBounds(b: Layout["bounds"], w: number, h: number, pad = 28, rightInset = 0): View {
   if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
   const bw = Math.max(1, b.maxX - b.minX);
   const bh = Math.max(1, b.maxY - b.minY);
@@ -49,21 +64,200 @@ export function fitViewForBounds(b: Layout["bounds"], w: number, h: number, kind
   const usableW = Math.max(80, effectiveW - pad * 2);
   const usableH = Math.max(80, h - pad * 2);
   const fitK = clampK(Math.min(usableW / bw, usableH / bh, 1.25));
+  return {
+    k: fitK,
+    x: effectiveW / 2 - fitK * (b.minX + bw / 2),
+    y: h / 2 - fitK * (b.minY + bh / 2),
+  };
+}
 
-  // On phones, if full-estate fit would shrink text below legibility, anchor cleanly at the left
-  // margin (`16 - k * b.minX`) so Layer 0's left border is never clipped and panning right reveals
-  // the rest of the layers.
-  if (w < 640 && fitK < 0.55) {
-    const k = Math.min(1.15, Math.max(fitK, MOBILE_READABLE_K));
-    const x = kind === "bands" ? 16 - k * b.minX : w / 2 - k * (b.minX + bw / 2);
-    const y = kind === "bands" ? Math.max(16 - k * b.minY, h / 2 - k * (b.minY + bh / 2)) : h / 2 - k * (b.minY + bh / 2);
-    return { x, y, k };
+function frameColumnSlice(
+  cols: readonly ColumnGuide[],
+  startIdx: number,
+  endIdx: number,
+  b: Layout["bounds"],
+  w: number,
+  h: number,
+  pad: number,
+  rightInset: number,
+): View {
+  const effectiveW = Math.max(240, w - rightInset);
+  const narrow = effectiveW < 640;
+  const hPad = narrow ? 16 : pad;
+  const topPad = narrow ? 48 : Math.max(pad, 44);
+  const botPad = narrow ? 56 : Math.max(pad, 48);
+  const availW = Math.max(80, effectiveW - hPad * 2);
+  const availH = Math.max(80, h - topPad - botPad);
+  const bh = Math.max(1, b.maxY - b.minY);
+  const first = cols[startIdx]!;
+  const last = cols[endIdx]!;
+  const leftWorld = first.x - first.width / 2;
+  const rightWorld = last.x + last.width / 2;
+  const spanW = Math.max(1, rightWorld - leftWorld);
+  const minReadable = narrow ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
+
+  const kMaxW = clampK(Math.min(availW / spanW, 1.15));
+  const kH = clampK(Math.min(availH / bh, 1.15));
+  let k = Math.min(kMaxW, Math.max(kH, Math.min(kMaxW, minReadable)));
+
+  if (endIdx < cols.length - 1) {
+    const nextCol = cols[endIdx + 1]!;
+    const distToNext = Math.max(1, nextCol.x - nextCol.width / 2 - leftWorld);
+    const kNoCropRight = (effectiveW + 2 - hPad) / distToNext;
+    if (k < kNoCropRight && kNoCropRight <= kMaxW) k = kNoCropRight;
+  }
+
+  let x = effectiveW / 2 - k * ((leftWorld + rightWorld) / 2);
+  const minXPos = hPad - k * leftWorld;
+  const maxXPos = effectiveW - hPad - k * rightWorld;
+  x = Math.max(minXPos, Math.min(maxXPos, x));
+  if (endIdx < cols.length - 1) {
+    const nextLeftWorld = cols[endIdx + 1]!.x - cols[endIdx + 1]!.width / 2;
+    const needRight = effectiveW + 2 - k * nextLeftWorld;
+    if (x < needRight) x = Math.min(maxXPos, needRight);
+  }
+  if (startIdx > 0) {
+    const prevRightWorld = cols[startIdx - 1]!.x + cols[startIdx - 1]!.width / 2;
+    const needLeft = -2 - k * prevRightWorld;
+    if (x > needLeft) x = Math.max(minXPos, needLeft);
+  }
+
+  const y = bh * k <= availH ? topPad + availH / 2 - k * (b.minY + bh / 2) : topPad - k * b.minY;
+  return { x, y, k };
+}
+
+export function fitViewForBounds(
+  b: Layout["bounds"],
+  w: number,
+  h: number,
+  kind: Layout["kind"],
+  pad = 28,
+  rightInset = 0,
+  guides?: readonly Guide[],
+): View {
+  if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
+  const bw = Math.max(1, b.maxX - b.minX);
+  const bh = Math.max(1, b.maxY - b.minY);
+  const effectiveW = Math.max(240, w - rightInset);
+  const usableW = Math.max(80, effectiveW - pad * 2);
+  const usableH = Math.max(80, h - pad * 2);
+  const fitK = clampK(Math.min(usableW / bw, usableH / bh, 1.25));
+  const minReadableK = effectiveW < 640 ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
+
+  if (kind === "bands" && fitK < minReadableK) {
+    const cols = sortedColumnGuides(guides);
+    if (cols.length >= 2) {
+      const hPad = effectiveW < 640 ? 16 : pad;
+      const availW = Math.max(80, effectiveW - hPad * 2);
+      const firstLeft = cols[0]!.x - cols[0]!.width / 2;
+      let endIdx = 0;
+      for (let i = cols.length - 1; i >= 0; i--) {
+        const spanW = Math.max(1, cols[i]!.x + cols[i]!.width / 2 - firstLeft);
+        if (availW / spanW >= minReadableK) {
+          endIdx = i;
+          break;
+        }
+      }
+      return frameColumnSlice(cols, 0, endIdx, b, w, h, pad, rightInset);
+    }
+    if (effectiveW < 640) {
+      const k = Math.min(1.15, Math.max(fitK, DESKTOP_READABLE_K));
+      const x = 16 - k * b.minX;
+      const y = Math.max(16 - k * b.minY, h / 2 - k * (b.minY + bh / 2));
+      return { x, y, k };
+    }
+  }
+
+  if (effectiveW < 640 && fitK < 0.55) {
+    const k = Math.min(1.15, Math.max(fitK, DESKTOP_READABLE_K));
+    return {
+      x: effectiveW / 2 - k * (b.minX + bw / 2),
+      y: h / 2 - k * (b.minY + bh / 2),
+      k,
+    };
   }
   return {
     k: fitK,
     x: effectiveW / 2 - fitK * (b.minX + bw / 2),
     y: h / 2 - fitK * (b.minY + bh / 2),
   };
+}
+
+/** Report which band columns are currently inside the canvas and how many lie off-screen left/right. */
+export function visibleBandWindow(view: View, w: number, guides: readonly Guide[], rightInset = 0): BandWindow | null {
+  const cols = sortedColumnGuides(guides);
+  if (cols.length < 2 || w <= 0) return null;
+  const effectiveW = Math.max(240, w - rightInset);
+  let offLeft = 0;
+  let offRight = 0;
+  let firstVisible = -1;
+  let lastVisible = -1;
+  for (let i = 0; i < cols.length; i++) {
+    const g = cols[i]!;
+    const sLeft = view.x + (g.x - g.width / 2) * view.k;
+    const sRight = view.x + (g.x + g.width / 2) * view.k;
+    const sCenter = view.x + g.x * view.k;
+    const visibleW = Math.max(0, Math.min(effectiveW, sRight) - Math.max(0, sLeft));
+    const colW = Math.max(1, sRight - sLeft);
+    const inView = (sCenter >= 0 && sCenter <= effectiveW) || visibleW / colW >= 0.45;
+    if (!inView && sCenter < 0) offLeft += 1;
+    else if (!inView && sCenter > effectiveW) offRight += 1;
+    else {
+      if (firstVisible === -1) firstVisible = i;
+      lastVisible = i;
+    }
+  }
+  if (firstVisible === -1) {
+    const firstCenter = view.x + cols[0]!.x * view.k;
+    return firstCenter > effectiveW
+      ? { total: cols.length, firstVisible: 0, lastVisible: 0, offLeft: 0, offRight: cols.length }
+      : { total: cols.length, firstVisible: cols.length - 1, lastVisible: cols.length - 1, offLeft: cols.length, offRight: 0 };
+  }
+  return { total: cols.length, firstVisible, lastVisible, offLeft, offRight };
+}
+
+/** Frame the next or previous group of off-screen band columns cleanly without mid-column cropping. */
+export function frameBandStepView(
+  b: Layout["bounds"],
+  w: number,
+  h: number,
+  guides: readonly Guide[],
+  current: BandWindow,
+  dir: -1 | 1,
+  pad = 28,
+  rightInset = 0,
+): View | null {
+  const cols = sortedColumnGuides(guides);
+  if (cols.length < 2 || w <= 0 || h <= 0) return null;
+  const effectiveW = Math.max(240, w - rightInset);
+  const hPad = effectiveW < 640 ? 16 : pad;
+  const availW = Math.max(80, effectiveW - hPad * 2);
+  const minReadableK = effectiveW < 640 ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
+
+  if (dir === 1) {
+    const startIdx = Math.min(cols.length - 1, current.offRight === cols.length ? 0 : current.lastVisible + 1);
+    const startLeft = cols[startIdx]!.x - cols[startIdx]!.width / 2;
+    let endIdx = startIdx;
+    for (let i = cols.length - 1; i >= startIdx; i--) {
+      const spanW = Math.max(1, cols[i]!.x + cols[i]!.width / 2 - startLeft);
+      if (availW / spanW >= minReadableK) {
+        endIdx = i;
+        break;
+      }
+    }
+    return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset);
+  }
+  const endIdx = Math.max(0, current.offLeft === cols.length ? cols.length - 1 : current.firstVisible - 1);
+  const endRight = cols[endIdx]!.x + cols[endIdx]!.width / 2;
+  let startIdx = endIdx;
+  for (let i = 0; i <= endIdx; i++) {
+    const spanW = Math.max(1, endRight - (cols[i]!.x - cols[i]!.width / 2));
+    if (availW / spanW >= minReadableK) {
+      startIdx = i;
+      break;
+    }
+  }
+  return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset);
 }
 
 export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK = 1.25, rightInset = 0): View | null {

@@ -833,6 +833,15 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await settle(page);
       expect(await audit(page, "graph-lab")).toEqual({});
       if (screen === "phone") {
+        // Off-screen layer cue is visible on phone and advances layers cleanly.
+        const cue = page.getByRole("group", { name: "Graph layers" });
+        await cue.waitFor({ state: "visible" });
+        const beforeText = await cue.innerText();
+        await cue.getByRole("button", { name: "Next layer" }).click();
+        await settle(page);
+        expect(await cue.innerText()).not.toBe(beforeText);
+        expect(await audit(page, "graph-lab-step")).toEqual({});
+
         await page.getByRole("button", { name: "Key", exact: true }).click();
         await settle(page);
         expect(await audit(page, "graph-lab-key")).toEqual({});
@@ -844,6 +853,55 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await close(page);
     }, SLOW);
   }
+
+  // admits: integration: opening zoom, header/estate boundary count reconciliation, and AskPanel title/figure baselines exist only in a real browser.
+  test.concurrent("graph-lab keeps opening zoom legible, reconciles boundary counts, and aligns AskPanel figures", async () => {
+    const page = await open("desktop", "graph-lab");
+    await page.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(page);
+
+    // Header total reconciles with per-estate counts + boundary nodes (storefront 6 + platform 18 + 6 boundary = 30).
+    await page.getByText(/30 nodes \(6 boundary\)/).waitFor({ state: "visible" });
+    await page.getByText("+6 boundary nodes").waitFor({ state: "visible" });
+
+    // Opening zoom stays legible (>= 65%) rather than shrinking to ~48%.
+    const zoomText = await page.locator("button[aria-label='Zoom out'] + span").innerText();
+    expect(Number.parseInt(zoomText, 10)).toBeGreaterThanOrEqual(65);
+
+    // AskPanel right-hand figures share the row title's typographic baseline and sit flush with the panel edge.
+    const ask = page.getByRole("complementary", { name: "Ask the graph" });
+    const alignment = await ask.evaluate((panel) => {
+      const panelRight = panel.getBoundingClientRect().right;
+      const rows = [...panel.querySelectorAll("li")].flatMap((li) => {
+        const title = li.querySelector("[data-slot=ask-title]");
+        const figure = li.querySelector("[data-slot=ask-figure]");
+        if (!title || !figure) return [];
+        const titleRect = title.getBoundingClientRect();
+        const figureRect = figure.getBoundingClientRect();
+        // Only check single-line titles for baseline comparison against the figure on line 1.
+        if (titleRect.height > 28) return [];
+        const [titleBase, figureBase] = [title, figure].map((el) => {
+          const mark = el.appendChild(document.createElement("span"));
+          mark.style.display = "inline-block";
+          const bottom = mark.getBoundingClientRect().bottom;
+          mark.remove();
+          return bottom;
+        });
+        return [{
+          baselineDelta: Math.abs((titleBase ?? 0) - (figureBase ?? 0)),
+          rightGap: panelRight - figureRect.right,
+        }];
+      });
+      return rows;
+    });
+    expect(alignment.length).toBeGreaterThanOrEqual(5);
+    for (const row of alignment) {
+      expect(row.baselineDelta).toBeLessThanOrEqual(2);
+      expect(row.rightGap).toBeLessThanOrEqual(26);
+    }
+
+    await close(page);
+  }, SLOW);
 
   // admits: integration: switching layouts, clicking Ask rows and opening the Node Inspector combine canvas hit-testing, DOM overlays and focus.
   test.concurrent("graph-lab supports layout switching, Ask lenses and node inspection", async () => {

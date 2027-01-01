@@ -91,13 +91,13 @@ export function AskPanel(props: AskPanelProps) {
                 }}
                 aria-pressed={props.question === q.id}
                 className={cn(
-                  "flex w-full cursor-pointer items-start justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui transition-colors duration-150",
+                  "flex w-full cursor-pointer items-baseline justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui transition-colors duration-150",
                   props.question === q.id ? "bg-ink/6 font-medium text-ink" : "text-ink-2 hover:bg-ink/4 hover:text-ink",
                   !q.available && props.question !== q.id && "text-ink-3",
                 )}
               >
                 <span className="min-w-0">{q.text}</span>
-                <span className="mt-0.5 shrink-0 font-mono text-micro text-ink-3">{SHORT_LABEL[q.id]}</span>
+                <span className="shrink-0 font-mono text-micro text-ink-3">{SHORT_LABEL[q.id]}</span>
               </button>
             ))}
           </nav>
@@ -197,7 +197,7 @@ function RowItem({
   const hasNodes = row.nodes.length + (row.lost?.length ?? 0) > 0;
   return (
     <li className="group/row relative">
-      <div className="flex items-stretch gap-0.5">
+      <div className="flex items-stretch">
         <button
           type="button"
           onClick={() => onRow(row)}
@@ -209,22 +209,29 @@ function RowItem({
             on && "bg-ink/6 ring-1 ring-accent/50",
           )}
         >
-          <div className="flex items-start gap-2 text-ui">
-            <span aria-hidden="true" className={cn("mt-2 size-2 shrink-0 rounded-[50%]", TONE[row.tone])} />
-            <span className="min-w-0 break-words text-ink">{row.text}</span>
-            {row.figure !== undefined && <span className="ml-auto shrink-0 pl-2 font-mono text-micro text-ink-3 tabular-nums">{row.figure}</span>}
+          <div className="flex items-baseline gap-2 text-ui">
+            <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 self-start rounded-[50%]", TONE[row.tone])} />
+            <span data-slot="ask-title" className="min-w-0 flex-1 break-words text-ink">
+              {row.text}
+            </span>
+            {row.figure !== undefined && (
+              <span data-slot="ask-figure" className="shrink-0 pl-2 font-mono text-micro text-ink-3 tabular-nums">
+                {row.figure}
+              </span>
+            )}
           </div>
           {row.detail && <div className="mt-0.5 ml-4 text-micro text-ink-3">{row.detail}</div>}
         </button>
         {hasNodes && (
           <button
             type="button"
+            data-slot="ask-frame"
             aria-label={`Frame ${row.text} on canvas`}
             title="Frame on canvas"
             onClick={() => onFrame(row)}
-            className="flex w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-3 opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 hover:bg-ink/6 hover:text-accent focus-visible:opacity-100"
+            className="flex w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md text-ink-3 opacity-0 group-hover/row:ml-0.5 group-hover/row:w-7 group-hover/row:opacity-100 group-focus-within/row:ml-0.5 group-focus-within/row:w-7 group-focus-within/row:opacity-100 hover:bg-ink/6 hover:text-accent focus-visible:ml-0.5 focus-visible:w-7 focus-visible:opacity-100"
           >
-            <Crosshair className="size-3.5" aria-hidden="true" />
+            <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
           </button>
         )}
       </div>
