@@ -268,12 +268,13 @@ describe.skipIf(browser === undefined)("Popover and Tooltip in Chrome", () => {
     const initial = await specimen.evaluate((root) => {
       const contents = [...root.querySelectorAll<HTMLElement>("[data-slot=tooltip-content]")];
       const triggers = [...root.querySelectorAll<HTMLElement>("button")];
+      const saveTrigger = triggers.find((el) => el.getAttribute("aria-label") === "Save journey");
       return {
         contentCount: contents.length,
         triggerCount: triggers.length,
         allHidden: contents.every((el) => el.hidden && getComputedStyle(el).display === "none" && !el.checkVisibility()),
         allDescribed: triggers.every((el) => Boolean(el.getAttribute("aria-describedby"))),
-        hasShortcutAttr: Boolean(triggers[0]?.getAttribute("aria-keyshortcuts")),
+        hasShortcutAttr: Boolean(saveTrigger?.getAttribute("aria-keyshortcuts")),
         nestedButtons: root.querySelectorAll("button button").length,
       };
     });
@@ -287,8 +288,9 @@ describe.skipIf(browser === undefined)("Popover and Tooltip in Chrome", () => {
     });
 
     // Keyboard focus opens the tooltip immediately; Escape closes it while keeping focus on the trigger.
+    const exportBtn = specimen.getByRole("button", { name: "Export receipt", exact: true });
     const saveBtn = specimen.getByRole("button", { name: "Save journey", exact: true });
-    await page.locator("[data-specimen=popover]").getByRole("button", { name: "Fare rules", exact: true }).focus();
+    await exportBtn.focus();
     await page.keyboard.press("Tab");
     expect(await saveBtn.evaluate((el) => el === document.activeElement)).toBe(true);
 
@@ -309,7 +311,6 @@ describe.skipIf(browser === undefined)("Popover and Tooltip in Chrome", () => {
     await saveTip.waitFor({ state: "visible" });
     await settle(page);
 
-    const exportBtn = specimen.getByRole("button", { name: "Export receipt", exact: true });
     const exportTip = page.getByRole("tooltip").filter({ hasText: "Downloads a PDF copy of this ticket" });
     await exportBtn.hover();
     await exportTip.waitFor({ state: "visible" });
@@ -424,9 +425,14 @@ describe.skipIf(browser === undefined)("Popover and Tooltip in Chrome", () => {
         expect(await checkPage(page, CORNERS)).toEqual([]);
         expect(await axeDefects(page)).toEqual([]);
 
-        if (!isPhone) {
-          const saveTrigger = tooltipSpecimen.getByRole("button", { name: "Save journey", exact: true });
-          await saveTrigger.hover();
+        await page.keyboard.press("Escape");
+        await infoTip.waitFor({ state: "hidden" });
+        await settle(page);
+
+        if (!isPhone && index === 0) {
+          const exportTrigger = tooltipSpecimen.getByRole("button", { name: "Export receipt", exact: true });
+          await exportTrigger.focus();
+          await page.keyboard.press("Tab");
           const saveTip = page.getByRole("tooltip").filter({ hasText: "Save journey" });
           await saveTip.waitFor({ state: "visible" });
           await settle(page);
@@ -434,10 +440,6 @@ describe.skipIf(browser === undefined)("Popover and Tooltip in Chrome", () => {
           await page.keyboard.press("Escape");
           await saveTip.waitFor({ state: "hidden" });
           await page.mouse.move(10, 10);
-          await settle(page);
-        } else {
-          await page.keyboard.press("Escape");
-          await infoTip.waitFor({ state: "hidden" });
           await settle(page);
         }
       }

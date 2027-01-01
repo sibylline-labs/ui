@@ -204,6 +204,10 @@ export const Surfaces = () => (
       </Specimen>
       <Specimen of="tooltip">
         <div className="flex flex-wrap items-center gap-3">
+          <Tooltip>
+            <TooltipTrigger render={<Button variant="secondary">Export receipt</Button>} />
+            <TooltipContent side="bottom">Downloads a PDF copy of this ticket</TooltipContent>
+          </Tooltip>
           <Tooltip shortcut="mod+s">
             <TooltipTrigger
               render={
@@ -217,10 +221,6 @@ export const Surfaces = () => (
               Save journey
               <TooltipShortcut />
             </TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger render={<Button variant="secondary">Export receipt</Button>} />
-            <TooltipContent side="bottom">Downloads a PDF copy of this ticket</TooltipContent>
           </Tooltip>
           <Tooltip toggleable>
             <TooltipTrigger
