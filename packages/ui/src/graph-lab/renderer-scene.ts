@@ -202,20 +202,33 @@ export function drawGuides(ctx: CanvasRenderingContext2D, layout: Layout, view: 
   for (const g of layout.guides) {
     if (g.kind === "ring") {
       if (g.r < 1) continue;
+      const showLabel = k >= 0.16;
+      const label = (k < 0.3 ? g.text.replace(/^layer\s+(\d+)/i, "L$1").replace(/^hop\s+(\d+)/i, "H$1") : g.text).toUpperCase();
+      const fontPx = k < 0.3 ? Math.min(8.5 / Math.max(k, 0.2), 34) : Math.max(9.5, Math.min(10 / k, 22));
+      let gapHalf = 0;
+      if (showLabel) {
+        ctx.font = `500 ${fontPx}px ${pal.fontMono}`;
+        const textW = ctx.measureText(label).width;
+        const gapWorld = textW / 2 + 10 / Math.max(k, 0.24);
+        gapHalf = Math.min(Math.PI / 3, Math.asin(Math.min(0.92, gapWorld / g.r)));
+      }
       ctx.strokeStyle = pal.hairlineStrong;
       ctx.lineWidth = 1 / k;
       ctx.setLineDash([4 / k, 8 / k]);
       ctx.beginPath();
-      ctx.arc(0, 0, g.r, 0, Math.PI * 2);
+      if (gapHalf > 0.01) {
+        ctx.arc(0, 0, g.r, -Math.PI / 2 + gapHalf, (3 * Math.PI) / 2 - gapHalf);
+      } else {
+        ctx.arc(0, 0, g.r, 0, Math.PI * 2);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
-      if (k >= 0.16) {
-        const fontPx = Math.min(10.5 / Math.max(k, 0.28), 32);
+      if (showLabel) {
         ctx.font = `500 ${fontPx}px ${pal.fontMono}`;
         ctx.fillStyle = pal.ink3;
         ctx.textAlign = "center";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(g.text.toUpperCase(), 0, -g.r - 6 / k);
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, 0, -g.r);
       }
     } else {
       const half = g.width / 2;

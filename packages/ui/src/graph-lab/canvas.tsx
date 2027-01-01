@@ -91,6 +91,7 @@ export function GraphCanvas(props: CanvasProps) {
           onClear={props.onClearFocus}
         />
       ) : (
+        props.layout.kind === "bands" &&
         engine.bandWindow !== null &&
         (engine.bandWindow.offLeft > 0 || engine.bandWindow.offRight > 0) && (
           <LayerCue

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   answer,
   boundaryNodeCount,
+  buildSpatialIndex,
   columnHeadingBox,
   estateStats,
   fitFullBounds,
@@ -11,6 +12,8 @@ import {
   labGraphFromPragma,
   layoutScene,
   pillSize,
+  planRadialLabels,
+  ringHeadingBox,
   sceneOf,
   scopeToSource,
   visibleBandWindow,
@@ -18,9 +21,13 @@ import {
   type Box,
   type ColumnGuide,
   type LabGraph,
+  type LabNode,
   type Point,
   type PragmaGraphJson,
+  type RadialLabelInput,
+  type RingGuide,
   type Route,
+  type ViewportRect,
 } from "../src/graph-lab/index.ts";
 
 function samplePragmaGraph(): PragmaGraphJson {
@@ -106,6 +113,99 @@ function samplePointOnRoute(route: Route, t: number): Point {
 
 function pointInsideBox(p: Point, b: Box, inset = 1): boolean {
   return p.x > b.x - b.w / 2 + inset && p.x < b.x + b.w / 2 - inset && p.y > b.y - b.h / 2 + inset && p.y < b.y + b.h / 2 - inset;
+}
+
+function rectsOverlap(a: ViewportRect, b: ViewportRect): boolean {
+  return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
+}
+
+function mkTestNode(id: string, kind: LabNode["kind"], name: string, owner = "platform"): LabNode {
+  return {
+    id,
+    kind,
+    name,
+    owner,
+    provenance: "authored",
+    repos: [],
+    envs: [],
+    drift: null,
+    driftCases: 0,
+  };
+}
+
+function denseFiveLayerGraph(): LabGraph {
+  const nodes: LabNode[] = [
+    // Layer 0 — 14 nodes (doors, objects, wire, gates, configs).
+    mkTestNode("srn:door:edge-gateway/public", "door", "edge-gateway/public", "edge-gateway"),
+    mkTestNode("srn:door:webhook-ingest/billing", "door", "billing-hook", "webhook-ingest"),
+    mkTestNode("srn:door:webhook-ingest/events", "door", "webhook-events", "webhook-ingest"),
+    mkTestNode("srn:door:auth-broker/jwks", "door", "jwks", "auth-broker"),
+    mkTestNode("srn:obj:session", "obj", "session", "auth-broker"),
+    mkTestNode("srn:obj:order", "obj", "order", "checkout-api"),
+    mkTestNode("srn:obj:invoice", "obj", "invoice", "ledger-worker"),
+    mkTestNode("srn:wire:api-result@1", "wire", "api-result@1", "edge-gateway"),
+    mkTestNode("srn:flag:checkout_v2", "flag", "checkout_v2", "checkout-api"),
+    mkTestNode("srn:flag:strict_origin", "flag", "strict_origin", "edge-gateway"),
+    mkTestNode("srn:flag:audit_stream", "flag", "audit_stream", "audit-sink"),
+    mkTestNode("srn:config:rate_limit_per_minute", "config", "rate_limit_per_minute", "edge-gateway"),
+    mkTestNode("srn:config:session_ttl_days", "config", "session_ttl_days", "auth-broker"),
+    mkTestNode("srn:config:trial_days", "config", "trial_days", "checkout-api"),
+    // Layer 1 — 2 edge services.
+    mkTestNode("srn:svc:edge-gateway", "svc", "edge-gateway"),
+    mkTestNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"),
+    // Layer 2 — 3 broker/secret/queue nodes.
+    mkTestNode("srn:svc:auth-broker", "svc", "auth-broker", "identity"),
+    mkTestNode("srn:secret:WEBHOOK_HMAC_KEY", "secret", "WEBHOOK_HMAC_KEY"),
+    mkTestNode("srn:res:queue/events", "res", "queue/events"),
+    // Layer 3 — 6 commerce/audit/secret/config nodes (after topological layering).
+    mkTestNode("srn:svc:checkout-api", "svc", "checkout-api", "commerce"),
+    mkTestNode("srn:svc:catalog-api", "svc", "catalog-api", "commerce"),
+    mkTestNode("srn:door:checkout-api/orders", "door", "checkout-api/orders", "checkout-api"),
+    mkTestNode("srn:config:APP_ORIGIN", "config", "APP_ORIGIN", "commerce"),
+    // Layer 4 — settlement, audit, stores & signing secrets.
+    mkTestNode("srn:svc:ledger-worker", "svc", "ledger-worker", "finance"),
+    mkTestNode("srn:svc:audit-sink", "svc", "audit-sink", "security"),
+    mkTestNode("srn:door:audit-sink/ingest", "door", "audit-sink/ingest", "audit-sink"),
+    mkTestNode("srn:res:ledger-postgres", "res", "ledger-postgres", "finance"),
+    mkTestNode("srn:secret:JWT_SIGNING_PRIVATE_KEY", "secret", "JWT_SIGNING_PRIVATE_KEY", "identity"),
+    mkTestNode("srn:secret:LEDGER_SIGNING_KEY", "secret", "LEDGER_SIGNING_KEY", "finance"),
+    mkTestNode("srn:config:SETTLEMENT_TTL", "config", "SETTLEMENT_TTL", "finance"),
+  ];
+  const edges = [
+    { id: "e-pub-gw", from: "srn:door:edge-gateway/public", to: "srn:svc:edge-gateway", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-bill-ing", from: "srn:door:webhook-ingest/billing", to: "srn:svc:webhook-ingest", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-ev-ing", from: "srn:door:webhook-ingest/events", to: "srn:svc:webhook-ingest", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-jwks-auth", from: "srn:door:auth-broker/jwks", to: "srn:svc:auth-broker", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-gw-auth", from: "srn:svc:edge-gateway", to: "srn:svc:auth-broker", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-ing-auth", from: "srn:svc:webhook-ingest", to: "srn:svc:auth-broker", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-ing-hmac", from: "srn:svc:webhook-ingest", to: "srn:secret:WEBHOOK_HMAC_KEY", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-ing-queue", from: "srn:svc:webhook-ingest", to: "srn:res:queue/events", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-auth-checkout", from: "srn:svc:auth-broker", to: "srn:svc:checkout-api", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-auth-catalog", from: "srn:svc:auth-broker", to: "srn:svc:catalog-api", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-auth-orders", from: "srn:svc:auth-broker", to: "srn:door:checkout-api/orders", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-auth-origin", from: "srn:svc:auth-broker", to: "srn:config:APP_ORIGIN", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-checkout-ledger", from: "srn:svc:checkout-api", to: "srn:svc:ledger-worker", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-checkout-audit", from: "srn:svc:checkout-api", to: "srn:door:audit-sink/ingest", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-catalog-audit", from: "srn:svc:catalog-api", to: "srn:door:audit-sink/ingest", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-checkout-db", from: "srn:svc:checkout-api", to: "srn:res:ledger-postgres", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-catalog-key", from: "srn:svc:catalog-api", to: "srn:secret:LEDGER_SIGNING_KEY", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-catalog-ttl", from: "srn:svc:catalog-api", to: "srn:config:SETTLEMENT_TTL", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-pub-checkout", from: "srn:door:edge-gateway/public", to: "srn:svc:checkout-api", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-auth-audit", from: "srn:svc:auth-broker", to: "srn:svc:audit-sink", type: "calls" as const, provenance: "authored" as const, drift: null },
+    { id: "e-auth-jwt", from: "srn:svc:auth-broker", to: "srn:secret:JWT_SIGNING_PRIVATE_KEY", type: "reads" as const, provenance: "authored" as const, drift: null },
+    { id: "e-gw-audit", from: "srn:svc:edge-gateway", to: "srn:door:audit-sink/ingest", type: "calls" as const, provenance: "authored" as const, drift: null },
+  ];
+  return {
+    generatedAt: "2026-12-31T00:00:00Z",
+    nodes,
+    edges,
+    transitions: [],
+    anchorObservations: [],
+    serviceEnvs: {},
+    drift: [],
+    unplacedDrift: 0,
+    sources: [],
+  };
 }
 
 describe("graph-lab", () => {
@@ -501,5 +601,228 @@ describe("graph-lab", () => {
     // Single-source graphs never report boundary nodes.
     const singleSource: LabGraph = { ...graph, sources: [graph.sources[0]!] };
     expect(boundaryNodeCount(singleSource, null)).toBe(0);
+  });
+
+  // admits: algorithmic: fixed 120px inner radius previously squeezed 14 Layer-0 nodes into tight 22px screen spacing; numeric ring-radius and chord-distance bounds cannot be held by types or lint.
+  test("radial layout allocates proportional inner-ring breathing room for 10+ node Layer 0 on 5-layer graphs", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const layout = layoutScene(scene, "radial");
+    const rings = layout.guides.filter((g): g is RingGuide => g.kind === "ring");
+    expect(rings.length).toBe(5);
+    expect(rings[0]!.r).toBeGreaterThanOrEqual(220);
+
+    for (let i = 1; i < rings.length; i++) {
+      expect(rings[i]!.r - rings[i - 1]!.r).toBeGreaterThanOrEqual(100);
+    }
+
+    // Phone viewport fits all concentric rings inside the 375px width instead of cropping Layers 1-4.
+    const outerR = rings.at(-1)!.r;
+    const phoneView = fitViewForBounds(layout.bounds, 375, 560, "radial", 28, 0, layout.guides);
+    expect(phoneView.x - outerR * phoneView.k).toBeGreaterThanOrEqual(0);
+    expect(phoneView.x + outerR * phoneView.k).toBeLessThanOrEqual(375);
+
+    // Adjacent Layer 0 dots stay cleanly separated along the inner ring.
+    const l0Points = [...scene.nodes.values()]
+      .filter((n) => n.depth === 0)
+      .map((n) => layout.boxes.get(n.id)!)
+      .toSorted((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
+    expect(l0Points.length).toBe(14);
+    for (let i = 0; i < l0Points.length; i++) {
+      for (let j = i + 1; j < l0Points.length; j++) {
+        const dist = Math.hypot(l0Points[i]!.x - l0Points[j]!.x, l0Points[i]!.y - l0Points[j]!.y);
+        expect(dist).toBeGreaterThanOrEqual(80);
+      }
+    }
+  });
+
+  // admits: algorithmic: 12 o'clock ring headings previously overlapped Layer 0/1/2 dots and crossing Bezier curves; sampled curve-vs-AABB disjointness requires geometric runtime evaluation.
+  test("radial ring headings never overlap node dots or edge routes on a 30+ node 5-layer graph", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const layout = layoutScene(scene, "radial");
+    const headingBoxes = layout.guides.filter((g): g is RingGuide => g.kind === "ring").map(ringHeadingBox);
+    expect(headingBoxes.length).toBe(5);
+
+    for (const [, box] of layout.boxes) {
+      const dotRect: ViewportRect = { minX: box.x - box.w / 2, minY: box.y - box.h / 2, maxX: box.x + box.w / 2, maxY: box.y + box.h / 2 };
+      for (const hbox of headingBoxes) {
+        const headRect: ViewportRect = { minX: hbox.x - hbox.w / 2, minY: hbox.y - hbox.h / 2, maxX: hbox.x + hbox.w / 2, maxY: hbox.y + hbox.h / 2 };
+        expect(rectsOverlap(dotRect, headRect)).toBe(false);
+      }
+    }
+
+    for (const route of layout.routes.values()) {
+      for (let i = 1; i < 40; i++) {
+        const pt = samplePointOnRoute(route, i / 40);
+        for (const hbox of headingBoxes) {
+          expect(pointInsideBox(pt, hbox, 0)).toBe(false);
+        }
+      }
+    }
+  });
+
+  // admits: algorithmic: rooted angle partitioning previously spanned full 2pi and placed Hop 1 nodes inside the HOP 1 heading box; angular corridor and route clearance are geometric arithmetic.
+  test("rooted radial walk keeps hop ring headings clear of node dots and edge routes", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: "srn:svc:auth-broker",
+      dir: "both",
+      depth: 3,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const layout = layoutScene(scene, "radial");
+    const headingBoxes = layout.guides.filter((g): g is RingGuide => g.kind === "ring").map(ringHeadingBox);
+    expect(headingBoxes.length).toBeGreaterThanOrEqual(2);
+
+    for (const [, box] of layout.boxes) {
+      const dotRect: ViewportRect = { minX: box.x - box.w / 2, minY: box.y - box.h / 2, maxX: box.x + box.w / 2, maxY: box.y + box.h / 2 };
+      for (const hbox of headingBoxes) {
+        const headRect: ViewportRect = { minX: hbox.x - hbox.w / 2, minY: hbox.y - hbox.h / 2, maxX: hbox.x + hbox.w / 2, maxY: hbox.y + hbox.h / 2 };
+        expect(rectsOverlap(dotRect, headRect)).toBe(false);
+      }
+    }
+
+    for (const route of layout.routes.values()) {
+      for (let i = 1; i < 40; i++) {
+        const pt = samplePointOnRoute(route, i / 40);
+        for (const hbox of headingBoxes) {
+          expect(pointInsideBox(pt, hbox, 0)).toBe(false);
+        }
+      }
+    }
+  });
+
+  // admits: algorithmic: single-slot label placement previously dropped half of Layer 0 and painted over neighboring dots and headings; 2D multi-candidate collision avoidance requires runtime geometry verification.
+  test("planRadialLabels places inner-ring labels without label, dot, or ring-heading collisions", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const layout = layoutScene(scene, "radial");
+    const spatial = buildSpatialIndex(layout, scene.nodes.keys(), scene.edges.map((e) => e.id));
+    const headingRects: ViewportRect[] = layout.guides
+      .filter((g): g is RingGuide => g.kind === "ring")
+      .map((g) => {
+        const hb = ringHeadingBox(g);
+        return { minX: hb.x - hb.w / 2, minY: hb.y - hb.h / 2, maxX: hb.x + hb.w / 2, maxY: hb.y + hb.h / 2 };
+      });
+    const edgeSamples = scene.edges
+      .map((e) => {
+        const route = layout.routes.get(e.id);
+        const aabb = spatial.edgeAabbs.get(e.id);
+        return route && aabb ? { route, aabb } : null;
+      })
+      .filter((x): x is { route: Route; aabb: ViewportRect } => x !== null);
+    const inputs: RadialLabelInput[] = [...scene.nodes.values()].map((n) => {
+      const box = layout.boxes.get(n.id)!;
+      const service = n.kind === "svc";
+      const fontPx = service ? 11.5 : 10;
+      const bw = Math.ceil(Math.min(148, n.name.length * fontPx * 0.58)) + 12;
+      return {
+        id: n.id,
+        kind: n.kind,
+        depth: n.depth,
+        text: n.name,
+        pos: box,
+        box,
+        bw,
+        bh: service ? 18 : 15,
+        isPriority: false,
+        isLit: false,
+      };
+    });
+
+    for (const [vw, vh] of [
+      [920, 740],
+      [704, 620],
+    ] as const) {
+      const view = fitViewForBounds(layout.bounds, vw, vh, "radial", 28);
+      const visibleRect: ViewportRect = {
+        minX: (-view.x + 8) / view.k,
+        minY: (-view.y + 8) / view.k,
+        maxX: (vw - view.x - 8) / view.k,
+        maxY: (vh - view.y - 8) / view.k,
+      };
+      const planned = planRadialLabels(inputs, layout, view.k, { minX: -1e6, minY: -1e6, maxX: 1e6, maxY: 1e6 }, edgeSamples, null, visibleRect);
+
+      const l0Shown = planned.filter((p) => scene.nodes.get(p.id)?.depth === 0).length;
+      expect(l0Shown).toBeGreaterThanOrEqual(13);
+      expect(planned.length).toBeGreaterThanOrEqual(28);
+
+      for (let i = 0; i < planned.length; i++) {
+        const a = planned[i]!;
+        for (let j = i + 1; j < planned.length; j++) {
+          expect(rectsOverlap(a.rect, planned[j]!.rect)).toBe(false);
+        }
+        for (const hr of headingRects) {
+          expect(rectsOverlap(a.rect, hr)).toBe(false);
+        }
+        for (const [, box] of layout.boxes) {
+          const r = Math.max(box.w / 2, 4.5 / Math.max(view.k, 0.4));
+          const dotRect: ViewportRect = { minX: box.x - r, minY: box.y - r, maxX: box.x + r, maxY: box.y + r };
+          expect(rectsOverlap(a.rect, dotRect)).toBe(false);
+        }
+      }
+    }
+
+    // On a 375px phone viewport at fitted radial zoom, all 7 primary service landmarks stay labeled inside the screen.
+    const phoneView = fitViewForBounds(layout.bounds, 375, 560, "radial", 28, 0, layout.guides);
+    const phoneVisible: ViewportRect = {
+      minX: (-phoneView.x + 8) / phoneView.k,
+      minY: (-phoneView.y + 8) / phoneView.k,
+      maxX: (375 - phoneView.x - 8) / phoneView.k,
+      maxY: (560 - phoneView.y - 8) / phoneView.k,
+    };
+    const phoneInputs: RadialLabelInput[] = inputs.map((item) => {
+      const service = item.kind === "svc";
+      const fontPx = service ? 10.5 : 9.5;
+      const bw = Math.ceil(Math.min(148, item.text.length * fontPx * 0.58)) + 10;
+      return { ...item, bw, bh: service ? 16 : 14 };
+    });
+    const phonePlanned = planRadialLabels(phoneInputs, layout, phoneView.k, { minX: -1e6, minY: -1e6, maxX: 1e6, maxY: 1e6 }, edgeSamples, null, phoneVisible);
+    const phoneSvcs = phonePlanned.filter((p) => scene.nodes.get(p.id)?.kind === "svc");
+    expect(phoneSvcs.length).toBe(7);
+    for (const p of phonePlanned) {
+      expect(p.rect.minX).toBeGreaterThanOrEqual(phoneVisible.minX - 1);
+      expect(p.rect.maxX).toBeLessThanOrEqual(phoneVisible.maxX + 1);
+    }
+
+    // Confirm web layout (seeded from radial) continues to converge with zero overlapping pills.
+    const webLayout = layoutScene(scene, "web");
+    const webBoxes = [...webLayout.boxes.values()];
+    expect(webBoxes.length).toBe(30);
+    for (let i = 0; i < webBoxes.length; i++) {
+      for (let j = i + 1; j < webBoxes.length; j++) {
+        const a = webBoxes[i]!;
+        const b = webBoxes[j]!;
+        expect(Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2).toBe(false);
+      }
+    }
   });
 });
