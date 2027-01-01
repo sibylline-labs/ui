@@ -234,7 +234,7 @@ export function drawGuides(ctx: CanvasRenderingContext2D, layout: Layout, view: 
       const rect = columnBandRect(g);
       if (rect.x + rect.w < vp.minX || rect.x > vp.maxX) continue;
       ctx.fillStyle = pal.columnTint;
-      const stroke = pal.hairline;
+      const stroke = pal.hairlineStrong;
       if (k < 0.25) {
         ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
         ctx.strokeStyle = stroke;
