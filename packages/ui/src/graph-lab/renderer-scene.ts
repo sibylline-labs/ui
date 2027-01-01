@@ -233,7 +233,7 @@ export function drawGuides(ctx: CanvasRenderingContext2D, layout: Layout, view: 
     } else {
       const half = g.width / 2;
       if (g.x + half < vp.minX || g.x - half > vp.maxX) continue;
-      ctx.fillStyle = pal.isDark ? "rgb(255 255 255 / 0.04)" : "rgb(0 0 0 / 0.025)";
+      ctx.fillStyle = pal.columnTint;
       const stroke = pal.hairline;
       if (k < 0.25) {
         ctx.fillRect(g.x - half, g.top - 14, g.width, g.bottom - g.top + 24);

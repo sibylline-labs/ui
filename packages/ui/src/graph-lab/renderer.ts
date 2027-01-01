@@ -266,7 +266,7 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
   }
 
   if (flags.lost) {
-    ctx.fillStyle = pal.isDark ? "rgb(255 138 102 / 0.16)" : "rgb(185 45 27 / 0.12)";
+    ctx.fillStyle = pal.lostHalo;
     ctx.strokeStyle = pal.danger;
     ctx.lineWidth = 1.8;
     roundRectPath(ctx, x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8, Math.min(10, rx + 2));
@@ -284,7 +284,7 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
 
   if (flags.hovered || flags.selected) {
     ctx.save();
-    ctx.shadowColor = pal.isDark ? "rgb(0 0 0 / 0.45)" : "rgb(0 0 0 / 0.14)";
+    ctx.shadowColor = pal.cardShadow;
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 4;
     ctx.fillStyle = pal.raised;
@@ -370,7 +370,7 @@ function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: 
   const drawR = emphasized ? Math.max(r, 6 / Math.max(k, 0.35)) : Math.max(r, 3.6 / Math.max(k, 0.4));
 
   if (flags.lost) {
-    ctx.fillStyle = pal.isDark ? "rgb(255 138 102 / 0.18)" : "rgb(185 45 27 / 0.14)";
+    ctx.fillStyle = pal.lostDotHalo;
     ctx.strokeStyle = pal.danger;
     ctx.lineWidth = 1.6 / Math.max(k, 0.45);
     ctx.beginPath();

@@ -4,7 +4,7 @@
  * `UI_SHOTS=<directory>` also writes a screenshot of each state, to look at.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Metric, MetricStrip } from "@sibylline-labs/ui";
 import { checkPage, watch, type Watched } from "@sibylline-labs/ui/testing";
@@ -1156,5 +1156,105 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     expect(await axeDefects(page)).toEqual([]);
 
     await close(page);
+  }, SLOW);
+
+  // admits: integration: neither tsc nor ast-grep executes getComputedStyle or CanvasRenderingContext2D CSS colour parsing across skins and registers; a broken color-mix expression or stale token name would silently revert Canvas 2D fills to black or keep Sibylline danger hues on GBR/GOV.UK.
+  test.concurrent("graph-lab CanvasPalette derives skin-accurate Canvas 2D overlay, halo, and shadow colours across all four skins and registers", async () => {
+    if (!browser) throw new Error("no browser");
+    const distDir = join(import.meta.dir, "../../../packages/ui/dist");
+    const tokensCssText = readFileSync(join(distDir, "tokens/tokens.gen.css"), "utf8");
+    const canvasThemeJs = readFileSync(join(distDir, "graph-lab/canvas-theme.js"), "utf8");
+    const page = await browser.newPage();
+    try {
+      await page.setContent(`<!doctype html><html><head><style>${tokensCssText}</style></head><body><div id="probe" class="graph-lab"></div><canvas id="c" width="4" height="4"></canvas></body></html>`);
+      await page.addScriptTag({
+        type: "module",
+        content: `${canvasThemeJs}\nwindow.resolveGraphLabCanvasPalette = resolveCanvasPalette;`,
+      });
+      await page.waitForFunction(() => typeof (window as unknown as { resolveGraphLabCanvasPalette?: unknown }).resolveGraphLabCanvasPalette === "function");
+
+      const results = await page.evaluate((skinNames) => {
+        const resolve = (window as unknown as { resolveGraphLabCanvasPalette: (el: HTMLElement) => Record<string, unknown> }).resolveGraphLabCanvasPalette;
+        const html = document.documentElement;
+        const probe = document.getElementById("probe")!;
+        const ctx = (document.getElementById("c") as HTMLCanvasElement).getContext("2d")!;
+        const checkFill = (value: string) => {
+          ctx.fillStyle = "#010203";
+          ctx.fillStyle = value;
+          return { accepted: ctx.fillStyle !== "#010203", resolved: ctx.fillStyle };
+        };
+        const checkShadow = (value: string) => {
+          ctx.shadowColor = "#040506";
+          ctx.shadowColor = value;
+          return { accepted: ctx.shadowColor !== "#040506", resolved: ctx.shadowColor };
+        };
+        const contexts = [
+          { key: "paper", theme: "", reg: "reg-paper" },
+          { key: "band", theme: "", reg: "reg-band" },
+          { key: "dark", theme: "dark", reg: "" },
+        ] as const;
+        const out: Record<
+          string,
+          {
+            readonly isDark: boolean;
+            readonly viewportFill: { readonly accepted: boolean; readonly resolved: string };
+            readonly columnTint: { readonly accepted: boolean; readonly resolved: string };
+            readonly lostHalo: { readonly accepted: boolean; readonly resolved: string };
+            readonly lostDotHalo: { readonly accepted: boolean; readonly resolved: string };
+            readonly cardShadow: { readonly accepted: boolean; readonly resolved: string };
+          }
+        > = {};
+        for (const skin of skinNames) {
+          html.setAttribute("data-skin", skin);
+          for (const entry of contexts) {
+            if (entry.theme) html.setAttribute("data-theme", entry.theme);
+            else html.removeAttribute("data-theme");
+            probe.className = `graph-lab ${entry.reg}`.trim();
+            const pal = resolve(probe);
+            out[`${skin}:${entry.key}`] = {
+              isDark: Boolean(pal["isDark"]),
+              viewportFill: checkFill(String(pal["viewportFill"])),
+              columnTint: checkFill(String(pal["columnTint"])),
+              lostHalo: checkFill(String(pal["lostHalo"])),
+              lostDotHalo: checkFill(String(pal["lostDotHalo"])),
+              cardShadow: checkShadow(String(pal["cardShadow"])),
+            };
+          }
+        }
+        return out;
+      }, [...SKIN_NAMES]);
+
+      for (const [key, row] of Object.entries(results)) {
+        expect({ key, ok: row.viewportFill.accepted }).toEqual({ key, ok: true });
+        expect({ key, ok: row.columnTint.accepted }).toEqual({ key, ok: true });
+        expect({ key, ok: row.lostHalo.accepted }).toEqual({ key, ok: true });
+        expect({ key, ok: row.lostDotHalo.accepted }).toEqual({ key, ok: true });
+        expect({ key, ok: row.cardShadow.accepted }).toEqual({ key, ok: true });
+      }
+
+      // Skin-accurate danger halos differentiate Sibylline, GBR, and GOV.UK in both registers.
+      expect(results["sibylline:paper"]?.lostHalo.resolved).not.toBe(results["gbr:paper"]?.lostHalo.resolved);
+      expect(results["sibylline:paper"]?.lostHalo.resolved).not.toBe(results["govuk:paper"]?.lostHalo.resolved);
+      expect(results["gbr:paper"]?.lostHalo.resolved).not.toBe(results["govuk:paper"]?.lostHalo.resolved);
+      expect(results["sibylline:band"]?.lostHalo.resolved).not.toBe(results["gbr:band"]?.lostHalo.resolved);
+      expect(results["sibylline:paper"]?.lostDotHalo.resolved).not.toBe(results["sibylline:paper"]?.lostHalo.resolved);
+
+      // Skin-accurate card shadows follow --color-fall (teal on Sibylline, rail blue on GBR, dark on dark registers, flat transparent on GOV.UK).
+      expect(results["sibylline:paper"]?.cardShadow.resolved).toBe("rgba(13, 46, 43, 0.13)");
+      expect(results["fluid:paper"]?.cardShadow.resolved).toBe("rgba(13, 46, 43, 0.13)");
+      expect(results["gbr:paper"]?.cardShadow.resolved).toBe("rgba(0, 58, 112, 0.16)");
+      expect(results["sibylline:band"]?.cardShadow.resolved).toBe("rgba(0, 0, 0, 0.34)");
+      expect(results["gbr:dark"]?.cardShadow.resolved).toBe("rgba(0, 0, 0, 0.34)");
+      expect(results["govuk:paper"]?.cardShadow.resolved).toBe("rgba(0, 0, 0, 0)");
+      expect(results["govuk:dark"]?.cardShadow.resolved).toBe("rgba(0, 0, 0, 0)");
+      expect(results["govuk:dark"]?.isDark).toBe(false);
+
+      // Viewport & column tints follow each skin's register ink and flip between light and dark registers.
+      expect(results["sibylline:paper"]?.viewportFill.resolved).not.toBe(results["sibylline:band"]?.viewportFill.resolved);
+      expect(results["sibylline:paper"]?.viewportFill.resolved).not.toBe(results["gbr:paper"]?.viewportFill.resolved);
+      expect(results["sibylline:paper"]?.columnTint.resolved).not.toBe(results["sibylline:band"]?.columnTint.resolved);
+    } finally {
+      await page.close();
+    }
   }, SLOW);
 });

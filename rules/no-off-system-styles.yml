@@ -195,8 +195,6 @@ ignores:
   - "**/test/**"
   - "**/*.test.tsx"
   - "**/*.spec.tsx"
-  # Canvas 2D viewport overlay tint; tracked for migration to CanvasPalette.
-  - "**/graph-lab/minimap.tsx"
 rule:
   any:
     - matches: style-pair-color
@@ -280,9 +278,6 @@ ignores:
   - "**/tokens/skins/**"
   # Canvas 2D getComputedStyle fallback adapter (CanvasRenderingContext2D cannot resolve var()).
   - "**/graph-lab/canvas-theme.ts"
-  # Canvas 2D translucent overlay/shadow tints; tracked for migration to CanvasPalette.
-  - "**/graph-lab/renderer.ts"
-  - "**/graph-lab/renderer-scene.ts"
 rule:
   any:
     - matches: style-pair-color
