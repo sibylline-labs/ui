@@ -1,5 +1,6 @@
 import { Badge, CommandPaletteTrigger, CopyButton, NavHeader, SkinSwitcher } from "@sibylline-labs/ui";
 import { createFileRoute } from "@tanstack/react-router";
+import { Fragment } from "react";
 import { version } from "../../../../packages/ui/package.json" with { type: "json" };
 import { Actions } from "../showcase/actions.tsx";
 import { Fields } from "../showcase/fields.tsx";
@@ -19,6 +20,21 @@ const PARTS = [
 ];
 
 const INSTALL = "bunx shadcn add https://ui.sibylline.group/r/tokens.json";
+
+function breakAtSlashes(text: string): readonly string[] {
+  const parts: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "/" && text[i - 1] !== ":" && text[i - 1] !== "/" && text[i + 1] !== "/") {
+      parts.push(text.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+const INSTALL_PARTS = breakAtSlashes(INSTALL);
 
 const Showcase = () => (
   <>
@@ -46,7 +62,14 @@ const Showcase = () => (
           <SkinSwitcher label="Skin of this page" inUrl />
         </div>
         <pre id="install" className="reg-night scroll-mt-24 whitespace-pre-wrap rounded-md p-4 type-code [overflow-wrap:anywhere]">
-          <code>{INSTALL}</code>
+          <code>
+            {INSTALL_PARTS.map((part, index) => (
+              <Fragment key={`${index}:${part}`}>
+                {index > 0 && <wbr />}
+                {part}
+              </Fragment>
+            ))}
+          </code>
         </pre>
         <div>
           <CopyButton text={INSTALL} aria-label="Copy install command">Copy</CopyButton>
