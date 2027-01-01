@@ -4,11 +4,11 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { FACES } from "@sibylline-labs/ui/fonts";
-import { SKIN_NAMES, skins, themeCss, tokensCss } from "@sibylline-labs/ui/tokens";
 import manifest from "../../../packages/ui/package.json" with { type: "json" };
+import { FACES } from "../../../packages/ui/src/fonts/index.ts";
+import { SKIN_NAMES, skins, themeCss, tokensCss } from "../../../packages/ui/src/tokens/index.ts";
 
-const HOME = "https://ui.sibylline.group";
+export const HOME = "https://ui.sibylline.group";
 const SOURCE = resolve(import.meta.dir, "../../../packages/ui/src");
 const OUT = resolve(import.meta.dir, "../src/registry.gen.json");
 const TOKENS_CSS = "~/styles/sibylline-tokens.css";
@@ -26,7 +26,7 @@ export interface RegistryItem {
 }
 
 /** What a component is for. A component with no line here stops the build. */
-const COMPONENTS: Readonly<Record<string, string>> = {
+export const COMPONENTS: Readonly<Record<string, string>> = {
   "armed-interlock": "Two presses, in two places, for something that cannot be undone.",
   badge: "A code, a count or a class, beside the thing it describes.",
   band: "One step of a page, edge to edge on its own register.",

@@ -10,8 +10,8 @@ const declare = (prefix: string, values: object): string[] => Object.entries(val
 const block = (selector: string, lines: readonly string[]): string => `${selector} {\n${lines.map((line) => `  ${line}`).join("\n")}\n}\n`;
 
 /** The class that puts an element on a register. `reg-teal` is the older name of the band, and stays valid. */
-const classes = (name: RegisterName): string[] => (name === "band" ? [".reg-band", ".reg-teal"] : [`.reg-${name}`]);
-const ALL_CLASSES = REGISTER_NAMES.flatMap(classes);
+export const registerClasses = (name: RegisterName): string[] => (name === "band" ? [".reg-band", ".reg-teal"] : [`.reg-${name}`]);
+const ALL_CLASSES = REGISTER_NAMES.flatMap(registerClasses);
 
 const colours = ({ scheme, ...values }: Register): string[] => [`--scheme: ${scheme};`, ...declare("color-", values)];
 
@@ -47,7 +47,7 @@ function skinCss(root: string, skin: Skin): string {
   return [
     block(root, constants(skin)),
     ...REGISTER_NAMES.map((name) =>
-      block([...(name === "paper" ? [root] : []), ...classes(name).map((one) => `${within}${one}`)].join(",\n"), colours(registers[name])),
+      block([...(name === "paper" ? [root] : []), ...registerClasses(name).map((one) => `${within}${one}`)].join(",\n"), colours(registers[name])),
     ),
     block(`${root}[data-theme="dark"]`, dark),
     `@media (prefers-color-scheme: dark) {\n${block(`${root}[data-theme="system"]`, dark)}}\n`,
@@ -90,10 +90,11 @@ export function tokensCss({ include = SKIN_NAMES, root = DEFAULT_SKIN }: TokensO
 }
 
 /** Colours a utility may use for anything. The rest are only ever read by a shadow or a ring. */
-const PRIVATE = ["scheme", "fall", "fall-near"];
+export const PRIVATE_REGISTER_TOKENS = ["scheme", "fall", "fall-near"] as const;
+const PRIVATE_SET: ReadonlySet<string> = new Set(PRIVATE_REGISTER_TOKENS);
 
 /** shadcn's names for the same colours, so a component it adds lands on the register it is placed in. */
-const SHADCN = {
+export const SHADCN_ALIASES = {
   background: "ground",
   foreground: "ink",
   card: "panel",
@@ -111,13 +112,13 @@ const SHADCN = {
   border: "hairline",
   input: "control-line",
   ring: "focus",
-};
+} as const;
 
 /** What a mark may colour. Kept out of `--color-*`, so Tailwind makes `bg-mark-primary` and never `text-mark-primary`. */
-const FILLS = ["background-color", "fill", "stroke", "border-color"];
+export const MARK_FILL_PROPERTIES = ["background-color", "fill", "stroke", "border-color"] as const;
 
 /** Tailwind's own values for these are gone, so a class outside the system styles nothing. */
-const CLEARED = ["color", "text", "font", "radius", "ease", "shadow", "inset-shadow", "drop-shadow", "text-shadow"];
+export const CLEARED_NAMESPACES = ["color", "text", "font", "radius", "ease", "shadow", "inset-shadow", "drop-shadow", "text-shadow"] as const;
 
 /** The widths a table can keep its columns from. In a narrower box its rows stack. */
 const STACKS = { md: "28rem", "2xl": "42rem", "3xl": "48rem", "4xl": "56rem" } as const;
@@ -137,11 +138,11 @@ const COLUMNS = [
  */
 export function themeCss(): string {
   const skin = skins[DEFAULT_SKIN];
-  const usable = Object.fromEntries(Object.entries(skin.registers.paper).filter(([name]) => !PRIVATE.includes(name)));
+  const usable = Object.fromEntries(Object.entries(skin.registers.paper).filter(([name]) => !PRIVATE_SET.has(name)));
   return [
     HEADER,
     block("@theme", [
-      ...CLEARED.map((namespace) => `--${namespace}-*: initial;`),
+      ...CLEARED_NAMESPACES.map((namespace) => `--${namespace}-*: initial;`),
       ...declare("color-", usable),
       ...declare("font-", skin.fonts),
       ...declare("radius-", skin.radii),
@@ -150,8 +151,8 @@ export function themeCss(): string {
       ...typeVars(merged(skin)),
     ]),
     block("@theme inline", [
-      ...Object.entries(SHADCN).map(([name, token]) => `--color-${name}: var(--color-${token});`),
-      ...FILLS.flatMap((namespace) => Object.keys(skin.marks).map((name) => `--${namespace}-mark-${name}: var(--mark-${name});`)),
+      ...Object.entries(SHADCN_ALIASES).map(([name, token]) => `--color-${name}: var(--color-${token});`),
+      ...MARK_FILL_PROPERTIES.flatMap((namespace) => Object.keys(skin.marks).map((name) => `--${namespace}-mark-${name}: var(--mark-${name});`)),
       ...Object.keys(shadows).map((name) => `--shadow-${name}: var(--elevation-${name});`),
       "--shadow-action: var(--action-shadow);",
       "--shadow-action-2: var(--action-2-shadow);",

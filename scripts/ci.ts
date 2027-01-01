@@ -96,7 +96,7 @@ const GATES = {
   oxlint: (ctx) => run(ctx, [bin("oxlint", ctx.root), "--deny-warnings"]),
   "pragma-lint": (ctx) => run(ctx, [bin("pragma", ctx.root), "lint", ".", "--strict"]),
   // Runs in the light phase so it finishes before `build`, which would rewrite a stale sheet and hide it.
-  "generated-sheets": (ctx) => run(ctx, [process.execPath, "test", "packages/ui/test/tokens.test.ts"]),
+  "generated-sheets": (ctx) => run(ctx, [process.execPath, "test", "packages/ui/test/tokens.test.ts", "apps/registry/test/llms.test.ts"]),
   build: (ctx) => run(ctx, [process.execPath, "run", "build"]),
   "cf-build": (ctx) => run(ctx, [process.execPath, "run", "--cwd", "apps/registry", "build"]),
   typecheck: (ctx) => run(ctx, [bin("tsc", ctx.root), "--noEmit"]),

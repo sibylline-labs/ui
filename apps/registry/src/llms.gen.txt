@@ -1,0 +1,104 @@
+# @sibylline-labs/ui
+
+> React components, design tokens and four switchable skins (sibylline, fluid, gbr, govuk) on Tailwind CSS v4 and @ui-sdk, with WCAG 2.2 AA contrast proofs.
+
+- Homepage: https://ui.sibylline.group
+- Registry index: https://ui.sibylline.group/r/registry.json
+- Registry item: https://ui.sibylline.group/r/{name}.json
+- Install tokens: `bunx shadcn add https://ui.sibylline.group/r/tokens.json`
+- Install fonts: `bunx shadcn add https://ui.sibylline.group/r/fonts.json`
+- Install component: `bunx shadcn add @sibylline-labs/{name}`
+
+## Skins (`data-skin`)
+
+- `sibylline` (Sibylline, default; `dark`: `band`; item: `https://ui.sibylline.group/r/skin-sibylline.json`)
+- `fluid` (Fluid; `dark`: `night`; item: `https://ui.sibylline.group/r/skin-fluid.json`)
+- `gbr` (GBR; `dark`: `night`; item: `https://ui.sibylline.group/r/skin-gbr.json`)
+- `govuk` (GOV.UK; `dark`: `night`; item: `https://ui.sibylline.group/r/skin-govuk.json`)
+
+## Registers
+
+- `paper` (`.reg-paper`): sibylline=light, fluid=light, gbr=light, govuk=light
+- `bone` (`.reg-bone`): sibylline=light, fluid=light, gbr=light, govuk=light
+- `band` (`.reg-band`, `.reg-teal`): sibylline=dark, fluid=dark, gbr=dark, govuk=light
+- `night` (`.reg-night`): sibylline=dark, fluid=dark, gbr=dark, govuk=light
+- `masthead` (`.reg-masthead`): sibylline=light, fluid=dark, gbr=dark, govuk=dark
+
+## Semantic Tokens
+
+- Surfaces (`bg-*`, `--color-*`): `ground`, `sunken`, `panel`, `raised`, `stub`
+- Inks (`text-*`, `--color-*`): `ink`, `ink-2`, `ink-3`, `accent`, `accent-strong`, `ok`, `warn`, `danger`
+- Lines, actions & states (`--color-*`): `control-line`, `rule`, `hairline-strong`, `hairline`, `emboss`, `action`, `action-ink`, `action-hover`, `action-ink-hover`, `action-2`, `action-line`, `segment`, `segment-ink`, `notice`, `notice-ink`, `scrim`, `focus`, `focus-ink`, `action-off`
+- Brand marks (`--mark-*`; `background-color`, `fill`, `stroke`, `border-color`): `mark-primary`, `mark-secondary`, `mark-alert`
+- shadcn aliases (`--color-*`): `background=ground`, `foreground=ink`, `card=panel`, `card-foreground=ink`, `popover=raised`, `popover-foreground=ink`, `primary=action`, `primary-foreground=action-ink`, `secondary=sunken`, `secondary-foreground=ink`, `muted=sunken`, `muted-foreground=ink-3`, `accent-foreground=ground`, `destructive=danger`, `border=hairline`, `input=control-line`, `ring=focus`
+- Contrast proofs (WCAG 2.2 AA): text >= `4.5:1`, edge >= `3:1` (sibylline=280, fluid=280, gbr=280, govuk=285)
+
+## Typography
+
+- Fonts (`font-*`, `--font-*`): `display`, `sans`, `mono`
+- `display` (`.type-display`, `text-display`): font=`display`, size=`clamp(2.75rem, 1.5rem + 4.6vw, 5.25rem)`, leading=`1.04`, tracking=`-0.03em`, weight=`500`
+- `h2` (`.type-h2`, `text-h2`): font=`display`, size=`clamp(2rem, 1.4rem + 2.2vw, 3.25rem)`, leading=`1.06`, tracking=`-0.02em`, weight=`500`
+- `h3` (`.type-h3`, `text-h3`): font=`display`, size=`clamp(1.375rem, 1.2rem + 0.65vw, 1.75rem)`, leading=`1.2`, tracking=`-0.012em`, weight=`500`
+- `lead` (`.type-lead`, `text-lead`): font=`sans`, size=`clamp(1.125rem, 1.06rem + 0.3vw, 1.25rem)`, leading=`1.55`, tracking=`-0.004em`, weight=`400`
+- `body` (`.type-body`, `text-body`): font=`sans`, size=`1.0625rem`, leading=`1.6`, tracking=`0em`, weight=`400`
+- `control` (`.type-control`, `text-control`): font=`sans`, size=`0.9375rem`, leading=`1.25`, tracking=`0em`, weight=`600`
+- `row` (`.type-row`, `text-row`): font=`sans`, size=`0.9375rem`, leading=`1.5`, tracking=`0em`, weight=`400`
+- `ui` (`.type-ui`, `text-ui`): font=`sans`, size=`0.875rem`, leading=`1.5`, tracking=`0em`, weight=`500`
+- `micro` (`.type-micro`, `text-micro`): font=`sans`, size=`0.75rem`, leading=`1.4`, tracking=`0em`, weight=`400`
+- `figure` (`.type-figure`, `text-figure`): font=`mono`, size=`1.5rem`, leading=`1.2`, tracking=`-0.02em`, weight=`500`
+- `total` (`.type-total`, `text-total`): font=`mono`, size=`1.25rem`, leading=`1.3`, tracking=`-0.01em`, weight=`500`
+- `money` (`.type-money`, `text-money`): font=`mono`, size=`0.9375rem`, leading=`1.5`, tracking=`-0.01em`, weight=`500`
+- `code` (`.type-code`, `text-code`): font=`mono`, size=`0.8125rem`, leading=`1.7`, tracking=`0em`, weight=`400`
+- `note` (`.type-note`, `text-note`): font=`mono`, size=`0.75rem`, leading=`1.5`, tracking=`0em`, weight=`400`
+- `eyebrow` (`.type-eyebrow`, `text-eyebrow`): font=`mono`, size=`0.6875rem`, leading=`1.4`, tracking=`0.1em`, weight=`500`
+
+## Scales
+
+- Radii (`rounded-*`, `--radius-*`): `xs` (`2px`), `sm` (`4px`), `md` (`6px`), `lg` (`8px`), `sheet` (`10px`)
+- Shadows (`shadow-*`): `soft`, `panel`, `lift`, `action`, `action-2`
+- Easings (`ease-*`, `--ease-*`): `snap` (`cubic-bezier(0.16, 1, 0.3, 1)`), `out` (`cubic-bezier(0.165, 0.84, 0.44, 1)`), `draw` (`cubic-bezier(0.5, 0, 0.2, 1)`)
+- Durations (`--time-*`): `press` (`150ms`), `control` (`300ms`), `tear` (`640ms`), `strike` (`1100ms`)
+- Container widths (`max-w-*`, `--container-*`): `copy` (`33rem`), `doc` (`54rem`), `site` (`82.5rem`)
+
+## Components
+
+- `armed-interlock`: Two presses, in two places, for something that cannot be undone. (`https://ui.sibylline.group/r/armed-interlock.json`)
+- `badge`: A code, a count or a class, beside the thing it describes. (`https://ui.sibylline.group/r/badge.json`)
+- `band`: One step of a page, edge to edge on its own register. (`https://ui.sibylline.group/r/band.json`)
+- `banner`: A line across the top of a page: a crimson demonstrator notice, or a service's phase. (`https://ui.sibylline.group/r/banner.json`)
+- `button`: Primary, secondary, ghost and danger, with a pending state for a handler that returns a promise. (`https://ui.sibylline.group/r/button.json`)
+- `card`: A sheet on the page, on a panel or on any register. (`https://ui.sibylline.group/r/card.json`)
+- `checkbox`: Something to agree to or include, with its label and description. (`https://ui.sibylline.group/r/checkbox.json`)
+- `combobox`: Autocomplete over thousands of options by name or code. A sheet on a small touch screen. (`https://ui.sibylline.group/r/combobox.json`)
+- `command-palette`: Every command in the app, a few keys away: ranked by use, with pages, pins and an Action Panel. (`https://ui.sibylline.group/r/command-palette.json`)
+- `copy-button`: Copies text and says how it went, without changing size. (`https://ui.sibylline.group/r/copy-button.json`)
+- `data-table`: A list of records on TanStack Table: sorts, searches, filters, pages, selects and opens. (`https://ui.sibylline.group/r/data-table.json`)
+- `dialog`: A question the page waits on. (`https://ui.sibylline.group/r/dialog.json`)
+- `disclosure`: Detail most people can skip, which the browser's own find can still open. (`https://ui.sibylline.group/r/disclosure.json`)
+- `field`: Names a control, describes it, and says what is wrong with it. Fields in a row share their lines. (`https://ui.sibylline.group/r/field.json`)
+- `input`: One line of text. (`https://ui.sibylline.group/r/input.json`)
+- `ledger-row`: Rows of terms and money, with a total that rules off when it settles. (`https://ui.sibylline.group/r/ledger-row.json`)
+- `metric-strip`: Figures side by side, on one baseline at every width. (`https://ui.sibylline.group/r/metric-strip.json`)
+- `nav-header`: A masthead whose links move into a sheet below desktop width. (`https://ui.sibylline.group/r/nav-header.json`)
+- `row-menu`: What can be done to one row, behind one quiet button. (`https://ui.sibylline.group/r/row-menu.json`)
+- `seal`: A rosette drawn from a receipt's id, to compare by eye. (`https://ui.sibylline.group/r/seal.json`)
+- `segmented-control`: One of a few options, in equal columns that never wrap. (`https://ui.sibylline.group/r/segmented-control.json`)
+- `select`: One of a short list. (`https://ui.sibylline.group/r/select.json`)
+- `sheet`: A panel from the right, the left or the bottom, over the page. (`https://ui.sibylline.group/r/sheet.json`)
+- `skin-switcher`: Switches and saves the page's skin. (`https://ui.sibylline.group/r/skin-switcher.json`)
+- `status`: Where something stands: a word, and a mark whose shape repeats it. (`https://ui.sibylline.group/r/status.json`)
+- `switch`: A setting that takes effect at once. (`https://ui.sibylline.group/r/switch.json`)
+- `table`: Rows and columns on shared lines, which stack where there is no room for columns. (`https://ui.sibylline.group/r/table.json`)
+- `tabs`: Panels, one at a time. (`https://ui.sibylline.group/r/tabs.json`)
+- `textarea`: Several lines of text. (`https://ui.sibylline.group/r/textarea.json`)
+- `toaster`: Where toast() shows. (`https://ui.sibylline.group/r/toaster.json`)
+
+## Forbidden Patterns
+
+- Cleared Tailwind v4 namespaces (`--*-*: initial`): `color`, `text`, `font`, `radius`, `ease`, `shadow`, `inset-shadow`, `drop-shadow`, `text-shadow`
+- `no-off-system-styles` (`tsx`, `typescript`): Use design-system tokens, never dark: variants, arbitrary colour/type/font/ease values, or cleared Tailwind default scales. Registers carry polarity (reg-paper, reg-bone, reg-band, reg-night). Use semantic tokens (bg-panel, text-ink, text-ui, rounded-md, shadow-panel, font-sans, ease-out).
+- `no-off-system-styles-css` (`css`): Use design-system tokens in CSS, never dark: / .dark selectors, off-system @apply utilities, or @theme re-declarations of cleared namespaces. Registers carry polarity via custom properties. Edit tokens in packages/ui/src/tokens/ instead of redefining @theme namespaces.
+- `no-raw-colors` (`tsx`, `typescript`): Never write raw colour literals outside the token layer. Use semantic tokens or CSS custom properties. Skin palettes live in packages/ui/src/tokens/skins/. Reference tokens via semantic classes or var(--color-*).
+- `no-raw-colors-css` (`css`): Never write raw colour literals in CSS outside generated token sheets. Use var(--color-*), currentColor, inherit, or transparent. Edit skin palettes in packages/ui/src/tokens/skins/ and regenerate tokens.gen.css / theme.gen.css via bun run build.
+- `no-pill-controls` (`tsx`, `typescript`): Controls are rectangles. Use a radius token (rounded-xs, -sm, -md, -lg, -sheet), never a pill. A round mark is a square element with rounded-[50%].
+- `no-pill-controls-css` (`css`): Controls are rectangles. Use a radius token (--radius-xs, -sm, -md, -lg, -sheet), never a pill.

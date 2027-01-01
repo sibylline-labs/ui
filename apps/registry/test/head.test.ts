@@ -78,3 +78,31 @@ test("each image the head names is served, at the size it states", async () => {
     else expect(await reply.text()).toMatch(/^<svg [^>]*viewBox[\s\S]*<path/);
   }
 });
+
+// admits: boundary-io: proves the built Cloudflare Worker routes /llms.txt through server.ts with UTF-8 plain text and open CORS rather than TanStack Start or static assets.
+test("/llms.txt is served by the built Worker as plain text with open CORS", async () => {
+  const get = await fetch(new URL("/llms.txt", site.home));
+  expect(get.status).toBe(200);
+  expect(get.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  expect(get.headers.get("access-control-allow-origin")).toBe("*");
+  expect(get.headers.get("access-control-allow-methods")).toBe("GET, HEAD, OPTIONS");
+  const body = await get.text();
+  expect(body).toContain("# @sibylline-labs/ui");
+  expect(body).toContain("## Registers");
+  expect(body).toContain("## Components");
+
+  const head = await fetch(new URL("/llms.txt", site.home), { method: "HEAD" });
+  expect(head.status).toBe(200);
+  expect(head.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  expect(head.headers.get("access-control-allow-origin")).toBe("*");
+  expect(await head.text()).toBe("");
+
+  const preflight = await fetch(new URL("/llms.txt", site.home), { method: "OPTIONS" });
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+  expect(preflight.headers.get("access-control-allow-methods")).toBe("GET, HEAD, OPTIONS");
+
+  const denied = await fetch(new URL("/llms.txt", site.home), { method: "POST" });
+  expect(denied.status).toBe(405);
+  expect(denied.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
+});

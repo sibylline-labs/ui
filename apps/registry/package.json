@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun scripts/registry.ts && vite dev",
-    "build": "bun scripts/registry.ts && cf build"
+    "dev": "bun scripts/registry.ts && bun scripts/llms.ts && vite dev",
+    "build": "bun scripts/registry.ts && bun scripts/llms.ts && cf build"
   },
   "dependencies": {
     "@sibylline-labs/ui": "workspace:*",
