@@ -33,6 +33,8 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 
 `Field` names the control inside it. A control on its own takes an `aria-label`.
 
+`Sheet` is modal by default; pass `modal={false}` for a panel beside the page with no scrim, focus trap or scroll lock.
+
 `SkinSwitcher` sets `data-skin` and saves it. Put `SKIN_BOOT_SCRIPT` in an inline script in `<head>`, so that a saved skin, or one in `?skin=`, applies, and is saved, before the first paint. An app that offers only some skins passes the same list to `SkinSwitcher`'s `skins` and to `skinBootScript(allowed)`, and the others are refused.
 
 ### The head

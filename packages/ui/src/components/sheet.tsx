@@ -37,16 +37,18 @@ export interface SheetProps extends Pick<DrawerProps, "open" | "defaultOpen" | "
   readonly closeLabel?: string;
   /** Stays in view under the content. */
   readonly footer?: ReactNode;
+  /** False leaves the page behind it usable, with no scrim, focus trap or scroll lock. */
+  readonly modal?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
 }
 
-/** A panel from an edge of the screen, over the page. It takes the focus, and gives it back. */
-export function Sheet({ trigger, title, description, closeLabel = "Close", footer, side, className, children, ...state }: SheetProps) {
+/** A panel from an edge of the screen, over or beside the page. Modal by default; set `modal={false}` to leave the page usable. */
+export function Sheet({ trigger, title, description, closeLabel = "Close", footer, side, modal = true, className, children, ...state }: SheetProps) {
   return (
-    <Drawer {...state} side={side ?? "right"}>
+    <Drawer {...state} modal={modal} side={side ?? "right"}>
       {trigger && <DrawerTrigger render={trigger} />}
-      <DrawerBackdrop className="fixed inset-0 z-50 bg-scrim" />
+      {modal && <DrawerBackdrop className="fixed inset-0 z-50 bg-scrim" />}
       <DrawerContent className={cn(panel({ side }), className)}>
         <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-hairline-strong bg-ground py-3 pr-3 pl-5">
           <div className="grid gap-1 py-2">
