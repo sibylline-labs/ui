@@ -198,7 +198,8 @@ const readGraphLabCanvasMetrics = (page: Page) =>
         const lyEnd = Math.max(lyStart, Math.round((rect.height - 80) * dpr));
         for (let y = lyStart; y <= lyEnd; y += 2) {
           for (let x = 0; x <= lxEnd; x += 1) {
-            if (diffFromGround(x, y)) leftEdgePainted += 1;
+            // Require two vertically adjacent non-ground samples so isolated 1px drafting-grid dots at x=0..4 are ignored.
+            if (diffFromGround(x, y) && y + 2 <= lyEnd && diffFromGround(x, y + 2)) leftEdgePainted += 1;
           }
         }
         rightHalfPainted = 0;

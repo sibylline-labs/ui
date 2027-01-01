@@ -80,8 +80,8 @@ const SERVICE_H = 34;
 const LEAF_H = 26;
 
 /**
- * Character-class width estimate calibrated against measured DM Sans and Arial glyph metrics so
- * uppercase/underscore identifiers neither truncate in any skin nor inflate with wide blank tails.
+ * Character-class width estimate calibrated against DM Sans, Arial, and Linux sans-serif fallback
+ * metrics so identifiers never truncate in any skin while avoiding wide blank tails on all-caps keys.
  */
 const nameWidth = (name: string, letter: number): number =>
   [...name].reduce(
@@ -89,26 +89,26 @@ const nameWidth = (name: string, letter: number): number =>
       sum +
       letter *
         (/[MW]/.test(char)
-          ? 1.66
+          ? 1.52
           : /[mw]/.test(char)
-            ? 1.54
+            ? 1.38
             : /[IJ]/.test(char)
-              ? 0.74
+              ? 0.72
               : /[A-Z]/.test(char)
-                ? 1.28
+                ? 1.2
                 : char === "_"
-                  ? 1.24
+                  ? 1.12
                   : /[0-9]/.test(char)
-                    ? 1.06
-                    : /[ijlft1/.-]/.test(char)
-                      ? 0.62
+                    ? 1.0
+                    : /[ijlft1]/.test(char)
+                      ? 0.65
                       : 1),
     0,
   );
 
 export function pillSize(n: SceneNode): { w: number; h: number } {
   const service = n.kind === "svc";
-  const text = nameWidth(n.name, service ? 7.3 : 6.3) + (service ? 46 : 40) + (n.fold ? 18 : 0);
+  const text = nameWidth(n.name, service ? 7.6 : 6.8) + (service ? 48 : 40) + (n.fold ? 18 : 0);
   return {
     w: Math.round(Math.min(service ? 264 : 248, Math.max(service ? 120 : 84, text))),
     h: service ? SERVICE_H : LEAF_H,
