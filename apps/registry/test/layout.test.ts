@@ -1041,4 +1041,104 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await inspector.waitFor({ state: "hidden" });
     await close(page);
   }, SLOW);
+
+  // admits: integration: computed Chromium accessible name, axe label-content-name-mismatch, skin layout stability, real clipboard write/refusal, and single role=status live-region exposure exist only in a real browser.
+  test.concurrent("graph-lab Inspector CopyId keeps its accessible name, layout and single announcement across skins", async () => {
+    const page = await open("desktop", "graph-lab");
+    await page.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(page);
+
+    const ask = page.getByRole("complementary", { name: "Ask the graph" });
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.waitFor({ state: "visible" });
+    await settle(page);
+
+    const verifyCopyId = async (label: string, value: string): Promise<void> => {
+      const expectedName = `Copy ${label}: ${value}`;
+      const expectedCopied = `${label} copied`;
+      const button = inspector.getByRole("button", { name: expectedName, exact: true });
+      const status = inspector.getByRole("status");
+
+      const assertState = async (
+        expectedStatus: string,
+        expectedBox: { readonly width: number; readonly height: number },
+      ): Promise<void> => {
+        expect(await button.count()).toBe(1);
+        expect(await button.textContent()).toBe(value);
+        expect(await button.getAttribute("aria-live")).toBeNull();
+        expect(await button.locator("[aria-live], [role=status]").count()).toBe(0);
+        expect(await status.count()).toBe(1);
+        expect(await status.textContent()).toBe(expectedStatus);
+        const box = await button.boundingBox();
+        expect(box).not.toBeNull();
+        expect(Math.abs((box?.width ?? 0) - expectedBox.width)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs((box?.height ?? 0) - expectedBox.height)).toBeLessThanOrEqual(0.5);
+        expect(await axeDefects(page)).toEqual([]);
+        // Confirm the 1.5s timer did not expire mid-audit.
+        expect(await status.textContent()).toBe(expectedStatus);
+        expect(await checkPage(page, CORNERS)).toEqual([]);
+      };
+
+      const idleBoxes = new Map<SkinName, { readonly width: number; readonly height: number }>();
+      for (const skin of SKIN_NAMES) {
+        await wear(page, skin);
+        const box = await button.boundingBox();
+        if (!box) throw new Error(`missing CopyId bounding box for ${label} in ${skin}`);
+        const size = { width: box.width, height: box.height };
+        idleBoxes.set(skin, size);
+        await assertState("", size);
+      }
+
+      for (const skin of SKIN_NAMES) {
+        await wear(page, skin);
+        const size = idleBoxes.get(skin);
+        if (!size) throw new Error(`missing idle box for ${label} in ${skin}`);
+        await page.evaluate(() => navigator.clipboard.writeText(""));
+        await button.click();
+        await page.waitForFunction((expected) => navigator.clipboard.readText().then((text) => text === expected), value);
+        await status.filter({ hasText: expectedCopied }).waitFor();
+        await assertState(expectedCopied, size);
+      }
+
+      // Confirm the 1.5s reset timer clears role=status while keeping the accessible name and layout intact.
+      const lastSkin = SKIN_NAMES.at(-1);
+      if (!lastSkin) throw new Error("missing skin");
+      const lastSize = idleBoxes.get(lastSkin);
+      if (!lastSize) throw new Error(`missing idle box for ${label} in ${lastSkin}`);
+      await page.waitForFunction(
+        () => document.querySelector("aside[aria-label='Inspector'] [role=status]")?.textContent === "",
+        undefined,
+        { timeout: 5000 },
+      );
+      await assertState("", lastSize);
+    };
+
+    // Node Inspector CopyId (label="srn")
+    await verifyCopyId("srn", "srn:door:audit-sink/ingest");
+
+    // Seam Inspector CopyId (label="seam id")
+    await inspector.locator("ul li button").first().click();
+    await inspector.getByRole("button", { name: /^Copy seam id: / }).waitFor({ state: "visible" });
+    await settle(page);
+    const seamAria = await inspector.getByRole("button", { name: /^Copy seam id: / }).getAttribute("aria-label");
+    if (!seamAria) throw new Error("missing seam CopyId aria-label");
+    const seamId = seamAria.replace(/^Copy seam id: /, "");
+    await verifyCopyId("seam id", seamId);
+
+    // Refused clipboard write emits no unhandled rejection (enforced by close/watch) and keeps status empty.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new DOMException("Not allowed", "NotAllowedError")) },
+      });
+    });
+    const seamButton = inspector.getByRole("button", { name: `Copy seam id: ${seamId}`, exact: true });
+    await seamButton.click();
+    await settle(page);
+    expect(await inspector.getByRole("status").textContent()).toBe("");
+    expect(await axeDefects(page)).toEqual([]);
+
+    await close(page);
+  }, SLOW);
 });

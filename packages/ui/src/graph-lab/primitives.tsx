@@ -8,21 +8,29 @@ import { cn } from "../cn.ts";
 /** Clipboard copy hook with timed feedback state. */
 export function useClipboardCopy(resetMs = 1500) {
   const [copied, setCopied] = useState(false);
+  const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       if (timer.current !== null) clearTimeout(timer.current);
-    },
-    [],
-  );
+    };
+  }, []);
   const copy = useCallback(
     (text: string) => {
       if (typeof navigator === "undefined" || !navigator.clipboard) return;
-      void navigator.clipboard.writeText(text).then(() => {
-        setCopied(true);
-        if (timer.current !== null) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), resetMs);
-      });
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          if (!alive.current) return;
+          setCopied(true);
+          if (timer.current !== null) clearTimeout(timer.current);
+          timer.current = setTimeout(() => {
+            if (alive.current) setCopied(false);
+          }, resetMs);
+        },
+        () => {},
+      );
     },
     [resetMs],
   );
@@ -64,24 +72,29 @@ export function GraphChip({ tone = "kind", children }: VariantProps<typeof chipV
 export function CopyId({ value, label, quiet = false, wrap = false }: { readonly value: string; readonly label: string; readonly quiet?: boolean; readonly wrap?: boolean }) {
   const { copied, copy } = useClipboardCopy(1500);
   return (
-    <button
-      type="button"
-      aria-label={copied ? `${label} copied` : `Copy ${label}: ${value}`}
-      title={value}
-      onClick={() => copy(value)}
-      className={cn(
-        "group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md font-mono text-micro tabular-nums transition-colors duration-200 hover:bg-ink/6 hover:text-ink",
-        wrap ? "min-h-6 py-1 text-left" : "-mx-1.5 h-6 px-1.5",
-        quiet ? "text-ink-3" : "text-ink-2",
-      )}
-    >
-      <span className={wrap ? "min-w-0 wrap-anywhere" : "truncate"}>{value}</span>
-      {copied ? (
-        <Check aria-hidden="true" className="size-3 shrink-0 text-ok" />
-      ) : (
-        <Copy aria-hidden="true" className="size-3 shrink-0 text-ink-3 transition-colors duration-200 group-hover:text-ink-2" />
-      )}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-label={`Copy ${label}: ${value}`}
+        title={value}
+        onClick={() => copy(value)}
+        className={cn(
+          "group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md font-mono text-micro tabular-nums transition-colors duration-200 hover:bg-ink/6 hover:text-ink",
+          wrap ? "min-h-6 py-1 text-left" : "-mx-1.5 h-6 px-1.5",
+          quiet ? "text-ink-3" : "text-ink-2",
+        )}
+      >
+        <span className={wrap ? "min-w-0 wrap-anywhere" : "truncate"}>{value}</span>
+        {copied ? (
+          <Check aria-hidden="true" className="size-3 shrink-0 text-ok" />
+        ) : (
+          <Copy aria-hidden="true" className="size-3 shrink-0 text-ink-3 transition-colors duration-200 group-hover:text-ink-2" />
+        )}
+      </button>
+      <span role="status" className="sr-only">
+        {copied ? `${label} copied` : ""}
+      </span>
+    </>
   );
 }
 
