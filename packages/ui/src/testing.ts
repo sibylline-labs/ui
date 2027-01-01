@@ -168,14 +168,35 @@ function pageDefects({ maxRadius }: CheckOptions, landing: readonly Element[] = 
       return after && getComputedStyle(card).fill !== "none" && outer.left <= inner.left && outer.right >= inner.right && outer.top <= inner.top && outer.bottom >= inner.bottom;
     });
   // What a panel with a ground of its own covers whole is not on show. A control is no panel: what it covers is cut off by it.
+  // An element with `pointer-events: none` (such as a disabled control) is left out of `elementsFromPoint`, so re-probe it
+  // with hit-testing restored when an opaque panel covers its box, letting the browser's stacking order decide.
   const buried = ({ el, box }: { el: Element; box: DOMRect }) => {
-    const stack = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    return stack.slice(0, Math.max(0, stack.indexOf(el))).some((at) => {
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const covers = (at: Element) => {
       const { backgroundColor, display, opacity } = getComputedStyle(at);
       if (at.contains(el) || at.closest("a, button, input, textarea, [role=option], [data-ending-style]") || display.startsWith("inline") || opacity !== "1" || /^rgba|\/|^transparent/.test(backgroundColor)) return false;
       const edge = at.getBoundingClientRect();
       return edge.left <= box.left && edge.right >= box.right && edge.top <= box.top && edge.bottom >= box.bottom;
-    });
+    };
+    const stack = document.elementsFromPoint(x, y);
+    const index = stack.indexOf(el);
+    if (index >= 0) return stack.slice(0, index).some(covers);
+    if (!(el instanceof HTMLElement || el instanceof SVGElement) || getComputedStyle(el).pointerEvents !== "none" || !stack.some(covers)) return false;
+    const had = el.hasAttribute("style");
+    const [before, priority] = [el.style.getPropertyValue("pointer-events"), el.style.getPropertyPriority("pointer-events")];
+    el.style.setProperty("pointer-events", el instanceof SVGElement ? "all" : "auto", "important");
+    try {
+      const probed = document.elementsFromPoint(x, y);
+      const pos = probed.indexOf(el);
+      return pos >= 0 && probed.slice(0, pos).some(covers);
+    } finally {
+      if (before) el.style.setProperty("pointer-events", before, priority);
+      else {
+        el.style.removeProperty("pointer-events");
+        // Blink lazily materializes the `style` attribute from CSSOM; reading it synchronizes before removal.
+        if (!had && el.getAttribute("style") === "") el.removeAttribute("style");
+      }
+    }
   };
   boxes.sort((a, b) => a.box.top - b.box.top);
   boxes.forEach((a, i) => {
