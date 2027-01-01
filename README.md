@@ -28,8 +28,8 @@ import { Button, Combobox, Field } from "@sibylline-labs/ui";
 |---|---|
 | Actions and navigation | `Button` `CopyButton` `SegmentedControl` `Tabs` `NavHeader` `CommandPalette` `SkinSwitcher` `ArmedInterlock` |
 | Fields | `Field` `Input` `Textarea` `Select` `Combobox` `Checkbox` `Switch` |
-| Surfaces | `Card` `Band` `Banner` `Sheet` `Dialog` `Disclosure` |
-| Feedback and figures | `MetricStrip` `Badge` `Status` `Seal` `Ledger` `LedgerRow` `Toaster` |
+| Surfaces | `Card` `Band` `Banner` `Sheet` `Dialog` `Popover` `Disclosure` |
+| Feedback and figures | `MetricStrip` `Badge` `Status` `Seal` `Ledger` `LedgerRow` `Toaster` `Tooltip` |
 
 `Field` names the control inside it. A control on its own takes an `aria-label`.
 

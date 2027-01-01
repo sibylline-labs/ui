@@ -45,6 +45,7 @@ export const COMPONENTS: Readonly<Record<string, string>> = {
   "ledger-row": "Rows of terms and money, with a total that rules off when it settles.",
   "metric-strip": "Figures side by side, on one baseline at every width.",
   "nav-header": "A masthead whose links move into a sheet below desktop width, with optional quiet items and a router link slot.",
+  popover: "Rich interactive content in a floating panel anchored to its trigger or a custom target.",
   "row-menu": "What can be done to one row, behind one quiet button.",
   seal: "A rosette drawn from a receipt's id, to compare by eye.",
   "segmented-control": "One of a few options, in equal columns that never wrap.",
@@ -57,6 +58,7 @@ export const COMPONENTS: Readonly<Record<string, string>> = {
   tabs: "Panels, one at a time.",
   textarea: "Several lines of text.",
   toaster: "Where toast() shows.",
+  tooltip: "A short label or hint on hover and keyboard focus, grouped without a provider.",
 };
 
 /** Files that components share, by path. A shared file with no line here stops the build. */
