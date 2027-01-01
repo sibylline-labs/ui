@@ -4,17 +4,31 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
   Dialog,
   DialogClose,
   Disclosure,
   Ledger,
   LedgerRow,
   MetricStrip,
+  Popover,
+  PopoverArrow,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
   Seal,
   Sheet,
   Status,
+  Tooltip,
+  TooltipArrow,
+  TooltipContent,
+  TooltipShortcut,
+  TooltipTrigger,
 } from "@sibylline-labs/ui";
-import { ShieldCheck } from "lucide-react";
+import { Bookmark, Info, ShieldCheck } from "lucide-react";
 import { Section, Specimen, Specimens } from "./specimen.tsx";
 
 const TAKINGS = [
@@ -151,6 +165,76 @@ export const Surfaces = () => (
               </Ledger>
             </div>
           </Sheet>
+        </div>
+      </Specimen>
+      <Specimen of="popover">
+        <div className="flex flex-wrap gap-3">
+          <Popover>
+            <PopoverTrigger render={<Button>Seat options</Button>} />
+            <PopoverContent align="start">
+              <PopoverArrow />
+              <PopoverHeader>
+                <PopoverTitle>Seat preferences</PopoverTitle>
+                <PopoverDescription>Applied when the operator allocates your coach.</PopoverDescription>
+              </PopoverHeader>
+              <div className="grid gap-3">
+                <Checkbox label="Quiet coach" defaultChecked />
+                <Checkbox label="Window seat" />
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <PopoverClose render={<Button variant="primary" size="sm">Save</Button>} />
+                <PopoverClose render={<Button variant="ghost" size="sm">Close</Button>} />
+              </div>
+            </PopoverContent>
+          </Popover>
+          <Popover>
+            <PopoverTrigger render={<Button variant="ghost">Fare rules</Button>} />
+            <PopoverContent side="top" align="start">
+              <PopoverHeader>
+                <PopoverTitle>Off-Peak Return</PopoverTitle>
+                <PopoverDescription>Valid on any off-peak service for one month.</PopoverDescription>
+              </PopoverHeader>
+              <p className="type-ui text-ink-2">Break of journey is permitted on both legs. Refundable up to 28 days after expiry.</p>
+              <div>
+                <PopoverClose render={<Button size="sm">Done</Button>} />
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </Specimen>
+      <Specimen of="tooltip">
+        <div className="flex flex-wrap items-center gap-3">
+          <Tooltip shortcut="mod+s">
+            <TooltipTrigger
+              render={
+                <Button variant="secondary" size="icon" aria-label="Save journey">
+                  <Bookmark aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent>
+              <TooltipArrow />
+              Save journey
+              <TooltipShortcut />
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger render={<Button variant="secondary">Export receipt</Button>} />
+            <TooltipContent side="bottom">Downloads a PDF copy of this ticket</TooltipContent>
+          </Tooltip>
+          <Tooltip toggleable>
+            <TooltipTrigger
+              render={
+                <Button variant="ghost" size="icon" aria-label="About hold time">
+                  <Info aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent>
+              <TooltipArrow />
+              Fares are held for 15 minutes while you pay.
+            </TooltipContent>
+          </Tooltip>
         </div>
       </Specimen>
     </Specimens>
