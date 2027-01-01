@@ -49,7 +49,7 @@ const Showcase = () => (
           <code>{INSTALL}</code>
         </pre>
         <div>
-          <CopyButton text={INSTALL}>Copy</CopyButton>
+          <CopyButton text={INSTALL} aria-label="Copy install command">Copy</CopyButton>
         </div>
       </div>
       <Actions />

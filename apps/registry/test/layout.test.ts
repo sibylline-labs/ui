@@ -702,6 +702,117 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await close(page);
   }, SLOW);
 
+  // admits: integration: computed accessible name, axe label-content-name-mismatch, CSS Grid width stability across skin fonts and single role=status exposure exist only in a real browser.
+  test.concurrent("the copy button keeps its accessible name, width and single announcement across skins", async () => {
+    const page = await open("desktop");
+    const cases = [
+      {
+        host: page.locator("[data-specimen=copy-button]"),
+        expectedText: "bunx shadcn add @sibylline-labs/button",
+        names: { idle: "Copy command", done: "Copied", refused: "Not allowed" },
+        visible: { idle: "Copy command", done: "Copied", refused: "Not allowed" },
+      },
+      {
+        host: page.locator("#install + div"),
+        expectedText: "bunx shadcn add https://ui.sibylline.group/r/tokens.json",
+        names: { idle: "Copy install command", done: "Copied, Copy install command", refused: "Not allowed, Copy install command" },
+        visible: { idle: "Copy", done: "Copied", refused: "Not allowed" },
+      },
+    ] as const;
+
+    const verify = async (
+      host: ReturnType<Page["locator"]>,
+      expectedName: string,
+      expectedVisible: string,
+      expectedStatus: string,
+      expectedBox: { readonly width: number; readonly height: number },
+    ): Promise<void> => {
+      const button = host.getByRole("button");
+      const status = host.getByRole("status");
+      expect(await host.getByRole("button", { name: expectedName, exact: true }).count()).toBe(1);
+      expect(await button.getAttribute("aria-live")).toBeNull();
+      expect(await button.locator("[aria-live], [role=status]").count()).toBe(0);
+      expect(await status.count()).toBe(1);
+      expect(await status.textContent()).toBe(expectedStatus);
+      const box = await button.boundingBox();
+      expect(box).not.toBeNull();
+      expect(Math.abs((box?.width ?? 0) - expectedBox.width)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((box?.height ?? 0) - expectedBox.height)).toBeLessThanOrEqual(0.5);
+      const activeFaces = await button.locator(":scope > span > span").evaluateAll((spans) =>
+        spans
+          .filter((span) => getComputedStyle(span).visibility === "visible")
+          .map((span) => ({ text: span.textContent, ariaHidden: span.getAttribute("aria-hidden") })),
+      );
+      expect(activeFaces).toEqual([{ text: expectedVisible, ariaHidden: null }]);
+      const hiddenFaces = await button.locator(":scope > span > span").evaluateAll((spans) =>
+        spans
+          .filter((span) => getComputedStyle(span).visibility !== "visible")
+          .map((span) => span.getAttribute("aria-hidden")),
+      );
+      expect(hiddenFaces).toEqual(["true", "true"]);
+      expect(await axeDefects(page)).toEqual([]);
+      // Confirm the 2.4s timer did not expire mid-audit.
+      expect(await status.textContent()).toBe(expectedStatus);
+    };
+
+    const idleBoxes = new Map<string, { readonly width: number; readonly height: number }>();
+    for (const skin of SKIN_NAMES) {
+      await wear(page, skin);
+      for (const [index, item] of cases.entries()) {
+        const box = await item.host.getByRole("button").boundingBox();
+        if (!box) throw new Error(`missing CopyButton bounding box in ${skin}`);
+        const size = { width: box.width, height: box.height };
+        idleBoxes.set(`${skin}:${index}`, size);
+        await verify(item.host, item.names.idle, item.visible.idle, "", size);
+      }
+    }
+
+    for (const skin of SKIN_NAMES) {
+      await wear(page, skin);
+      for (const [index, item] of cases.entries()) {
+        await item.host.getByRole("button").click();
+        await item.host.getByRole("status").filter({ hasText: "Copied" }).waitFor();
+        await settle(page);
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(item.expectedText);
+        const size = idleBoxes.get(`${skin}:${index}`);
+        if (!size) throw new Error(`missing idle box for ${skin}:${index}`);
+        await verify(item.host, item.names.done, item.visible.done, "Copied", size);
+      }
+    }
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new DOMException("Not allowed", "NotAllowedError")) },
+      });
+    });
+
+    for (const skin of SKIN_NAMES) {
+      await wear(page, skin);
+      for (const [index, item] of cases.entries()) {
+        await item.host.getByRole("button").click();
+        await item.host.getByRole("status").filter({ hasText: "Not allowed" }).waitFor();
+        await settle(page);
+        const size = idleBoxes.get(`${skin}:${index}`);
+        if (!size) throw new Error(`missing idle box for ${skin}:${index}`);
+        await verify(item.host, item.names.refused, item.visible.refused, "Not allowed", size);
+      }
+    }
+
+    // Confirm the 2.4s reset timer returns both buttons cleanly to idle with empty status and stable dimensions.
+    const lastSkin = SKIN_NAMES.at(-1);
+    if (!lastSkin) throw new Error("missing skin");
+    for (const [index, item] of cases.entries()) {
+      await item.host.getByRole("button", { name: item.names.idle, exact: true }).waitFor({ timeout: 5000 });
+      await settle(page);
+      const size = idleBoxes.get(`${lastSkin}:${index}`);
+      if (!size) throw new Error(`missing idle box for ${lastSkin}:${index}`);
+      await verify(item.host, item.names.idle, item.visible.idle, "", size);
+    }
+
+    await close(page);
+  }, SLOW);
+
   // admits: integration: CSS :hover specificity against data-checked, skin token resolution and painted WCAG contrast exist only in a browser.
   test.concurrent("a hovered selected segment keeps segment-ink contrast in every skin", async () => {
     const page = await open("desktop");
