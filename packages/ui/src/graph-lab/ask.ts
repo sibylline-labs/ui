@@ -114,6 +114,11 @@ export function reachable(reach: Reach, opts: { without?: string; cut?: Readonly
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const TYPE_VERB_PLURAL: Readonly<Record<keyof typeof TYPE_WORD, string>> = {
+  calls: "call",
+  reads: "read",
+};
+
 function estate(ctx: AskContext): Section[] {
   const { idx, scene } = ctx;
   const ids = [...scene.reach.depth.keys()];
@@ -188,11 +193,13 @@ function hopRows(ctx: AskContext, side: 1 | -1): Row[] {
   const rows: Row[] = [...groups].map(([key, es]) => {
     const [type, kind] = key.split("|") as [LabEdge["type"], NodeKind];
     const others = es.map((e) => (side === 1 ? e.to : e.from));
+    const singular = others.length === 1;
     const verb = capital(TYPE_WORD[type]);
-    const noun = others.length === 1 ? KIND_WORD[kind] : KIND_PLURAL[kind];
+    const noun = singular ? KIND_WORD[kind] : KIND_PLURAL[kind];
+    const incomingVerb = singular ? TYPE_WORD[type] : TYPE_VERB_PLURAL[type];
     return {
       id: `hop1:${side}:${key}`,
-      text: side === 1 ? `${verb} ${noun}` : `${asLabel(noun)} ${TYPE_WORD[type]} it`,
+      text: side === 1 ? `${verb} ${noun}` : `${asLabel(noun)} ${incomingVerb} it`,
       detail: list(es.map((e) => `${nameOf(idx, side === 1 ? e.to : e.from)}${e.via ? ` (${e.via})` : ""}`)),
       tone: kind === "secret" ? "warn" : "neutral",
       figure: String(others.length),
