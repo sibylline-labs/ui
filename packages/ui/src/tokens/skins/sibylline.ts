@@ -101,6 +101,7 @@ const paper = {
 
 export const sibylline = {
   label: SKIN_LABELS.sibylline,
+  palette,
   marks: { primary: palette.lime, secondary: palette["lime-bright"], alert: palette.coral },
   /** Deep teal, so a dark page is still ours. Night stays for a terminal or a toast that lies on it. */
   dark: "band",

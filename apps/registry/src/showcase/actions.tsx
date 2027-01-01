@@ -44,6 +44,9 @@ export function Actions() {
               Continue
             </Button>
             <Button disabled>Go back</Button>
+            <Button variant="primary" pending>
+              Saving
+            </Button>
             <Button onClick={wait}>Check again</Button>
             <Button size="sm">Small</Button>
             <Button size="icon" aria-label="Settings">

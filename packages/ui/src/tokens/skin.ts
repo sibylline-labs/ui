@@ -75,8 +75,13 @@ export interface Shape {
   readonly "eyebrow-case": "uppercase" | "none";
 }
 
-export interface Skin {
+/** A skin's named raw colours, for artwork and renderers that no CSS register reaches. */
+export type ColorPalette = Readonly<Record<string, string>>;
+
+export interface Skin<Colours extends ColorPalette = ColorPalette> {
   readonly label: string;
+  /** Named raw colours of this skin, for artwork that no register reaches. Components read register tokens instead. */
+  readonly palette: Colours;
   /** Brand colours for marks and fills. They reach CSS as `--mark-*` and never as a text colour. */
   readonly marks: Readonly<Record<"primary" | "secondary" | "alert", string>>;
   readonly registers: Readonly<Record<RegisterName, Register>>;

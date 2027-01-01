@@ -1,4 +1,4 @@
-import { Button, Checkbox, Combobox, Field, FieldAction, FieldRow, Input, Select, Switch, Textarea } from "@sibylline-labs/ui";
+import { Button, Checkbox, Combobox, Field, FieldAction, FieldRow, Input, RadioGroup, Select, Switch, Textarea } from "@sibylline-labs/ui";
 import { Section, Specimen, Specimens } from "./specimen.tsx";
 import { STATIONS } from "./stations.ts";
 
@@ -7,6 +7,12 @@ const CLASSES = [
   { value: "first", label: "First", hint: "+£34.00" },
   { value: "sleeper", label: "Sleeper", hint: "+£80.00" },
   { value: "motorail", label: "Motorail", disabled: true },
+] as const;
+
+const DELIVERY = [
+  { value: "mobile", label: "Mobile ticket in the app", description: "Saved to your wallet and works offline at the barrier.", hint: "Free" },
+  { value: "collect", label: "Collect at the station", description: "Print at any ticket machine with the card you paid with.", hint: "Free" },
+  { value: "post", label: "First-class post", description: "Too close to departure for this journey.", hint: "+£3.50", disabled: true },
 ] as const;
 
 export const Fields = () => (
@@ -68,6 +74,11 @@ export const Fields = () => (
           <Switch label="Platform alerts" />
           <Switch label="Seat offers" disabled />
         </div>
+      </Specimen>
+      <Specimen of="radio-group">
+        <Field label="Ticket delivery" description="Choose how you want to travel.">
+          <RadioGroup name="delivery" defaultValue="mobile" options={DELIVERY} />
+        </Field>
       </Specimen>
     </Specimens>
   </Section>

@@ -11,7 +11,7 @@ export interface FieldProps extends Omit<Styled<ComponentProps<typeof UiField>>,
   readonly description?: string;
   /** What is wrong, from your own check or your server. The browser's own message shows without it. */
   readonly error?: string | undefined;
-  /** One control: `Input`, `Textarea`, `Select`, `Combobox` or `SegmentedControl`. */
+  /** One control: `Input`, `Textarea`, `Select`, `Combobox`, `SegmentedControl` or `RadioGroup`. */
   readonly children: ReactNode;
 }
 

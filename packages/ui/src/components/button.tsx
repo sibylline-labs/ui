@@ -10,9 +10,9 @@ export const buttonVariants = cva(
   [
     "relative inline-flex max-w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-sm border",
     "type-control text-center no-underline select-none [&_svg]:size-[1.125em] [&_svg]:shrink-0",
-    "transition-[background-color,border-color,color,translate] duration-(--time-press) ease-out active:translate-y-px",
-    "data-disabled:pointer-events-none data-disabled:shadow-none",
-    // A press whose handler returned a promise. The label keeps its strength and its place, and a rule runs under it.
+    "transition-[background-color,border-color,color,translate] duration-(--time-press) ease-out not-data-pending:active:translate-y-px",
+    "not-data-pending:data-disabled:pointer-events-none not-data-pending:data-disabled:shadow-none",
+    // Pending, from `pending` or a handler that returned a promise. The label keeps its strength and its place, and a rule runs under it.
     "data-pending:cursor-wait data-pending:after:absolute data-pending:after:inset-x-3 data-pending:after:bottom-1 data-pending:after:h-0.5 data-pending:after:bg-current motion-safe:data-pending:after:animate-pulse",
   ],
   {
@@ -20,12 +20,13 @@ export const buttonVariants = cva(
       variant: {
         /** The action that matters. One to a view. */
         primary:
-          "border-transparent bg-action text-action-ink shadow-action hover:bg-action-hover hover:text-action-ink-hover data-disabled:bg-action-off data-disabled:text-ink-3",
+          "border-transparent bg-action text-action-ink shadow-action not-data-pending:hover:bg-action-hover not-data-pending:hover:text-action-ink-hover not-data-pending:data-disabled:bg-action-off not-data-pending:data-disabled:text-ink-3",
         secondary:
-          "border-action-line bg-action-2 text-ink shadow-action-2 hover:border-ink hover:bg-ink hover:text-ground data-disabled:border-hairline data-disabled:bg-transparent data-disabled:text-ink-3",
-        ghost: "border-transparent text-ink-2 hover:bg-sunken hover:text-ink data-disabled:text-ink-3",
+          "border-action-line bg-action-2 text-ink shadow-action-2 not-data-pending:hover:border-ink not-data-pending:hover:bg-ink not-data-pending:hover:text-ground not-data-pending:data-disabled:border-hairline not-data-pending:data-disabled:bg-transparent not-data-pending:data-disabled:text-ink-3",
+        ghost:
+          "border-transparent text-ink-2 not-data-pending:hover:bg-sunken not-data-pending:hover:text-ink not-data-pending:data-disabled:text-ink-3",
         danger:
-          "border-danger text-danger hover:border-notice hover:bg-notice hover:text-notice-ink data-disabled:border-hairline data-disabled:text-ink-3",
+          "border-danger text-danger not-data-pending:hover:border-notice not-data-pending:hover:bg-notice not-data-pending:hover:text-notice-ink not-data-pending:data-disabled:border-hairline not-data-pending:data-disabled:text-ink-3",
       },
       size: {
         sm: "min-h-9 px-3 py-1.5 text-ui font-semibold",
@@ -39,9 +40,22 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = Styled<ComponentProps<typeof UiButton>> & VariantProps<typeof buttonVariants>;
+export type ButtonProps = Styled<ComponentProps<typeof UiButton>> &
+  VariantProps<typeof buttonVariants> & {
+    /**
+     * Marks the button busy when something outside its `onClick` owns the work, such as a form submission.
+     * Keeps focus, sets `aria-busy` and `data-pending`, and refuses presses or submits until cleared.
+     */
+    readonly pending?: boolean | undefined;
+  };
 
-/** When `onClick` returns a promise the button is pending until it settles, and takes no second press. */
-export const Button = ({ variant, size, className, ...props }: ButtonProps) => (
-  <UiButton {...props} className={cn(buttonVariants({ variant, size }), className)} />
+/** Pending while `pending` is true or while a promise `onClick` returned runs; keeps focus and takes no second press or submit. */
+export const Button = ({ variant, size, pending = false, disabled, focusableWhenDisabled, className, ...props }: ButtonProps) => (
+  <UiButton
+    {...props}
+    disabled={Boolean(disabled) || pending}
+    focusableWhenDisabled={Boolean(focusableWhenDisabled) || pending}
+    {...(pending ? { "aria-busy": true, "data-pending": "" } : {})}
+    className={cn(buttonVariants({ variant, size }), className)}
+  />
 );

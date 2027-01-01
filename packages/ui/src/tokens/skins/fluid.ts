@@ -6,6 +6,8 @@ import type { Skin } from "../skin.ts";
 import { SKIN_LABELS } from "./names.ts";
 import { palette, sibylline } from "./sibylline.ts";
 
+export { palette };
+
 const { paper, bone, band } = sibylline.registers;
 const ledger = { segment: palette.forest, "segment-ink": palette.sheet } as const;
 
