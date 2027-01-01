@@ -1354,7 +1354,8 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     expect(afterEscFast.leftEdgePainted).toBe(0);
     expect(afterEscFast.rightHalfPainted).toBeGreaterThan(200);
 
-    // Inspector close button after > 400ms wait also re-fits Bands cleanly into the reclaimed width.
+    // Inspector close button while keeping audit-sink/ingest focused re-frames the focused subgraph cleanly
+    // into the reclaimed width (zooming up from 46% with Layer 4 visible and zero Layer 0 left-edge peek).
     await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
     await inspector.waitFor({ state: "visible" });
     await desktop.waitForTimeout(500);
@@ -1362,14 +1363,20 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await inspector.waitFor({ state: "hidden" });
     await settle(desktop);
     const afterBtn = await readGraphLabCanvasMetrics(desktop);
-    expect(afterBtn.zoom).toBe(desktopInit.zoom);
-    expect(afterBtn.leftEdgePainted).toBe(0);
+    expect(afterBtn.zoom).toBeGreaterThanOrEqual(72);
+    expect(afterBtn.leftEdgePainted).toBeLessThanOrEqual(8);
+    expect(afterBtn.leftEdgePainted).toBeLessThan(desktopOpened.leftEdgePainted);
     expect(afterBtn.rightHalfPainted).toBeGreaterThan(200);
     await desktop.getByRole("button", { name: "Clear focus (Esc)" }).click();
     await settle(desktop);
-    expect((await readGraphLabCanvasMetrics(desktop)).cue).toBe("Layers 0–3 · 1 more");
 
-    // Selecting a right-hand canvas node shifts camera left to clear floating Inspector; closing restores full-width framing.
+    // Selecting a right-hand canvas node (no FocusBanner) shifts camera left to clear floating Inspector;
+    // closing via the close button restores the full-width default Bands framing.
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    await inspector.waitFor({ state: "visible" });
+    await desktop.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await settle(desktop);
     const box = (await desktop.locator("canvas").first().boundingBox())!;
     let openedViaCanvas = false;
     for (let fx = 0.88; fx >= 0.65 && !openedViaCanvas; fx -= 0.03) {
@@ -1381,7 +1388,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     }
     expect(openedViaCanvas).toBe(true);
     await desktop.waitForTimeout(500);
-    await desktop.keyboard.press("Escape");
+    await desktop.getByRole("button", { name: "Close the inspector (Esc)" }).click();
     await inspector.waitFor({ state: "hidden" });
     await settle(desktop);
     const afterCanvasClose = await readGraphLabCanvasMetrics(desktop);

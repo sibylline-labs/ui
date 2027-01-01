@@ -910,6 +910,37 @@ describe("graph-lab", () => {
     startCameraGlide(camReduced, desktopTarget, 1000, true, 280);
     expect(camReduced.anim).toBeNull();
     expect(camReduced.view).toEqual(desktopTarget);
+
+    // Closing via the close button while keeping a Layer 4 Ask row focused re-frames all focused nodes
+    // across the reclaimed desktop width without pushing Layer 4 off-screen or peeking Layer 0 on the left.
+    const focusedClose = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1280,
+      canvasWidth: 960,
+      canvasHeight: 726,
+      layout,
+      focusNodeIds: focusIds,
+    })!;
+    expect(focusedClose.k).toBeGreaterThanOrEqual(0.72);
+    for (const box of focusBoxes) {
+      expect(focusedClose.x + (box.x - box.w / 2) * focusedClose.k).toBeGreaterThanOrEqual(20);
+      expect(focusedClose.x + (box.x + box.w / 2) * focusedClose.k).toBeLessThanOrEqual(940);
+    }
+    const col0RightAfterFocusedClose = focusedClose.x + (cols[0]!.x + cols[0]!.width / 2) * focusedClose.k;
+    expect(col0RightAfterFocusedClose).toBeLessThanOrEqual(-1);
+
+    // When all focused nodes already fit inside the default full-width Bands framing (e.g. 1600px 2xl), use full fit.
+    const wideFocusedClose = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1600,
+      canvasWidth: 1280,
+      canvasHeight: 786,
+      layout,
+      focusNodeIds: focusIds,
+    });
+    expect(wideFocusedClose).toEqual(fitViewForBounds(layout.bounds, 1280, 786, "bands", 28, 0, layout.guides));
   });
 
   // admits: algorithmic: breakpoint threshold branching at 1023 vs 1024px, state-transition gating, and horizontal centering arithmetic across layout kinds cannot be held by types or lint.

@@ -236,6 +236,7 @@ export type CanvasEngineInput = {
   readonly fitKey: string;
   readonly fitSignal: number;
   readonly focusRequest: FocusRequest | null;
+  readonly focusBanner?: { readonly nodeIds: readonly string[] } | null | undefined;
   readonly highlight: Highlight;
   readonly inspectorOpen: boolean;
   readonly cut: ReadonlySet<string> | null;
@@ -347,6 +348,7 @@ function useCanvasLifecycle(
     }
 
     const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
+    const focusNodeIds = input.focusBanner?.nodeIds;
     if (inspectorClosed) {
       const rect = containerRef.current?.getBoundingClientRect();
       const w = rect && rect.width > 0 ? rect.width : size.w;
@@ -358,6 +360,7 @@ function useCanvasLifecycle(
         canvasWidth: w,
         canvasHeight: h,
         layout: input.layout,
+        focusNodeIds,
       });
       if (target) {
         rt.inspectorCloseRefit = { untilMs: now + 400, w, h };
@@ -379,6 +382,7 @@ function useCanvasLifecycle(
           canvasWidth: size.w,
           canvasHeight: size.h,
           layout: input.layout,
+          focusNodeIds,
         });
         if (target) {
           rt.inspectorCloseRefit = { untilMs: pending.untilMs, w: size.w, h: size.h };
@@ -387,7 +391,7 @@ function useCanvasLifecycle(
         }
       }
     }
-  }, [containerRef, getRt, input.fitKey, input.fitSignal, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+  }, [containerRef, getRt, input.fitKey, input.fitSignal, input.focusBanner, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
 
   // Keep a selected node legible and clear of any floating inspector panel.
   useEffect(() => {

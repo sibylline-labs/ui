@@ -377,8 +377,50 @@ export type InspectorCloseRefitInput = {
   readonly canvasWidth: number;
   readonly canvasHeight: number;
   readonly layout: Layout;
+  readonly focusNodeIds?: readonly string[] | undefined;
   readonly pad?: number | undefined;
 };
+
+function boxesFitInView(boxes: readonly Box[], view: View, w: number, h: number, margin = 20): boolean {
+  for (const b of boxes) {
+    const left = view.x + (b.x - b.w / 2) * view.k;
+    const right = view.x + (b.x + b.w / 2) * view.k;
+    const top = view.y + (b.y - b.h / 2) * view.k;
+    const bottom = view.y + (b.y + b.h / 2) * view.k;
+    if (left < margin || right > w - margin || top < margin || bottom > h - margin) return false;
+  }
+  return true;
+}
+
+function clampOffscreenBandPeek(view: View, boxes: readonly Box[], guides: readonly Guide[], w: number, margin = 20): View {
+  const cols = sortedColumnGuides(guides);
+  if (cols.length < 2 || boxes.length === 0) return view;
+  let minBoxX = Number.POSITIVE_INFINITY;
+  let maxBoxX = Number.NEGATIVE_INFINITY;
+  for (const b of boxes) {
+    minBoxX = Math.min(minBoxX, b.x - b.w / 2);
+    maxBoxX = Math.max(maxBoxX, b.x + b.w / 2);
+  }
+  const minX = margin - minBoxX * view.k;
+  const maxX = w - margin - maxBoxX * view.k;
+  if (minX > maxX) return view;
+  let x = view.x;
+  for (const c of cols) {
+    const colLeftWorld = c.x - c.width / 2;
+    const colRightWorld = c.x + c.width / 2;
+    const cLeft = x + colLeftWorld * view.k;
+    const cRight = x + colRightWorld * view.k;
+    if (cLeft < 0 && cRight > -2 && colRightWorld < minBoxX) {
+      const pushLeft = -2 - colRightWorld * view.k;
+      if (pushLeft >= minX) x = Math.min(x, pushLeft);
+    }
+    if (cRight > w && cLeft < w + 2 && colLeftWorld > maxBoxX) {
+      const pushRight = w + 2 - colLeftWorld * view.k;
+      if (pushRight <= maxX) x = Math.max(x, pushRight);
+    }
+  }
+  return { ...view, x };
+}
 
 export function floatingInspectorInset(inspectorOpen: boolean): number {
   return inspectorOpen && typeof window !== "undefined" && window.innerWidth >= DESKTOP_INSPECTOR_MIN_W && window.innerWidth < DOCKED_INSPECTOR_MIN_W ? 372 : 0;
@@ -387,10 +429,22 @@ export function floatingInspectorInset(inspectorOpen: boolean): number {
 /**
  * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
  * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
+ * When an explicit focus selection remains active and extends past the default full-width view,
+ * re-frame the focused subgraph across the reclaimed width without peeking off-screen band borders.
  */
 export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View | null {
   if (!input.wasInspectorOpen || input.inspectorOpen) return null;
   if (input.viewportWidth < DESKTOP_INSPECTOR_MIN_W) return null;
   if (input.canvasWidth <= 0 || input.canvasHeight <= 0) return null;
-  return fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides);
+  const full = fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides);
+  if (!input.focusNodeIds || input.focusNodeIds.length === 0) return full;
+  const focusBoxes: Box[] = [];
+  for (const id of input.focusNodeIds) {
+    const box = input.layout.boxes.get(id);
+    if (box) focusBoxes.push(box);
+  }
+  if (focusBoxes.length === 0 || boxesFitInView(focusBoxes, full, input.canvasWidth, input.canvasHeight)) return full;
+  const framed = frameBoxesView(focusBoxes, input.canvasWidth, input.canvasHeight, 1.25, 0);
+  if (!framed) return full;
+  return input.layout.kind === "bands" ? clampOffscreenBandPeek(framed, focusBoxes, input.layout.guides, input.canvasWidth) : framed;
 }
