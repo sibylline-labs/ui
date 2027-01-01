@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { llmsResponse } from "../src/llms.ts";
 import { registryResponse } from "../src/registry.ts";
 
 const get = (path: string, method = "GET") => registryResponse(new Request(`https://ui.test${path}`, { method }));
@@ -64,10 +65,11 @@ test("the fonts item carries every face's bytes and each licence", async () => {
 // admits: integration: a command under a name we do not own installs whatever its owner puts there, and prose, JSON and JSX all print it.
 test("every install command names @sibylline-labs, in what we ship and in what we serve", async () => {
   const root = join(import.meta.dir, "../../..");
-  const shipped = ["*.md", "packages/ui/*.md", "packages/ui/src/**/*.{ts,tsx,css,md}", "apps/registry/src/**/*.{ts,tsx,json}", "apps/registry/scripts/*.ts"];
+  const shipped = ["*.md", "packages/ui/*.md", "packages/ui/src/**/*.{ts,tsx,css,md}", "apps/registry/src/**/*.{ts,tsx,json,txt}", "apps/registry/scripts/*.ts"];
   const paths = shipped.flatMap((glob) => [...new Bun.Glob(glob).scanSync(root)]);
   expect(paths).toContain("README.md");
   expect(paths).toContain("apps/registry/src/showcase/actions.tsx");
+  expect(paths).toContain("apps/registry/src/llms.gen.txt");
   // The alias on its own, as `components.json` writes it, or with an item after it.
   const unowned = /@sibylline(?![\w-])/;
   expect(paths.filter((path) => unowned.test(readFileSync(join(root, path), "utf8")))).toEqual([]);
@@ -76,4 +78,21 @@ test("every install command names @sibylline-labs, in what we ship and in what w
   for (const one of items) expect(JSON.stringify(await item(one.name))).not.toMatch(unowned);
   expect(readFileSync(join(root, "README.md"), "utf8")).toContain('"@sibylline-labs": "https://ui.sibylline.group/r/{name}.json"');
   for (const added of ["command-palette", "sibylline-command"]) expect((await item(added)).files[0].content).toContain("rankCommands");
+});
+
+// admits: integration: the shadcn registry index and /llms.txt are generated separately, so a missing component in /llms.txt leaves agents blind to it.
+test("every registry UI component is listed in /llms.txt with its install URL", async () => {
+  const reply = llmsResponse(new Request("https://ui.test/llms.txt"));
+  if (!reply) throw new Error("llmsResponse left /llms.txt unhandled");
+  expect(reply.status).toBe(200);
+  expect(reply.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+  expect(reply.headers.get("access-control-allow-origin")).toBe("*");
+  const body = await reply.text();
+  const { items } = await item("registry");
+  const uiItems = items.filter((one: { type: string }) => one.type === "registry:ui");
+  expect(uiItems.length).toBeGreaterThan(4);
+  for (const { name } of uiItems) {
+    expect(body).toContain(`\`${name}\``);
+    expect(body).toContain(`https://ui.sibylline.group/r/${name}.json`);
+  }
 });
