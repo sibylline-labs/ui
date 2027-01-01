@@ -12,6 +12,7 @@ export type LayoutKind = "bands" | "radial" | "web";
 
 export type Point = { readonly x: number; readonly y: number };
 export type Box = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+export type BandRect = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 export type Label = { readonly angle: number; readonly anchor: "start" | "end" };
 
 export type Guide =
@@ -20,6 +21,20 @@ export type Guide =
 
 export type ColumnGuide = Extract<Guide, { readonly kind: "column" }>;
 export type RingGuide = Extract<Guide, { readonly kind: "ring" }>;
+
+/** Horizontal world-space padding kept between the widest Bands card and its column container border. */
+export const BAND_PAD_X = 26;
+
+/** Outset of interactive focus, hover, and blast-radius halos painted around a node card. */
+export const CARD_HALO_OUTSET = 4;
+
+/**
+ * World-space top-left rectangle painted for a Bands layer column container (`drawGuides()`),
+ * shared by layout bounds, Canvas 2D rendering, and geometry containment tests.
+ */
+export function columnBandRect(g: ColumnGuide): BandRect {
+  return { x: g.x - g.width / 2, y: g.top - 14, w: g.width, h: g.bottom - g.top + 24 };
+}
 
 /**
  * World-space bounding box of a band column's eyebrow heading (`LAYER N · count`), sized for the
@@ -65,21 +80,35 @@ const SERVICE_H = 34;
 const LEAF_H = 26;
 
 /**
- * Character-class width estimate tuned for DM Sans so all-caps secret/config names (which are
- * ~32% wider than lowercase) never overflow their card bounds.
+ * Character-class width estimate calibrated against measured DM Sans and Arial glyph metrics so
+ * uppercase/underscore identifiers neither truncate in any skin nor inflate with wide blank tails.
  */
 const nameWidth = (name: string, letter: number): number =>
   [...name].reduce(
     (sum, char) =>
       sum +
       letter *
-        (/[MW]/.test(char) ? 1.52 : /[mw]/.test(char) ? 1.38 : /[A-Z]/.test(char) ? 1.32 : /[_0-9]/.test(char) ? 1.15 : /[ijlft1]/.test(char) ? 0.65 : 1),
+        (/[MW]/.test(char)
+          ? 1.66
+          : /[mw]/.test(char)
+            ? 1.54
+            : /[IJ]/.test(char)
+              ? 0.74
+              : /[A-Z]/.test(char)
+                ? 1.28
+                : char === "_"
+                  ? 1.24
+                  : /[0-9]/.test(char)
+                    ? 1.06
+                    : /[ijlft1/.-]/.test(char)
+                      ? 0.62
+                      : 1),
     0,
   );
 
 export function pillSize(n: SceneNode): { w: number; h: number } {
   const service = n.kind === "svc";
-  const text = nameWidth(n.name, service ? 7.6 : 6.8) + (service ? 48 : 40) + (n.fold ? 18 : 0);
+  const text = nameWidth(n.name, service ? 7.3 : 6.3) + (service ? 46 : 40) + (n.fold ? 18 : 0);
   return {
     w: Math.round(Math.min(service ? 264 : 248, Math.max(service ? 120 : 84, text))),
     h: service ? SERVICE_H : LEAF_H,
@@ -168,7 +197,6 @@ const byKindName = (a: SceneNode, b: SceneNode) =>
 const WRAP_GAP = 18;
 const ROW_GAP = 8;
 const SERVICE_BREAK = 10;
-const BAND_PAD_X = 14;
 
 function stackColumn(list: readonly SceneNode[], size: ReadonlyMap<string, { w: number; h: number }>, y: Map<string, number>): void {
   let total = 0;
@@ -461,11 +489,12 @@ function bands(scene: Scene): Layout {
     const subWidths: number[] = [];
     for (let s = 0; s < subs; s++) {
       const part = list.slice(s * perSub, (s + 1) * perSub);
+      if (part.length === 0) continue;
       parts.push(part);
       subWidths.push(Math.max(104, ...part.map((n) => size.get(n.id)?.w ?? 104)));
     }
-    const total = subWidths.reduce((sum, w) => sum + w, 0) + Math.max(0, subs - 1) * WRAP_GAP;
-    colMeta.set(k, { subs, parts, subWidths, total });
+    const total = subWidths.reduce((sum, w) => sum + w, 0) + Math.max(0, subWidths.length - 1) * WRAP_GAP;
+    colMeta.set(k, { subs: parts.length, parts, subWidths, total });
   }
   const xOf = new Map<number, number>();
   const rootKey = keys.includes(0) ? 0 : (keys[0] ?? 0);
@@ -527,9 +556,10 @@ function bands(scene: Scene): Layout {
   const { routes, extraPoints } = routeBands(scene, boxes, top - 28, bottom + 20, headingBoxes);
   const guidePoints: Point[] = [];
   for (const g of columnGuides) {
+    const rect = columnBandRect(g);
     guidePoints.push(
-      { x: g.x - g.width / 2, y: g.top - 46 },
-      { x: g.x + g.width / 2, y: g.bottom + 14 },
+      { x: rect.x, y: g.top - 46 },
+      { x: rect.x + rect.w, y: rect.y + rect.h + 4 },
     );
   }
 
