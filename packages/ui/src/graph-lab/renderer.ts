@@ -5,7 +5,7 @@
  * never overflow their card, caps all corner radii within the design system (`<= 10px`), and
  * renders dimmed silhouettes before active/hovered/selected nodes.
  */
-import { ringHeadingBox, type Box, type Layout, type Point, type RingGuide, type Route } from "./layout.ts";
+import { CARD_HALO_OUTSET, ringHeadingBox, type Box, type Layout, type Point, type RingGuide, type Route } from "./layout.ts";
 import type { Scene, SceneNode } from "./scene.ts";
 import { rectsIntersect, sampleRoute, type ViewportRect } from "./spatial.ts";
 import { easeSnap, type View } from "./camera.ts";
@@ -269,7 +269,14 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.fillStyle = pal.lostHalo;
     ctx.strokeStyle = pal.danger;
     ctx.lineWidth = 1.8;
-    roundRectPath(ctx, x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8, Math.min(10, rx + 2));
+    roundRectPath(
+      ctx,
+      x - w / 2 - CARD_HALO_OUTSET,
+      y - h / 2 - CARD_HALO_OUTSET,
+      w + CARD_HALO_OUTSET * 2,
+      h + CARD_HALO_OUTSET * 2,
+      Math.min(10, rx + 2),
+    );
     ctx.fill();
     ctx.stroke();
   }
@@ -277,7 +284,14 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.strokeStyle = flags.selected ? pal.accent : pal.ink2;
     ctx.lineWidth = flags.selected ? 2 : 1.4;
     if (flags.selected) ctx.setLineDash([5, 3]);
-    roundRectPath(ctx, x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8, Math.min(10, rx + 2));
+    roundRectPath(
+      ctx,
+      x - w / 2 - CARD_HALO_OUTSET,
+      y - h / 2 - CARD_HALO_OUTSET,
+      w + CARD_HALO_OUTSET * 2,
+      h + CARD_HALO_OUTSET * 2,
+      Math.min(10, rx + 2),
+    );
     ctx.stroke();
     ctx.setLineDash([]);
   }

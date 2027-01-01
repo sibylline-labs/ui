@@ -48,10 +48,14 @@ export { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx
 export { isTypingTarget } from "./keys.ts";
 export { GraphLab, type GraphLabCommandContext, type GraphLabProps, type LabSearch } from "./lab.tsx";
 export {
+  BAND_PAD_X,
+  CARD_HALO_OUTSET,
+  columnBandRect,
   columnHeadingBox,
   layoutScene,
   pillSize,
   ringHeadingBox,
+  type BandRect,
   type Box,
   type ColumnGuide,
   type Guide,

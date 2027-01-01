@@ -198,7 +198,8 @@ const readGraphLabCanvasMetrics = (page: Page) =>
         const lyEnd = Math.max(lyStart, Math.round((rect.height - 80) * dpr));
         for (let y = lyStart; y <= lyEnd; y += 2) {
           for (let x = 0; x <= lxEnd; x += 1) {
-            if (diffFromGround(x, y)) leftEdgePainted += 1;
+            // Require two vertically adjacent non-ground samples so isolated 1px drafting-grid dots at x=0..4 are ignored.
+            if (diffFromGround(x, y) && y + 2 <= lyEnd && diffFromGround(x, y + 2)) leftEdgePainted += 1;
           }
         }
         rightHalfPainted = 0;
@@ -276,6 +277,102 @@ const inspectGraphLabHeader = (page: Page) =>
       gapBeforeTele,
     };
   });
+
+type RecordedCanvasRect = { readonly minX: number; readonly maxX: number; readonly minY: number; readonly maxY: number };
+type RecordedBandsFrame = { readonly rects: readonly RecordedCanvasRect[]; readonly labels: readonly string[] };
+type BandsRecorderHost = {
+  resetGraphLabBandsFrames?: () => void;
+  flushGraphLabBandsFrame?: () => RecordedBandsFrame;
+};
+
+async function installGraphLabBandsRecorder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const origBegin = CanvasRenderingContext2D.prototype.beginPath;
+    const origMove = CanvasRenderingContext2D.prototype.moveTo;
+    const origLine = CanvasRenderingContext2D.prototype.lineTo;
+    const origQuad = CanvasRenderingContext2D.prototype.quadraticCurveTo;
+    const origFill = CanvasRenderingContext2D.prototype.fill;
+    const origFillText = CanvasRenderingContext2D.prototype.fillText;
+    let pts: [number, number][] = [];
+    let curRects: RecordedCanvasRect[] = [];
+    let curLabels: string[] = [];
+    const host = window as unknown as BandsRecorderHost;
+    host.resetGraphLabBandsFrames = () => {
+      curRects = [];
+      curLabels = [];
+    };
+    host.flushGraphLabBandsFrame = () => ({ rects: [...curRects], labels: [...curLabels] });
+
+    CanvasRenderingContext2D.prototype.beginPath = function (...args: unknown[]) {
+      pts = [];
+      return Reflect.apply(origBegin, this, args);
+    };
+    CanvasRenderingContext2D.prototype.moveTo = function (x, y) {
+      pts.push([x, y]);
+      return origMove.call(this, x, y);
+    };
+    CanvasRenderingContext2D.prototype.lineTo = function (x, y) {
+      pts.push([x, y]);
+      return origLine.call(this, x, y);
+    };
+    CanvasRenderingContext2D.prototype.quadraticCurveTo = function (cx, cy, x, y) {
+      pts.push([cx, cy], [x, y]);
+      return origQuad.call(this, cx, cy, x, y);
+    };
+    CanvasRenderingContext2D.prototype.fill = function (...args: unknown[]) {
+      const canvas = this.canvas;
+      // Record only the main GraphCanvas (exclude 176x108 minimap).
+      if (canvas.clientWidth > 220 && pts.length >= 4) {
+        const m = this.getTransform();
+        const dpr = window.devicePixelRatio || 1;
+        const mapped = pts.map(([x, y]) => [(m.a * x + m.c * y + m.e) / dpr, (m.b * x + m.d * y + m.f) / dpr] as const);
+        const xs = mapped.map((p) => p[0]);
+        const ys = mapped.map((p) => p[1]);
+        const rect = {
+          minX: Math.min(...xs),
+          maxX: Math.max(...xs),
+          minY: Math.min(...ys),
+          maxY: Math.max(...ys),
+        };
+        const w = rect.maxX - rect.minX;
+        const h = rect.maxY - rect.minY;
+        if (h > 120 && w > 60 && curRects.some((r) => r.maxY - r.minY <= 48)) {
+          curRects = [];
+          curLabels = [];
+        }
+        if (w >= 40 && h >= 12) curRects.push(rect);
+      }
+      return Reflect.apply(origFill, this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+      if (this.canvas.clientWidth > 220) curLabels.push(String(text));
+      return origFillText.call(this, text, x, y, ...rest);
+    };
+  });
+}
+
+async function verifyGraphLabBandsFrame(page: Page, expectedLabels: readonly string[]): Promise<void> {
+  const frame = await page.evaluate(() => (window as unknown as BandsRecorderHost).flushGraphLabBandsFrame?.() ?? { rects: [], labels: [] });
+  const columns = frame.rects.filter((r) => r.maxY - r.minY > 120);
+  const pills = frame.rects.filter((r) => r.maxY - r.minY <= 48 && r.maxX - r.minX >= 40);
+  expect(columns.length).toBeGreaterThanOrEqual(2);
+  expect(pills.length).toBeGreaterThanOrEqual(5);
+
+  for (const label of expectedLabels) {
+    expect(frame.labels).toContain(label);
+  }
+  // No showcase label should truncate with an ellipsis in Bands view.
+  expect(frame.labels.filter((l) => l.endsWith("…"))).toEqual([]);
+
+  for (const pill of pills) {
+    const host = columns.find((c) => pill.minX >= c.minX && pill.maxX <= c.maxX && pill.minY >= c.minY && pill.maxY <= c.maxY);
+    expect(host).toBeDefined();
+    if (host) {
+      expect(pill.minX - host.minX).toBeGreaterThanOrEqual(14);
+      expect(host.maxX - pill.maxX).toBeGreaterThanOrEqual(14);
+    }
+  }
+}
 
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
@@ -1626,5 +1723,49 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await settle(phone);
     expect(await audit(phone, "graph-lab-phone-controls")).toEqual({});
     await close(phone);
+  }, SLOW);
+
+  // admits: integration: live Chromium DM Sans & Arial ctx.measureText() widths, Canvas 2D path transforms, and responsive desktop/phone Bands column framing exist only in a real browser.
+  test.concurrent("graph-lab Bands pills fit their text cleanly and paint strictly inside grey layer column borders on desktop and phone across all skins", async () => {
+    if (!browser) throw new Error("no browser");
+
+    // 1. Desktop 1280x840 across all four skins (validates both DM Sans and Arial/govuk glyph fit).
+    const desktopCtx = await browser.newContext({ ...DESKTOP, reducedMotion: "reduce" });
+    const desktop = await desktopCtx.newPage();
+    try {
+      await installGraphLabBandsRecorder(desktop);
+      await desktop.goto(`${home()}graph-lab`, { waitUntil: "networkidle" });
+      await desktop.evaluate(() => document.fonts.ready);
+      await desktop.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(desktop);
+      const expectedDesktop = ["edge-gateway/public", "rate_limit_per_minute", "WEBHOOK_HMAC_KEY", "JWT_SIGNING_PRIVATE_KEY"];
+      await verifyGraphLabBandsFrame(desktop, expectedDesktop);
+      for (const skin of SKIN_NAMES.filter((s) => s !== "sibylline")) {
+        await desktop.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+        await wear(desktop, skin);
+        await verifyGraphLabBandsFrame(desktop, expectedDesktop);
+      }
+    } finally {
+      await desktopCtx.close();
+    }
+
+    // 2. Phone 375x812 initial Layers 0-1 and stepped Layers 2-3.
+    const phoneCtx = await browser.newContext({ ...PHONE, reducedMotion: "reduce" });
+    const phone = await phoneCtx.newPage();
+    try {
+      await installGraphLabBandsRecorder(phone);
+      await phone.goto(`${home()}graph-lab`, { waitUntil: "networkidle" });
+      await phone.evaluate(() => document.fonts.ready);
+      await phone.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(phone);
+      await verifyGraphLabBandsFrame(phone, ["edge-gateway/public", "rate_limit_per_minute", "webhook-ingest"]);
+
+      await phone.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+      await phone.getByRole("button", { name: "Next layer" }).click();
+      await settle(phone);
+      await verifyGraphLabBandsFrame(phone, ["WEBHOOK_HMAC_KEY", "JWT_SIGNING_PRIVATE_KEY", "auth-broker"]);
+    } finally {
+      await phoneCtx.close();
+    }
   }, SLOW);
 });

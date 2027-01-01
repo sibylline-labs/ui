@@ -2,7 +2,7 @@
  * Scene preparation, semantic seam encoding, drafting grid, and layout guides for the Graph Lab
  * Canvas 2D renderer.
  */
-import type { Box, Layout, Route } from "./layout.ts";
+import { columnBandRect, type Box, type Layout, type Route } from "./layout.ts";
 import type { EdgeType } from "./model.ts";
 import type { Scene, SceneEdge, SceneNode } from "./scene.ts";
 import { declarationsOf } from "./seam-inspector.ts";
@@ -231,17 +231,17 @@ export function drawGuides(ctx: CanvasRenderingContext2D, layout: Layout, view: 
         ctx.fillText(label, 0, -g.r);
       }
     } else {
-      const half = g.width / 2;
-      if (g.x + half < vp.minX || g.x - half > vp.maxX) continue;
+      const rect = columnBandRect(g);
+      if (rect.x + rect.w < vp.minX || rect.x > vp.maxX) continue;
       ctx.fillStyle = pal.columnTint;
-      const stroke = pal.hairline;
+      const stroke = pal.hairlineStrong;
       if (k < 0.25) {
-        ctx.fillRect(g.x - half, g.top - 14, g.width, g.bottom - g.top + 24);
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 1 / k;
-        ctx.strokeRect(g.x - half, g.top - 14, g.width, g.bottom - g.top + 24);
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
       } else {
-        roundRectPath(ctx, g.x - half, g.top - 14, g.width, g.bottom - g.top + 24, 10);
+        roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 10);
         ctx.fill();
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 1 / k;

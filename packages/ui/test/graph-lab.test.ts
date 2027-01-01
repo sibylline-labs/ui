@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   answer,
+  BAND_PAD_X,
   boundaryNodeCount,
   buildSpatialIndex,
+  CARD_HALO_OUTSET,
+  columnBandRect,
   columnHeadingBox,
   estateStats,
   fitFullBounds,
@@ -209,6 +212,25 @@ function denseFiveLayerGraph(): LabGraph {
     unplacedDrift: 0,
     sources: [],
   };
+}
+
+function assertAllBandsStrictlyEnclosed(layout: ReturnType<typeof layoutScene>): void {
+  const columns = layout.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+  expect(columns.length).toBeGreaterThanOrEqual(2);
+  const rects = columns.map(columnBandRect);
+  for (let i = 1; i < rects.length; i++) {
+    expect(rects[i]!.x).toBeGreaterThan(rects[i - 1]!.x + rects[i - 1]!.w);
+  }
+  for (const [, box] of layout.boxes) {
+    const matches = rects.filter(
+      (r) =>
+        box.x - box.w / 2 >= r.x + BAND_PAD_X - 0.01 &&
+        box.x + box.w / 2 <= r.x + r.w - BAND_PAD_X + 0.01 &&
+        box.y - box.h / 2 >= r.y + CARD_HALO_OUTSET + 1 &&
+        box.y + box.h / 2 <= r.y + r.h - (CARD_HALO_OUTSET + 1),
+    );
+    expect(matches.length).toBe(1);
+  }
 }
 
 describe("graph-lab", () => {
@@ -985,5 +1007,155 @@ describe("graph-lab", () => {
       const screenMidX = target!.x + midWorldX * target!.k;
       expect(Math.abs(screenMidX - 480)).toBeLessThan(0.5);
     }
+  });
+
+  // admits: algorithmic: multi-column horizontal padding arithmetic, uppercase-aware glyph-width summation, and camera projection screen-space margin checks across desktop/laptop/wide/phone cannot be held by TypeScript types or ast-grep.
+  test("bands layout keeps every long node pill, halo, and shadow strictly inside its columnBandRect across desktop and phone viewports", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const layout = layoutScene(scene, "bands");
+    const columns = layout.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+    expect(columns.length).toBe(5);
+    expect(BAND_PAD_X).toBeGreaterThanOrEqual(24);
+
+    // Interactive focus/hover/lost halo outer extent (CARD_HALO_OUTSET + max stroke half-width = 5)
+    // and card shadowBlur (14) must sit strictly inside BAND_PAD_X with positive clearance.
+    const haloExtent = CARD_HALO_OUTSET + 1;
+    const shadowExtent = 14;
+    expect(BAND_PAD_X).toBeGreaterThan(haloExtent);
+    expect(BAND_PAD_X).toBeGreaterThan(shadowExtent);
+
+    const longNames = new Set([
+      "edge-gateway/public",
+      "rate_limit_per_minute",
+      "WEBHOOK_HMAC_KEY",
+      "JWT_SIGNING_PRIVATE_KEY",
+      "LEDGER_SIGNING_KEY",
+    ]);
+    let checkedLong = 0;
+
+    for (const [id, box] of layout.boxes) {
+      const node = scene.nodes.get(id)!;
+      const col = columns[node.depth]!;
+      const rect = columnBandRect(col);
+      const padLeft = box.x - box.w / 2 - rect.x;
+      const padRight = rect.x + rect.w - (box.x + box.w / 2);
+      const padTop = box.y - box.h / 2 - rect.y;
+      const padBottom = rect.y + rect.h - (box.y + box.h / 2);
+
+      expect(padLeft).toBeGreaterThanOrEqual(BAND_PAD_X);
+      expect(padRight).toBeGreaterThanOrEqual(BAND_PAD_X);
+      expect(padLeft).toBeGreaterThan(shadowExtent);
+      expect(padRight).toBeGreaterThan(shadowExtent);
+      expect(padTop).toBeGreaterThanOrEqual(haloExtent);
+      expect(padBottom).toBeGreaterThanOrEqual(haloExtent);
+      if (longNames.has(node.name)) checkedLong += 1;
+    }
+    expect(checkedLong).toBe(longNames.size);
+
+    // Adjacent column container rects never overlap and preserve clean horizontal separation.
+    for (let i = 1; i < columns.length; i++) {
+      const prev = columnBandRect(columns[i - 1]!);
+      const cur = columnBandRect(columns[i]!);
+      expect(cur.x - (prev.x + prev.w)).toBeGreaterThanOrEqual(60);
+    }
+
+    // Screen-space horizontal padding stays cleanly legible (>= 14px) on phone (both initial L0-1 and stepped L2-3),
+    // laptop, desktop, and wide desktop while keeping opening zoom above readable floors.
+    const phoneView = fitViewForBounds(layout.bounds, 375, 580, "bands", 28, 0, layout.guides);
+    const phoneWin = visibleBandWindow(phoneView, 375, layout.guides)!;
+    const phoneStep = frameBandStepView(layout.bounds, 375, 580, layout.guides, phoneWin, 1)!;
+    const views = [
+      { name: "phone-L0-1", view: phoneView, minK: 0.6 },
+      { name: "phone-L2-3", view: phoneStep, minK: 0.6 },
+      { name: "laptop", view: fitViewForBounds(layout.bounds, 704, 629, "bands", 28, 0, layout.guides), minK: 0.72 },
+      { name: "desktop", view: fitViewForBounds(layout.bounds, 960, 726, "bands", 28, 0, layout.guides), minK: 0.72 },
+      { name: "wide", view: fitViewForBounds(layout.bounds, 1280, 786, "bands", 28, 0, layout.guides), minK: 0.72 },
+    ] as const;
+    for (const { view, minK } of views) {
+      expect(view.k).toBeGreaterThanOrEqual(minK);
+      for (const [id, box] of layout.boxes) {
+        const col = columns[scene.nodes.get(id)!.depth]!;
+        const rect = columnBandRect(col);
+        const screenPadL = (box.x - box.w / 2 - rect.x) * view.k;
+        const screenPadR = (rect.x + rect.w - (box.x + box.w / 2)) * view.k;
+        expect(screenPadL).toBeGreaterThanOrEqual(14);
+        expect(screenPadR).toBeGreaterThanOrEqual(14);
+      }
+    }
+  });
+
+  // admits: algorithmic: subcolumn wrapping, bidirectional root negative/positive layer keys, fold badge padding, and adjacent column spacing arithmetic require runtime geometry verification.
+  test("bands layout encloses multi-subcolumn, rooted bidirectional, folded secret, and extreme-length pills inside columnBandRect without adjacent column overlap", () => {
+    // 1. Multi-subcolumn wrapped layer (> wrapAt = 20 nodes in Layer 1) with extreme uppercase/underscore/slash names.
+    const wrappedNodes: LabNode[] = [
+      mkTestNode("srn:svc:root", "svc", "CLOUDFLARE_EDGE_ROUTER_PRIMARY_GATEWAY_SERVICE_V2"),
+      ...Array.from({ length: 26 }, (_, i) =>
+        mkTestNode(
+          `srn:secret:key-${i}`,
+          i % 3 === 0 ? "secret" : i % 3 === 1 ? "config" : "door",
+          i === 0
+            ? "JWT_SIGNING_PRIVATE_KEY_ROTATION_ARCHIVE_2027"
+            : i === 13
+              ? "WEBHOOK_HMAC_KEY"
+              : i === 25
+                ? "edge-gateway/public/rate_limit_per_minute"
+                : `node-${i}`,
+        ),
+      ),
+    ];
+    const wrappedEdges = wrappedNodes.slice(1).map((n, i) => ({
+      id: `we-${i}`,
+      from: "srn:svc:root",
+      to: n.id,
+      type: "reads" as const,
+      provenance: "authored" as const,
+      drift: null,
+    }));
+    const wrappedGraph: LabGraph = {
+      generatedAt: "2026-12-31T00:00:00Z",
+      nodes: wrappedNodes,
+      edges: wrappedEdges,
+      transitions: [],
+      anchorObservations: [],
+      serviceEnvs: {},
+      drift: [],
+      unplacedDrift: 0,
+      sources: [],
+    };
+    const wIdx = indexGraph(wrappedGraph);
+    const wReach = walk(wIdx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "secret", "config", "door"]),
+      types: new Set(["reads"]),
+    })!;
+    assertAllBandsStrictlyEnclosed(layoutScene(sceneOf(wIdx, wReach, false, new Set()), "bands"));
+
+    // 2. Folded secret fan node (fold=true, secrets=4) alongside long service/secret names.
+    const foldedScene = sceneOf(wIdx, wReach, true, new Set());
+    expect([...foldedScene.nodes.values()].some((n) => n.fold && n.secrets >= 3)).toBe(true);
+    assertAllBandsStrictlyEnclosed(layoutScene(foldedScene, "bands"));
+
+    // 3. Rooted bidirectional walk (negative upstream columns, root column 0, positive downstream columns).
+    const dense = denseFiveLayerGraph();
+    const dIdx = indexGraph(dense);
+    const rooted = walk(dIdx, {
+      root: "srn:svc:auth-broker",
+      dir: "both",
+      depth: 3,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    assertAllBandsStrictlyEnclosed(layoutScene(sceneOf(dIdx, rooted, true, new Set()), "bands"));
   });
 });
