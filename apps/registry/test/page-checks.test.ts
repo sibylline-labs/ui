@@ -39,6 +39,9 @@ const beside = (edge: string) => `<div style="position:relative;width:260px"><p>
 const price = (line: number) => `<div style="font-size:160px;line-height:${line}px">3</div><p style="font-size:24px">per seat, each month</p>`;
 const drawing = (fill: string) => `<svg width="300" height="80"><text x="20" y="40">Next session</text><rect x="4" y="10" width="280" height="50" fill="${fill}" stroke="#000" /><text x="20" y="40">Later session</text></svg>`;
 const panel = (ground: string) => `<div style="position:relative;height:200px"><p>Leeds to York</p><button>Find trains</button><div style="position:absolute;inset:0;background:${ground}"><p>Calling at Garforth</p></div></div>`;
+// A disabled control with pointer-events: none is omitted from elementsFromPoint, even when an earlier higher-z-index panel covers it.
+const disabledPanel = (ground: string) =>
+  `<div style="position:relative;height:200px"><aside style="position:absolute;inset:0;z-index:30;background:${ground}"><p>Calling at Garforth</p><button>Lens</button></aside><div style="position:relative;z-index:10"><button disabled style="pointer-events:none;background:#eee;border:1px solid #999">Find trains</button><button disabled aria-label="Previous" style="pointer-events:none;border:0;background:transparent;width:28px;height:28px"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 L5 8 L10 13" fill="none" stroke="#000"/></svg></button></div></div>`;
 // Chrome calls text in a part of a drawing that is not displayed visible, and gives it a box, while an animation runs on it.
 const arrival = (display: string) => `<svg width="300" height="80"><text x="20" y="40">Next session</text><g style="display:${display}" opacity="0"><text x="20" y="40">Later session</text><animate attributeName="opacity" values="1;1" dur="1s" repeatCount="indefinite" /></g></svg>`;
 const rows = (overflow: string) => `<div style="height:40px;overflow:${overflow}">${'<p style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Leeds to York, calling at Garforth</p>'.repeat(3)}</div><button>Actions</button>`;
@@ -56,6 +59,7 @@ const TWINS: Readonly<Record<string, readonly [says: string, broken: string, fix
   "a price that runs into what it buys": ["overlap: ", price(40), price(120)],
   "two labels on one spot of a drawing": ["overlap: ", drawing("none"), drawing("#fff")],
   "a panel that what is under it shows through": ["overlap: ", panel("none"), panel("#fff")],
+  "a panel over a disabled control that shows through": ["overlap: ", disabledPanel("none"), disabledPanel("#fff")],
   "a label that arrives on top of another": ["overlap: ", arrival("inline"), arrival("none")],
   "one alert for every row": ["the same sentence 4 times", ALERT.repeat(4), `<div style="padding-top:900px">${ALERT}</div>`.repeat(4)],
   "a figure against its divider": ["uneven inset across a row: 20, 0, 20px", figures("0"), figures("20px")],
@@ -243,5 +247,67 @@ describe.skipIf(browser === undefined)("the page checks", () => {
     expect(await Promise.all(pages.map((page) => page.evaluate(() => scrollY + (document.querySelector("main")?.scrollTop ?? 0))))).toEqual([0, 0]);
     await Promise.all(pages.map((page) => page.context().close()));
     rmSync(run, { recursive: true });
+  }, SLOW);
+
+  // admits: integration: hit-testing via document.elementsFromPoint(), CSS stacking order, and inline style restoration for pointer-events: none controls exist only in a real browser.
+  test.concurrent("a disabled control behind an opaque overlay is buried, while visible overlaps with disabled controls still fail", async () => {
+    const buriedPage = await render(`<style>
+      .pe-none { pointer-events: none !important; }
+      .ghost { border: 0; background: transparent; width: 28px; height: 28px; }
+      .drawn { background: #eee; border: 1px solid #999; }
+    </style>
+      <div style="position:relative;height:220px">
+        <aside style="position:absolute;inset:0;z-index:30;background:#fff"><p>Calling at Garforth</p><button>Lens</button><p>Platform 4</p></aside>
+        <div style="position:relative;z-index:10">
+          <button id="class-only" disabled class="pe-none ghost" aria-label="Previous"><svg class="pe-none" width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 L5 8 L10 13" fill="none" stroke="#000"/></svg></button>
+          <div class="pe-none" style="opacity:0.4"><button id="inherited" class="drawn" style="color:rgb(17, 17, 17)">Step</button></div>
+          <button id="inline-imp" disabled class="drawn" style="pointer-events:none !important">Locked</button>
+        </div>
+      </div>`);
+    expect(await checkPage(buriedPage)).toEqual([]);
+    const restored = await buriedPage.evaluate(() => {
+      const classOnly = document.getElementById("class-only") as HTMLButtonElement;
+      const inherited = document.getElementById("inherited") as HTMLButtonElement;
+      const inlineImp = document.getElementById("inline-imp") as HTMLButtonElement;
+      return {
+        classOnlyHasStyle: classOnly.hasAttribute("style"),
+        classOnlyPe: getComputedStyle(classOnly).pointerEvents,
+        inheritedColor: inherited.style.color,
+        inheritedInlinePe: inherited.style.getPropertyValue("pointer-events"),
+        inlineImpVal: inlineImp.style.getPropertyValue("pointer-events"),
+        inlineImpPrio: inlineImp.style.getPropertyPriority("pointer-events"),
+      };
+    });
+    expect(restored).toEqual({
+      classOnlyHasStyle: false,
+      classOnlyPe: "none",
+      inheritedColor: "rgb(17, 17, 17)",
+      inheritedInlinePe: "",
+      inlineImpVal: "none",
+      inlineImpPrio: "important",
+    });
+    await buriedPage.context().close();
+
+    const visibleOverlaps = [
+      // Disabled control sits in front of an opaque overlay (higher z-index).
+      '<div style="position:relative;height:200px"><div style="position:absolute;inset:0;z-index:10;background:#fff"><p>Leeds to York</p></div><button disabled style="pointer-events:none;position:relative;z-index:40;background:#eee;border:1px solid #999">Find trains</button></div>',
+      // Disabled control overlaps sibling text inside a foreground panel that sits above a background opaque card.
+      '<div style="position:relative;height:200px"><div style="position:absolute;inset:0;z-index:10;background:#fff"><p>Background</p></div><div style="position:absolute;inset:0;z-index:30;background:#fff"><p style="position:absolute;top:10px;left:10px">Leeds to York</p><button disabled style="pointer-events:none;position:absolute;top:10px;left:10px;background:#eee;border:1px solid #999">Find trains</button></div></div>',
+      // Opaque overlay covers only part of the disabled control.
+      '<div style="position:relative;height:200px"><button disabled style="pointer-events:none;width:160px;background:#eee;border:1px solid #999">Find trains</button><div style="position:absolute;top:0;left:0;width:100px;height:120px;z-index:30;background:#fff"><p>Garforth</p></div></div>',
+      // Semi-transparent overlay does not bury the disabled control behind it.
+      '<div style="position:relative;height:200px"><aside style="position:absolute;inset:0;z-index:30;background:rgba(255,255,255,0.85)"><p>Calling at Garforth</p></aside><button disabled style="pointer-events:none;position:relative;z-index:10;background:#eee;border:1px solid #999">Find trains</button></div>',
+      // Closing overlay with data-ending-style never buries a real overlap involving a disabled control.
+      '<div style="position:relative;height:200px"><p style="position:absolute;top:10px;left:10px">Leeds to York</p><button disabled style="pointer-events:none;position:absolute;top:10px;left:10px;background:#eee;border:1px solid #999">Find trains</button><aside data-ending-style style="position:fixed;inset:0;z-index:30;background:#fff"><p>Closing</p></aside></div>',
+      // A control over a disabled control is not a panel.
+      '<div style="position:relative;height:200px"><button disabled style="pointer-events:none;position:absolute;top:10px;left:10px;width:80px;height:30px;background:#eee;border:1px solid #999">Prev</button><button style="position:absolute;top:0;left:0;width:160px;height:60px;z-index:30;background:#fff;border:1px solid #000">Cover</button></div>',
+      // Static inline-block disabled button paints above a later static block's negative-margin background.
+      '<div><button disabled style="pointer-events:none;background:#eee;border:1px solid #999">Save</button><div style="margin-top:-24px;height:60px;background:#fff"><p>After text</p></div></div>',
+    ];
+    for (const html of visibleOverlaps) {
+      const page = await render(html);
+      expect(await checkPage(page)).toContainEqual(expect.stringContaining("overlap: "));
+      await page.context().close();
+    }
   }, SLOW);
 });
