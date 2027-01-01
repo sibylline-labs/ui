@@ -17,6 +17,7 @@ import {
   floatingInspectorInset,
   frameBandStepView,
   frameBoxesView,
+  inspectorCloseRefitView,
   positionTooltipEl,
   screenToWorld,
   startCameraGlide,
@@ -62,6 +63,7 @@ type EngineRuntime = {
   pointers: Map<number, Point>;
   pinchDist: number | null;
   drag: { id: number; x: number; y: number; vx: number; vy: number; lastMs: number; moving: boolean } | null;
+  inspectorCloseRefit: { readonly untilMs: number; readonly w: number; readonly h: number } | null;
 };
 
 function createRuntime(): EngineRuntime {
@@ -81,6 +83,7 @@ function createRuntime(): EngineRuntime {
     pointers: new Map(),
     pinchDist: null,
     drag: null,
+    inspectorCloseRefit: null,
   };
 }
 
@@ -233,6 +236,7 @@ export type CanvasEngineInput = {
   readonly fitKey: string;
   readonly fitSignal: number;
   readonly focusRequest: FocusRequest | null;
+  readonly focusBanner?: { readonly nodeIds: readonly string[] } | null | undefined;
   readonly highlight: Highlight;
   readonly inspectorOpen: boolean;
   readonly cut: ReadonlySet<string> | null;
@@ -256,6 +260,7 @@ function useCanvasLifecycle(
   const lastLayoutRef = useRef<{ kind: Layout["kind"]; boxes: ReadonlyMap<string, Box>; sceneRef: Scene } | null>(null);
   const fittedKeyRef = useRef<string | null>(null);
   const prevFitSignalRef = useRef(input.fitSignal);
+  const prevInspectorOpenRef = useRef(input.inspectorOpen);
   const prevFocusIdRef = useRef<number | null>(null);
   const recentFocusRef = useRef<{ readonly id: number; readonly atMs: number } | null>(null);
 
@@ -318,17 +323,75 @@ function useCanvasLifecycle(
     const rt = getRt();
     const explicit = input.fitSignal !== prevFitSignalRef.current;
     prevFitSignalRef.current = input.fitSignal;
+    const wasInspectorOpen = prevInspectorOpenRef.current;
+    prevInspectorOpenRef.current = input.inspectorOpen;
+    const inspectorClosed = wasInspectorOpen && !input.inspectorOpen;
+    if (inspectorClosed) recentFocusRef.current = null;
     const isInitial = fittedKeyRef.current === null;
+    const now = performance.now();
+
     if (explicit || fittedKeyRef.current !== input.fitKey) {
       fittedKeyRef.current = input.fitKey;
+      rt.inspectorCloseRefit = null;
       const inset = floatingInspectorInset(input.inspectorOpen);
       const target = explicit
         ? fitFullBounds(input.layout.bounds, size.w, size.h, 28, inset)
         : fitViewForBounds(input.layout.bounds, size.w, size.h, input.layout.kind, 28, inset, input.layout.guides);
-      startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion || isInitial, explicit ? 260 : 340);
+      startCameraGlide(rt.cam, target, now, rt.reducedMotion || isInitial, explicit ? 260 : 340);
       scheduleFrame();
+      return;
     }
-  }, [getRt, input.fitKey, input.fitSignal, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+
+    if (input.inspectorOpen) {
+      rt.inspectorCloseRefit = null;
+      return;
+    }
+
+    const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
+    const focusNodeIds = input.focusBanner?.nodeIds;
+    if (inspectorClosed) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      const w = rect && rect.width > 0 ? rect.width : size.w;
+      const h = rect && rect.height > 0 ? rect.height : size.h;
+      const target = inspectorCloseRefitView({
+        wasInspectorOpen,
+        inspectorOpen: input.inspectorOpen,
+        viewportWidth: viewportW,
+        canvasWidth: w,
+        canvasHeight: h,
+        layout: input.layout,
+        focusNodeIds,
+      });
+      if (target) {
+        rt.inspectorCloseRefit = { untilMs: now + 400, w, h };
+        startCameraGlide(rt.cam, target, now, rt.reducedMotion, 280);
+        scheduleFrame();
+      }
+      return;
+    }
+
+    const pending = rt.inspectorCloseRefit;
+    if (pending !== null) {
+      if (now > pending.untilMs) {
+        rt.inspectorCloseRefit = null;
+      } else if (Math.abs(size.w - pending.w) >= 0.5 || Math.abs(size.h - pending.h) >= 0.5) {
+        const target = inspectorCloseRefitView({
+          wasInspectorOpen: true,
+          inspectorOpen: false,
+          viewportWidth: viewportW,
+          canvasWidth: size.w,
+          canvasHeight: size.h,
+          layout: input.layout,
+          focusNodeIds,
+        });
+        if (target) {
+          rt.inspectorCloseRefit = { untilMs: pending.untilMs, w: size.w, h: size.h };
+          startCameraGlide(rt.cam, target, now, rt.reducedMotion, 240);
+          scheduleFrame();
+        }
+      }
+    }
+  }, [containerRef, getRt, input.fitKey, input.fitSignal, input.focusBanner, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
 
   // Keep a selected node legible and clear of any floating inspector panel.
   useEffect(() => {
@@ -374,7 +437,10 @@ function useCanvasLifecycle(
     const isFreshResize = !isNew && prevFocus !== null && prevFocus.id === req.id && now - prevFocus.atMs < 400;
     if (!isNew && !isFreshResize) return;
     prevFocusIdRef.current = req.id;
-    if (isNew) recentFocusRef.current = { id: req.id, atMs: now };
+    if (isNew) {
+      recentFocusRef.current = { id: req.id, atMs: now };
+      getRt().inspectorCloseRefit = null;
+    }
     const boxes: Box[] = [];
     for (const id of req.nodeIds) {
       const b = input.layout.boxes.get(id);
@@ -428,6 +494,7 @@ function applyWheelEvent(rt: EngineRuntime, e: WheelEvent, rect: DOMRect): void 
   rt.cam.anim = null;
   rt.cam.vx = 0;
   rt.cam.vy = 0;
+  rt.inspectorCloseRefit = null;
   const mult = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
   const dx = e.deltaX * mult;
   const dy = e.deltaY * mult;
@@ -521,6 +588,7 @@ function useCanvasPointer(opts: PointerOpts) {
     rt.cam.anim = null;
     rt.cam.vx = 0;
     rt.cam.vy = 0;
+    rt.inspectorCloseRefit = null;
     rt.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (rt.pointers.size === 2) {
       const pts = [...rt.pointers.values()];
@@ -590,6 +658,7 @@ function useCanvasPointer(opts: PointerOpts) {
     const world = screenToWorld(rt.cam.view, e.clientX - rect.left, e.clientY - rect.top);
     const hitN = spatial.hitNode(world.x, world.y, 4 / Math.max(rt.cam.view.k, 0.25));
     if (hitN !== null) return onOpenNode(hitN);
+    rt.inspectorCloseRefit = null;
     startCameraGlide(rt.cam, fitFullBounds(layout.bounds, size.w, size.h, 28, floatingInspectorInset(inspectorOpen)), performance.now(), rt.reducedMotion, 280);
     scheduleFrame();
   };
@@ -710,6 +779,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   const zoomBy = useCallback(
     (factor: number) => {
       const rt = getRt();
+      rt.inspectorCloseRefit = null;
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
       startCameraGlide(rt.cam, zoomAroundPoint(rt.cam.view, s.w / 2, s.h / 2, factor), performance.now(), rt.reducedMotion, 180);
       scheduleFrame();
@@ -719,6 +789,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
 
   const fit = useCallback(() => {
     const rt = getRt();
+    rt.inspectorCloseRefit = null;
     const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
     startCameraGlide(rt.cam, fitFullBounds(layout.bounds, s.w, s.h, 28, floatingInspectorInset(input.inspectorOpen)), performance.now(), rt.reducedMotion, 260);
     scheduleFrame();
@@ -727,6 +798,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   const stepBand = useCallback(
     (dir: -1 | 1) => {
       const rt = getRt();
+      rt.inspectorCloseRefit = null;
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
       const inset = floatingInspectorInset(input.inspectorOpen);
       const current = visibleBandWindow(rt.cam.view, s.w, layout.guides, inset);
@@ -743,6 +815,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   const panBy = useCallback(
     (dx: number, dy: number) => {
       const rt = getRt();
+      rt.inspectorCloseRefit = null;
       startCameraGlide(rt.cam, { ...rt.cam.view, x: rt.cam.view.x + dx, y: rt.cam.view.y + dy }, performance.now(), rt.reducedMotion, 140);
       scheduleFrame();
     },
@@ -756,6 +829,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
       rt.cam.anim = null;
       rt.cam.vx = 0;
       rt.cam.vy = 0;
+      rt.inspectorCloseRefit = null;
       rt.cam.view = { ...rt.cam.view, x: s.w / 2 - wx * rt.cam.view.k, y: s.h / 2 - wy * rt.cam.view.k };
       scheduleFrame();
     },
@@ -765,6 +839,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
   const frameNodeIds = useCallback(
     (nodeIds: readonly string[]) => {
       const rt = getRt();
+      rt.inspectorCloseRefit = null;
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
       const boxes: Box[] = [];
       for (const id of nodeIds) {

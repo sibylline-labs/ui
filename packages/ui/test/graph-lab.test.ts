@@ -8,7 +8,9 @@ import {
   fitFullBounds,
   fitViewForBounds,
   frameBandStepView,
+  frameBoxesView,
   indexGraph,
+  inspectorCloseRefitView,
   labGraphFromPragma,
   layoutScene,
   pillSize,
@@ -29,6 +31,7 @@ import {
   type Route,
   type ViewportRect,
 } from "../src/graph-lab/index.ts";
+import { createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
 
 function samplePragmaGraph(): PragmaGraphJson {
   return {
@@ -823,6 +826,164 @@ describe("graph-lab", () => {
         const b = webBoxes[j]!;
         expect(Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2).toBe(false);
       }
+    }
+  });
+
+  // admits: algorithmic: camera target geometry, Layer 0 left-edge clearance, column-window offLeft=0, and smooth glide interpolation across 1024/1280/1600px desktop viewports cannot be held by types or lint.
+  test("inspectorCloseRefitView restores full-width desktop Bands framing from inspector-clipped views across lg, xl, and 2xl breakpoints", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const layout = layoutScene(scene, "bands");
+    const cols = layout.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+
+    // Reproduce the inspector-open focus framing for audit-sink/ingest callers inside the floating 372px inset.
+    const focusIds = [
+      "srn:door:audit-sink/ingest",
+      "srn:svc:edge-gateway",
+      "srn:svc:checkout-api",
+      "srn:svc:catalog-api",
+      "srn:svc:auth-broker",
+    ];
+    const focusBoxes = focusIds.map((id) => layout.boxes.get(id)).filter((b): b is Box => b !== undefined);
+    const clippedOpen = frameBoxesView(focusBoxes, 960, 726, 1.25, 372)!;
+    expect(clippedOpen.k).toBeLessThan(0.6);
+    expect(clippedOpen.x + (cols[0]!.x - cols[0]!.width / 2) * clippedOpen.k).toBeLessThan(0);
+
+    for (const [viewportWidth, canvasWidth, canvasHeight, expectAllVisible] of [
+      [1024, 704, 629, false],
+      [1280, 960, 726, false],
+      [1600, 1280, 786, true],
+    ] as const) {
+      const target = inspectorCloseRefitView({
+        wasInspectorOpen: true,
+        inspectorOpen: false,
+        viewportWidth,
+        canvasWidth,
+        canvasHeight,
+        layout,
+      });
+      expect(target).not.toBeNull();
+      const expected = fitViewForBounds(layout.bounds, canvasWidth, canvasHeight, "bands", 28, 0, layout.guides);
+      expect(target).toEqual(expected);
+      expect(target!.k).toBeGreaterThanOrEqual(0.72);
+
+      const win = visibleBandWindow(target!, canvasWidth, layout.guides, 0)!;
+      expect(win.firstVisible).toBe(0);
+      expect(win.offLeft).toBe(0);
+      if (expectAllVisible) expect(win.offRight).toBe(0);
+
+      const col0Left = target!.x + (cols[0]!.x - cols[0]!.width / 2) * target!.k;
+      const lastFramedRight = target!.x + (cols[win.lastVisible]!.x + cols[win.lastVisible]!.width / 2) * target!.k;
+      expect(col0Left).toBeGreaterThanOrEqual(12);
+      expect(lastFramedRight).toBeLessThanOrEqual(canvasWidth - 12);
+    }
+
+    // Smooth ease-out glide transitions cleanly from clipped view to full-width target; reduced motion snaps immediately.
+    const desktopTarget = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1280,
+      canvasWidth: 960,
+      canvasHeight: 726,
+      layout,
+    })!;
+    const camMotion = createCamera();
+    camMotion.view = { ...clippedOpen };
+    startCameraGlide(camMotion, desktopTarget, 1000, false, 280);
+    expect(camMotion.anim).not.toBeNull();
+    expect(stepCamera(camMotion, 1140, 16.67)).toBe(true);
+    expect(camMotion.view.k).toBeGreaterThan(clippedOpen.k);
+    expect(camMotion.view.k).toBeLessThan(desktopTarget.k);
+    expect(stepCamera(camMotion, 1300, 16.67)).toBe(false);
+    expect(camMotion.view).toEqual(desktopTarget);
+
+    const camReduced = createCamera();
+    camReduced.view = { ...clippedOpen };
+    startCameraGlide(camReduced, desktopTarget, 1000, true, 280);
+    expect(camReduced.anim).toBeNull();
+    expect(camReduced.view).toEqual(desktopTarget);
+
+    // Closing via the close button while keeping a Layer 4 Ask row focused re-frames all focused nodes
+    // across the reclaimed desktop width without pushing Layer 4 off-screen or peeking Layer 0 on the left.
+    const focusedClose = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1280,
+      canvasWidth: 960,
+      canvasHeight: 726,
+      layout,
+      focusNodeIds: focusIds,
+    })!;
+    expect(focusedClose.k).toBeGreaterThanOrEqual(0.72);
+    for (const box of focusBoxes) {
+      expect(focusedClose.x + (box.x - box.w / 2) * focusedClose.k).toBeGreaterThanOrEqual(20);
+      expect(focusedClose.x + (box.x + box.w / 2) * focusedClose.k).toBeLessThanOrEqual(940);
+    }
+    const col0RightAfterFocusedClose = focusedClose.x + (cols[0]!.x + cols[0]!.width / 2) * focusedClose.k;
+    expect(col0RightAfterFocusedClose).toBeLessThanOrEqual(-1);
+
+    // When all focused nodes already fit inside the default full-width Bands framing (e.g. 1600px 2xl), use full fit.
+    const wideFocusedClose = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1600,
+      canvasWidth: 1280,
+      canvasHeight: 786,
+      layout,
+      focusNodeIds: focusIds,
+    });
+    expect(wideFocusedClose).toEqual(fitViewForBounds(layout.bounds, 1280, 786, "bands", 28, 0, layout.guides));
+  });
+
+  // admits: algorithmic: breakpoint threshold branching at 1023 vs 1024px, state-transition gating, and horizontal centering arithmetic across layout kinds cannot be held by types or lint.
+  test("inspectorCloseRefitView ignores non-closing transitions and mobile/tablet overlays while re-centering sibling Rings and Web layouts on desktop close", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const bands = layoutScene(scene, "bands");
+
+    // Non-closing inspector states never trigger a re-fit.
+    expect(inspectorCloseRefitView({ wasInspectorOpen: false, inspectorOpen: false, viewportWidth: 1280, canvasWidth: 960, canvasHeight: 726, layout: bands })).toBeNull();
+    expect(inspectorCloseRefitView({ wasInspectorOpen: false, inspectorOpen: true, viewportWidth: 1280, canvasWidth: 960, canvasHeight: 726, layout: bands })).toBeNull();
+    expect(inspectorCloseRefitView({ wasInspectorOpen: true, inspectorOpen: true, viewportWidth: 1280, canvasWidth: 960, canvasHeight: 726, layout: bands })).toBeNull();
+
+    // Non-desktop viewports (< 1024px) and zero-dimension canvases fail closed to null.
+    for (const vw of [375, 768, 1023]) {
+      expect(inspectorCloseRefitView({ wasInspectorOpen: true, inspectorOpen: false, viewportWidth: vw, canvasWidth: vw, canvasHeight: 640, layout: bands })).toBeNull();
+    }
+    expect(inspectorCloseRefitView({ wasInspectorOpen: true, inspectorOpen: false, viewportWidth: 1280, canvasWidth: 0, canvasHeight: 726, layout: bands })).toBeNull();
+    expect(inspectorCloseRefitView({ wasInspectorOpen: true, inspectorOpen: false, viewportWidth: 1280, canvasWidth: 960, canvasHeight: 0, layout: bands })).toBeNull();
+
+    // Sibling radial and web layouts also re-center cleanly across the reclaimed full desktop width.
+    for (const kind of ["radial", "web"] as const) {
+      const layout = layoutScene(scene, kind);
+      const target = inspectorCloseRefitView({
+        wasInspectorOpen: true,
+        inspectorOpen: false,
+        viewportWidth: 1280,
+        canvasWidth: 960,
+        canvasHeight: 726,
+        layout,
+      });
+      expect(target).not.toBeNull();
+      const midWorldX = (layout.bounds.minX + layout.bounds.maxX) / 2;
+      const screenMidX = target!.x + midWorldX * target!.k;
+      expect(Math.abs(screenMidX - 480)).toBeLessThan(0.5);
     }
   });
 });

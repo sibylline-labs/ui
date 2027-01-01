@@ -170,6 +170,58 @@ const inspectMetricStrips = (page: Page) =>
     return { problems, multiRowCounts };
   });
 
+const readGraphLabCanvasMetrics = (page: Page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    const rect = canvas?.getBoundingClientRect();
+    const zoomRaw = document.querySelector("button[aria-label='Zoom out'] + span")?.textContent?.trim() ?? "";
+    const cue = document.querySelector("[role=group][aria-label='Graph layers']")?.textContent?.trim() ?? null;
+    let leftEdgePainted = -1;
+    let rightHalfPainted = -1;
+    if (canvas && rect && rect.width > 0 && rect.height > 0) {
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const dpr = canvas.width / rect.width;
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const px = (cx: number, cy: number) => (cy * canvas.width + cx) * 4;
+        const baseIdx = px(Math.min(canvas.width - 1, Math.round(2 * dpr)), Math.min(canvas.height - 1, Math.round(2 * dpr)));
+        const br = data[baseIdx] ?? 0;
+        const bg = data[baseIdx + 1] ?? 0;
+        const bb = data[baseIdx + 2] ?? 0;
+        const diffFromGround = (cx: number, cy: number) => {
+          const i = px(cx, cy);
+          return Math.abs((data[i] ?? 0) - br) + Math.abs((data[i + 1] ?? 0) - bg) + Math.abs((data[i + 2] ?? 0) - bb) > 18;
+        };
+        leftEdgePainted = 0;
+        const lxEnd = Math.min(canvas.width - 1, Math.round(4 * dpr));
+        const lyStart = Math.round(80 * dpr);
+        const lyEnd = Math.max(lyStart, Math.round((rect.height - 80) * dpr));
+        for (let y = lyStart; y <= lyEnd; y += 2) {
+          for (let x = 0; x <= lxEnd; x += 1) {
+            if (diffFromGround(x, y)) leftEdgePainted += 1;
+          }
+        }
+        rightHalfPainted = 0;
+        const rxStart = Math.round(rect.width * 0.65 * dpr);
+        const rxEnd = Math.min(canvas.width - 1, Math.round(rect.width * 0.88 * dpr));
+        const ryStart = Math.round(rect.height * 0.22 * dpr);
+        const ryEnd = Math.min(canvas.height - 1, Math.round(rect.height * 0.65 * dpr));
+        for (let y = ryStart; y <= ryEnd; y += 2) {
+          for (let x = rxStart; x <= rxEnd; x += 2) {
+            if (diffFromGround(x, y)) rightHalfPainted += 1;
+          }
+        }
+      }
+    }
+    return {
+      cw: Math.round(rect?.width ?? 0),
+      zoom: Number.parseInt(zoomRaw, 10),
+      cue,
+      leftEdgePainted,
+      rightHalfPainted,
+    };
+  });
+
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
     server = await serve();
@@ -1255,6 +1307,175 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       expect(results["sibylline:paper"]?.columnTint.resolved).not.toBe(results["sibylline:band"]?.columnTint.resolved);
     } finally {
       await page.close();
+    }
+  }, SLOW);
+
+  // admits: integration: React effect ordering, < 400ms focus-resize race suppression, ResizeObserver flex reflow at 1024px and 1600px, RAF camera glide, and Canvas 2D pixel occupancy exist only in a real browser.
+  test.concurrent("graph-lab re-fits Bands into the reclaimed desktop canvas width after closing the Node Inspector", async () => {
+    // 1. Desktop 1280x840 (floating 372px inspector): Escape (> 400ms & < 400ms), close button, and right-side canvas node click.
+    const desktop = await open("desktop", "graph-lab");
+    await desktop.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(desktop);
+    const desktopInit = await readGraphLabCanvasMetrics(desktop);
+    expect(desktopInit.zoom).toBeGreaterThanOrEqual(72);
+    expect(desktopInit.cue).toBe("Layers 0–3 · 1 more");
+    expect(desktopInit.leftEdgePainted).toBe(0);
+    expect(desktopInit.rightHalfPainted).toBeGreaterThan(200);
+
+    const ask = desktop.getByRole("complementary", { name: "Ask the graph" });
+    const inspector = desktop.getByRole("complementary", { name: "Inspector" });
+
+    // > 400ms wait before Escape (reproduces the stuck 46% zoom + clipped Layer 0 regression).
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    await inspector.waitFor({ state: "visible" });
+    await desktop.waitForTimeout(500);
+    const desktopOpened = await readGraphLabCanvasMetrics(desktop);
+    expect(desktopOpened.zoom).toBeLessThan(60);
+    expect(desktopOpened.leftEdgePainted).toBeGreaterThan(0);
+    await desktop.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await settle(desktop);
+    const afterEscSlow = await readGraphLabCanvasMetrics(desktop);
+    expect(afterEscSlow.zoom).toBe(desktopInit.zoom);
+    expect(afterEscSlow.cue).toBe("Layers 0–3 · 1 more");
+    expect(afterEscSlow.leftEdgePainted).toBe(0);
+    expect(afterEscSlow.rightHalfPainted).toBeGreaterThan(200);
+
+    // < 400ms fast Escape must not let Effect 3's stale focus-resize window overwrite the full-width re-fit.
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    await inspector.waitFor({ state: "visible" });
+    await desktop.waitForTimeout(100);
+    await desktop.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await settle(desktop);
+    const afterEscFast = await readGraphLabCanvasMetrics(desktop);
+    expect(afterEscFast.zoom).toBe(desktopInit.zoom);
+    expect(afterEscFast.cue).toBe("Layers 0–3 · 1 more");
+    expect(afterEscFast.leftEdgePainted).toBe(0);
+    expect(afterEscFast.rightHalfPainted).toBeGreaterThan(200);
+
+    // Inspector close button while keeping audit-sink/ingest focused re-frames the focused subgraph cleanly
+    // into the reclaimed width (zooming up from 46% with Layer 4 visible and zero Layer 0 left-edge peek).
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    await inspector.waitFor({ state: "visible" });
+    await desktop.waitForTimeout(500);
+    await desktop.getByRole("button", { name: "Close the inspector (Esc)" }).click();
+    await inspector.waitFor({ state: "hidden" });
+    await settle(desktop);
+    const afterBtn = await readGraphLabCanvasMetrics(desktop);
+    expect(afterBtn.zoom).toBeGreaterThanOrEqual(72);
+    expect(afterBtn.leftEdgePainted).toBeLessThanOrEqual(8);
+    expect(afterBtn.leftEdgePainted).toBeLessThan(desktopOpened.leftEdgePainted);
+    expect(afterBtn.rightHalfPainted).toBeGreaterThan(200);
+    await desktop.getByRole("button", { name: "Clear focus (Esc)" }).click();
+    await settle(desktop);
+
+    // Selecting a right-hand canvas node (no FocusBanner) shifts camera left to clear floating Inspector;
+    // closing via the close button restores the full-width default Bands framing.
+    await ask.getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    await inspector.waitFor({ state: "visible" });
+    await desktop.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await settle(desktop);
+    const box = (await desktop.locator("canvas").first().boundingBox())!;
+    let openedViaCanvas = false;
+    for (let fx = 0.88; fx >= 0.65 && !openedViaCanvas; fx -= 0.03) {
+      for (let fy = 0.3; fy <= 0.7 && !openedViaCanvas; fy += 0.06) {
+        await desktop.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+        await desktop.waitForTimeout(30);
+        if (await inspector.isVisible()) openedViaCanvas = true;
+      }
+    }
+    expect(openedViaCanvas).toBe(true);
+    await desktop.waitForTimeout(500);
+    await desktop.getByRole("button", { name: "Close the inspector (Esc)" }).click();
+    await inspector.waitFor({ state: "hidden" });
+    await settle(desktop);
+    const afterCanvasClose = await readGraphLabCanvasMetrics(desktop);
+    expect(afterCanvasClose.zoom).toBe(desktopInit.zoom);
+    expect(afterCanvasClose.cue).toBe("Layers 0–3 · 1 more");
+    expect(afterCanvasClose.leftEdgePainted).toBe(0);
+    expect(afterCanvasClose.rightHalfPainted).toBeGreaterThan(200);
+    expect(await audit(desktop, "graph-lab-inspector-closed")).toEqual({});
+    await close(desktop);
+
+    // 2. Desktop 1280x840 with full motion (smooth 280ms glide settles cleanly without reduced-motion snapping).
+    if (!browser) throw new Error("no browser");
+    const motionCtx = await browser.newContext({ viewport: { width: 1280, height: 840 }, reducedMotion: "no-preference" });
+    const motionPage = await motionCtx.newPage();
+    try {
+      await motionPage.goto(`${home()}graph-lab`, { waitUntil: "networkidle" });
+      await motionPage.evaluate(() => document.fonts.ready);
+      await motionPage.locator("canvas").first().waitFor({ state: "visible" });
+      await motionPage.waitForTimeout(450);
+      await motionPage.getByRole("complementary", { name: "Ask the graph" }).getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+      await motionPage.getByRole("complementary", { name: "Inspector" }).waitFor({ state: "visible" });
+      await motionPage.waitForTimeout(500);
+      await motionPage.keyboard.press("Escape");
+      await motionPage.getByRole("complementary", { name: "Inspector" }).waitFor({ state: "hidden" });
+      await motionPage.waitForFunction(
+        (target) => Number.parseInt(document.querySelector("button[aria-label='Zoom out'] + span")?.textContent ?? "0", 10) === target,
+        desktopInit.zoom,
+        { timeout: 3000 },
+      );
+      await motionPage.waitForTimeout(120);
+      const motionClosed = await readGraphLabCanvasMetrics(motionPage);
+      expect(motionClosed.zoom).toBe(desktopInit.zoom);
+      expect(motionClosed.cue).toBe("Layers 0–3 · 1 more");
+      expect(motionClosed.leftEdgePainted).toBe(0);
+      expect(motionClosed.rightHalfPainted).toBeGreaterThan(200);
+    } finally {
+      await motionCtx.close();
+    }
+
+    // 3. Laptop 1024x768 (AskPanel hides on Inspector open and restores on close, changing canvas width 704 -> 1024 -> 704).
+    const laptop = await open("laptop", "graph-lab");
+    await laptop.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(laptop);
+    const laptopInit = await readGraphLabCanvasMetrics(laptop);
+    expect(laptopInit.zoom).toBeGreaterThanOrEqual(72);
+    expect(laptopInit.cue).toBe("Layers 0–2 · 2 more");
+    await laptop.getByRole("complementary", { name: "Ask the graph" }).getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+    await laptop.getByRole("complementary", { name: "Inspector" }).waitFor({ state: "visible" });
+    await laptop.waitForTimeout(500);
+    await laptop.keyboard.press("Escape");
+    await laptop.getByRole("complementary", { name: "Inspector" }).waitFor({ state: "hidden" });
+    await settle(laptop);
+    const laptopClosed = await readGraphLabCanvasMetrics(laptop);
+    expect(laptopClosed.cw).toBe(laptopInit.cw);
+    expect(laptopClosed.zoom).toBe(laptopInit.zoom);
+    expect(laptopClosed.cue).toBe("Layers 0–2 · 2 more");
+    expect(laptopClosed.leftEdgePainted).toBe(0);
+    expect(laptopClosed.rightHalfPainted).toBeGreaterThan(200);
+    await close(laptop);
+
+    // 4. Wide desktop 1600x900 (2xl:static docked Inspector changes canvas width 1280 -> 928 -> 1280 with floatingInset=0).
+    const wideCtx = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" });
+    const wide = await wideCtx.newPage();
+    try {
+      await wide.goto(`${home()}graph-lab`, { waitUntil: "networkidle" });
+      await wide.evaluate(() => document.fonts.ready);
+      await wide.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(wide);
+      const wideInit = await readGraphLabCanvasMetrics(wide);
+      expect(wideInit.zoom).toBeGreaterThanOrEqual(72);
+      expect(wideInit.cue).toBeNull();
+      await wide.getByRole("complementary", { name: "Ask the graph" }).getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
+      await wide.getByRole("complementary", { name: "Inspector" }).waitFor({ state: "visible" });
+      await wide.waitForTimeout(500);
+      expect((await readGraphLabCanvasMetrics(wide)).cw).toBeLessThan(wideInit.cw);
+      await wide.getByRole("button", { name: "Close the inspector (Esc)" }).click();
+      await wide.getByRole("complementary", { name: "Inspector" }).waitFor({ state: "hidden" });
+      await wide.keyboard.press("Escape");
+      await settle(wide);
+      const wideClosed = await readGraphLabCanvasMetrics(wide);
+      expect(wideClosed.cw).toBe(wideInit.cw);
+      expect(wideClosed.zoom).toBe(wideInit.zoom);
+      expect(wideClosed.cue).toBeNull();
+      expect(wideClosed.leftEdgePainted).toBe(0);
+      expect(wideClosed.rightHalfPainted).toBeGreaterThan(200);
+    } finally {
+      await wideCtx.close();
     }
   }, SLOW);
 });
