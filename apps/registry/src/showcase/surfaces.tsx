@@ -83,7 +83,7 @@ export const Surfaces = () => (
       </Specimen>
       <Specimen of="status">
         <div className="grid gap-2">
-          <Status tone="ask">Waiting for you</Status>
+          <Status tone="ask">Waiting for you to confirm the fare change before the hold expires</Status>
           <Status tone="busy">Checking with the operator</Status>
           <Status tone="good">Confirmed</Status>
           <Status tone="bad">Refused</Status>
