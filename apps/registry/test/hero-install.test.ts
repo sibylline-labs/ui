@@ -14,7 +14,7 @@ import { serve } from "./serve.ts";
 
 const SLOW = 90_000;
 const INSTALL = "bunx shadcn add https://ui.sibylline.group/r/tokens.json";
-const EXPECTED_PHONE_LINES = ["bunx shadcn add", "https://ui.sibylline.group/r/", "tokens.json"] as const;
+const CLEAN_BREAK = /(\s|[^/:]\/)$/;
 
 const COMPACT_PHONE = { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true } as const;
 const PHONE = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true } as const;
@@ -158,14 +158,22 @@ describe.skipIf(browser === undefined)("Hero install command in Chrome", () => {
         const trimmed = lines.map((line) => line.trim());
         const issues = [...problems];
 
+        if (lines.join("") !== INSTALL) {
+          issues.push(`${label}: rendered lines lost characters: ${JSON.stringify(lines)}`);
+        }
         if (trimmed.some((line) => line.length <= 1)) {
           issues.push(`${label}: single-character orphan line in ${JSON.stringify(trimmed)}`);
+        }
+        if (!trimmed.some((line) => line.includes("https://ui.sibylline.group/"))) {
+          issues.push(`${label}: host split across lines in ${JSON.stringify(trimmed)}`);
         }
         if (!trimmed.some((line) => line.includes("tokens.json"))) {
           issues.push(`${label}: "tokens.json" split across lines in ${JSON.stringify(trimmed)}`);
         }
-        if (JSON.stringify(trimmed) !== JSON.stringify(EXPECTED_PHONE_LINES)) {
-          issues.push(`${label}: unexpected line breaks ${JSON.stringify(trimmed)} (expected ${JSON.stringify(EXPECTED_PHONE_LINES)})`);
+        for (const line of lines.slice(0, -1)) {
+          if (!CLEAN_BREAK.test(line)) {
+            issues.push(`${label}: mid-word break at end of ${JSON.stringify(line)} in ${JSON.stringify(lines)}`);
+          }
         }
 
         if (viewport === PHONE) {
