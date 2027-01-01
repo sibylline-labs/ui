@@ -946,6 +946,11 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await page.locator("canvas").first().waitFor({ state: "visible" });
       await settle(page);
       expect(await audit(page, "graph-lab")).toEqual({});
+      if (screen === "laptop") {
+        await page.getByRole("radio", { name: "Rings" }).click();
+        await settle(page);
+        expect(await audit(page, "graph-lab-rings")).toEqual({});
+      }
       if (screen === "phone") {
         // Off-screen layer cue is visible on phone and advances layers cleanly.
         const cue = page.getByRole("group", { name: "Graph layers" });
@@ -963,6 +968,16 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
         await page.getByRole("button", { name: /^Ask/ }).click();
         await settle(page);
         expect(await audit(page, "graph-lab-ask")).toEqual({});
+        await page.getByRole("button", { name: /^Graph/ }).click();
+        await settle(page);
+
+        await page.getByRole("button", { name: "Controls" }).click();
+        await settle(page);
+        await page.getByRole("radio", { name: "Rings" }).click();
+        await settle(page);
+        await page.getByRole("button", { name: "Hide" }).click();
+        await settle(page);
+        expect(await audit(page, "graph-lab-rings")).toEqual({});
       }
       await close(page);
     }, SLOW);
@@ -1028,6 +1043,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
 
     await page.getByRole("radio", { name: "Rings" }).click();
     await settle(page);
+    expect(await audit(page, "graph-lab-rings")).toEqual({});
     await page.getByRole("radio", { name: "Bands" }).click();
     await settle(page);
 

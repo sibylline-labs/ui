@@ -19,6 +19,7 @@ export type Guide =
   | { readonly kind: "ring"; readonly r: number; readonly text: string };
 
 export type ColumnGuide = Extract<Guide, { readonly kind: "column" }>;
+export type RingGuide = Extract<Guide, { readonly kind: "ring" }>;
 
 /**
  * World-space bounding box of a band column's eyebrow heading (`LAYER N · count`), sized for the
@@ -28,6 +29,16 @@ export type ColumnGuide = Extract<Guide, { readonly kind: "column" }>;
 export function columnHeadingBox(g: ColumnGuide): Box {
   const w = Math.min(g.width + 16, Math.max(96, g.text.length * 14 + 16));
   return { x: g.x, y: g.top - 31, w, h: 30 };
+}
+
+/**
+ * World-space bounding box of a concentric ring's 12 o'clock heading (`LAYER N · count` or
+ * `HOP N · count`), sized for the renderer's capped heading font (`<= 22px` world units) and
+ * centred on `(0, -g.r)` where the dashed guide arc breaks cleanly around the label.
+ */
+export function ringHeadingBox(g: RingGuide): Box {
+  const w = Math.max(96, g.text.length * 13.5 + 24);
+  return { x: 0, y: -g.r, w, h: 28 };
 }
 
 export type Route = {
@@ -258,6 +269,39 @@ function sampleCubic(p0: Point, c1: Point, c2: Point, p1: Point, t: number): Poi
   };
 }
 
+function sampleQuad(p0: Point, c1: Point, p1: Point, t: number): Point {
+  const u = 1 - t;
+  return {
+    x: u * u * p0.x + 2 * u * t * c1.x + t * t * p1.x,
+    y: u * u * p0.y + 2 * u * t * c1.y + t * t * p1.y,
+  };
+}
+
+function sampleRoutePoint(route: Route, t: number): Point {
+  return route.curve === "cubic" && route.c2
+    ? sampleCubic(route.p0, route.c1, route.c2, route.p1, t)
+    : sampleQuad(route.p0, route.c1, route.p1, t);
+}
+
+function routeHitsBoxes(route: Route, boxes: readonly Box[], pad = 6, steps = 40): boolean {
+  if (boxes.length === 0) return false;
+  const minX = Math.min(route.p0.x, route.c1.x, route.c2?.x ?? route.c1.x, route.p1.x);
+  const maxX = Math.max(route.p0.x, route.c1.x, route.c2?.x ?? route.c1.x, route.p1.x);
+  const minY = Math.min(route.p0.y, route.c1.y, route.c2?.y ?? route.c1.y, route.p1.y);
+  const maxY = Math.max(route.p0.y, route.c1.y, route.c2?.y ?? route.c1.y, route.p1.y);
+  const candidates = boxes.filter(
+    (b) => !(b.x + b.w / 2 + pad < minX || b.x - b.w / 2 - pad > maxX || b.y + b.h / 2 + pad < minY || b.y - b.h / 2 - pad > maxY),
+  );
+  if (candidates.length === 0) return false;
+  for (let i = 1; i < steps; i++) {
+    const pt = sampleRoutePoint(route, i / steps);
+    for (const b of candidates) {
+      if (Math.abs(pt.x - b.x) <= b.w / 2 + pad && Math.abs(pt.y - b.y) <= b.h / 2 + pad) return true;
+    }
+  }
+  return false;
+}
+
 function routeHitsObstacles(
   route: Route,
   boxes: ReadonlyMap<string, Box>,
@@ -284,8 +328,7 @@ function routeHitsObstacles(
   if (candidates.length === 0) return false;
   const STEPS = 32;
   for (let i = 1; i < STEPS; i++) {
-    const t = i / STEPS;
-    const pt = route.curve === "cubic" && route.c2 ? sampleCubic(route.p0, route.c1, route.c2, route.p1, t) : route.mid;
+    const pt = sampleRoutePoint(route, i / STEPS);
     for (const { box: b, pad: p } of candidates) {
       if (Math.abs(pt.x - b.x) <= b.w / 2 + p && Math.abs(pt.y - b.y) <= b.h / 2 + p) return true;
     }
@@ -294,12 +337,11 @@ function routeHitsObstacles(
 }
 
 function curveYExtrema(route: Route): readonly Point[] {
-  if (route.curve !== "cubic" || !route.c2) return [route.mid];
   let minPt = route.p0;
   let maxPt = route.p0;
   const STEPS = 24;
   for (let i = 1; i < STEPS; i++) {
-    const pt = sampleCubic(route.p0, route.c1, route.c2, route.p1, i / STEPS);
+    const pt = sampleRoutePoint(route, i / STEPS);
     if (pt.y < minPt.y) minPt = pt;
     if (pt.y > maxPt.y) maxPt = pt;
   }
@@ -503,10 +545,20 @@ function bands(scene: Scene): Layout {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Radial (balanced 360° concentric rings)
+// Radial (balanced concentric rings with north heading corridor & heading-clear edge routing)
 // ---------------------------------------------------------------------------------------------------
 
 const VIRTUAL = "\u0000centre";
+const RING_INNER_BASE = 130;
+const RING_GAP = 112;
+const RING_INNER_ARC_PER_NODE = 104;
+const RING_OUTER_ARC_PER_NODE = 74;
+
+function ringCorridorHalfAngle(r: number, headingText: string): number {
+  if (r <= 1) return 0;
+  const halfW = Math.max(96, headingText.length * 13.5 + 24) / 2 + 34;
+  return Math.min(Math.PI / 3, Math.asin(Math.min(0.88, halfW / r)));
+}
 
 function treeOf(scene: Scene): Map<string, string> {
   const parent = new Map<string, string>();
@@ -523,26 +575,69 @@ function treeOf(scene: Scene): Map<string, string> {
   return parent;
 }
 
-function assignEstateRingAngles(scene: Scene, depthOf: (id: string) => number, maxD: number, parent: ReadonlyMap<string, string>): Map<string, number> {
+function assignEstateRingAngles(
+  scene: Scene,
+  depthOf: (id: string) => number,
+  maxD: number,
+  corridorOf: ReadonlyMap<number, number>,
+): Map<string, number> {
   const byRing = new Map<number, SceneNode[]>();
   for (const n of scene.nodes.values()) append(byRing, depthOf(n.id), n);
+  const near = neighbours(scene);
   const angle = new Map<string, number>();
+
+  const placeRing = (d: number, list: readonly SceneNode[]) => {
+    if (list.length === 0) return;
+    const corridor = corridorOf.get(d) ?? 0.45;
+    const aStart = -Math.PI / 2 + corridor;
+    const span = Math.PI * 2 - 2 * corridor;
+    const step = span / list.length;
+    for (let i = 0; i < list.length; i++) angle.set(list[i]!.id, aStart + (i + 0.5) * step);
+  };
+
   for (let d = 1; d <= maxD; d++) {
-    const list = byRing.get(d) ?? [];
-    if (list.length === 0) continue;
-    list.sort((a, b) => {
-      const pa = angle.get(parent.get(a.id) ?? "") ?? -Math.PI;
-      const pb = angle.get(parent.get(b.id) ?? "") ?? -Math.PI;
-      return pa - pb || byKindName(a, b);
-    });
-    const offset = -Math.PI / 2 + 0.24 + (d % 2) * (Math.PI / Math.max(list.length, 6));
-    const step = (Math.PI * 2) / list.length;
-    for (let i = 0; i < list.length; i++) angle.set(list[i]!.id, offset + i * step);
+    const list = (byRing.get(d) ?? []).toSorted(byKindName);
+    byRing.set(d, list);
+    placeRing(d, list);
+  }
+
+  const bary = (n: SceneNode, d: number, forward: boolean): number | null => {
+    let sum = 0;
+    let weight = 0;
+    for (const m of near.get(n.id) ?? []) {
+      const md = depthOf(m);
+      if (forward ? md >= d : md <= d) continue;
+      const a = angle.get(m);
+      if (a === undefined) continue;
+      const w = 1 / Math.abs(md - d);
+      sum += a * w;
+      weight += w;
+    }
+    return weight === 0 ? null : sum / weight;
+  };
+
+  for (let pass = 0; pass < 3; pass++) {
+    const forward = pass % 2 === 0;
+    const rings = forward
+      ? Array.from({ length: maxD }, (_, i) => i + 1)
+      : Array.from({ length: maxD }, (_, i) => maxD - i);
+    for (const d of rings) {
+      const list = byRing.get(d) ?? [];
+      if (list.length <= 1) continue;
+      const scored = list.map((n) => ({
+        n,
+        b: bary(n, d, forward) ?? angle.get(n.id) ?? 0,
+      }));
+      scored.sort((a, b) => a.b - b.b || byKindName(a.n, b.n));
+      const sorted = scored.map((s) => s.n);
+      byRing.set(d, sorted);
+      placeRing(d, sorted);
+    }
   }
   return angle;
 }
 
-function assignRootedAngles(scene: Scene, centre: string, parent: ReadonlyMap<string, string>): Map<string, number> {
+function assignRootedAngles(scene: Scene, centre: string, parent: ReadonlyMap<string, string>, corridor: number): Map<string, number> {
   const kids = new Map<string, SceneNode[]>();
   for (const [c, p] of parent) {
     const n = scene.nodes.get(c);
@@ -572,12 +667,116 @@ function assignRootedAngles(scene: Scene, centre: string, parent: ReadonlyMap<st
       at += span;
     }
   };
-  place(centre, -Math.PI / 2, (3 * Math.PI) / 2);
+  place(centre, -Math.PI / 2 + corridor, (3 * Math.PI) / 2 - corridor);
   return angle;
 }
 
 function polarPoint(r: number, a: number): Point {
   return { x: r * Math.cos(a), y: r * Math.sin(a) };
+}
+
+function routeRadialEdges(
+  scene: Scene,
+  parent: ReadonlyMap<string, string>,
+  depthOf: (id: string) => number,
+  radius: ReadonlyMap<number, number>,
+  angle: ReadonlyMap<string, number>,
+  boxes: ReadonlyMap<string, Box>,
+  headingBoxes: readonly Box[],
+  maxD: number,
+): { readonly routes: Map<string, Route>; readonly extraPoints: Point[] } {
+  const routes = new Map<string, Route>();
+  const extraPoints: Point[] = [];
+  const r1 = radius.get(1) ?? RING_INNER_BASE;
+  const maxR = radius.get(maxD) ?? r1;
+  const rootBox = scene.root !== null ? boxes.get(scene.root) ?? null : null;
+  const gapYs: number[] = [];
+  for (let d = 1; d < maxD; d++) {
+    const rA = radius.get(d);
+    const rB = radius.get(d + 1);
+    if (rA !== undefined && rB !== undefined) gapYs.push(-(rA + rB) / 2);
+  }
+  let outerLane = 0;
+
+  for (const e of scene.edges) {
+    const a = boxes.get(e.from);
+    const b = boxes.get(e.to);
+    if (!a || !b) continue;
+    const p0: Point = { x: a.x, y: a.y };
+    const p1: Point = { x: b.x, y: b.y };
+    const rA = radius.get(depthOf(e.from)) ?? 0;
+    const rB = radius.get(depthOf(e.to)) ?? 0;
+    const angA = angle.get(e.from) ?? 0;
+    const angB = angle.get(e.to) ?? 0;
+    const tree = parent.get(e.to) === e.from || parent.get(e.from) === e.to;
+
+    let initial: Route;
+    if (tree) {
+      const [pa, ch] = parent.get(e.to) === e.from ? [e.from, e.to] : [e.to, e.from];
+      const mr = ((radius.get(depthOf(pa)) ?? 0) + (radius.get(depthOf(ch)) ?? 0)) / 2;
+      const c1 = polarPoint(mr, angle.get(pa) ?? 0);
+      const c2 = polarPoint(mr, angle.get(ch) ?? 0);
+      const [q1, q2] = pa === e.from ? [c1, c2] : [c2, c1];
+      initial = cubicRoute(p0, q1, q2, p1);
+    } else {
+      const shortDelta = ((angB - angA + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      if (Math.abs(shortDelta) <= Math.PI * 0.65 && rA > 0 && rB > 0) {
+        const mr = (rA + rB) * 0.48;
+        initial = quadRoute(p0, polarPoint(mr, angA + shortDelta / 2), p1);
+      } else {
+        initial = quadRoute(p0, { x: (a.x + b.x) * 0.35, y: (a.y + b.y) * 0.35 }, p1);
+      }
+    }
+
+    const obstacles = rootBox !== null && e.from !== scene.root && e.to !== scene.root ? [...headingBoxes, rootBox] : headingBoxes;
+    if (!routeHitsBoxes(initial, obstacles, 8)) {
+      routes.set(e.id, initial);
+      continue;
+    }
+
+    let chosen: Route | null = null;
+    // 1. Deflect cleanly into the open interior below Ring 0's heading (or south of the centre).
+    for (const [scale, yShift] of [
+      [0.6, 0],
+      [0.35, 0],
+      [0.15, 0],
+      [0, r1 * 0.28],
+      [0, r1 * 0.62],
+    ] as const) {
+      const cy = Math.max((a.y + b.y) * 0.5 * scale, -r1 + 48) + yShift;
+      const candidate = quadRoute(p0, { x: (a.x + b.x) * 0.5 * scale, y: cy }, p1);
+      if (!routeHitsBoxes(candidate, obstacles, 8)) {
+        chosen = candidate;
+        break;
+      }
+    }
+
+    // 2. Thread an open horizontal channel between two adjacent ring headings.
+    if (!chosen) {
+      const avgY = (a.y + b.y) / 2;
+      const orderedGaps = [...gapYs].toSorted((u, v) => Math.abs(u - avgY) - Math.abs(v - avgY));
+      for (const gapY of orderedGaps) {
+        const cy = (gapY - 0.125 * (a.y + b.y)) / 0.75;
+        const candidate = cubicRoute(p0, { x: a.x * 0.5, y: cy }, { x: b.x * 0.5, y: cy }, p1);
+        if (!routeHitsBoxes(candidate, obstacles, 8)) {
+          chosen = candidate;
+          break;
+        }
+      }
+    }
+
+    // 3. Deterministic outer arch strictly above the outermost ring heading.
+    if (!chosen) {
+      const targetY = -maxR - 46 - outerLane * 14;
+      const cy = (targetY - 0.125 * (a.y + b.y)) / 0.75;
+      chosen = cubicRoute(p0, { x: a.x * 0.55, y: cy }, { x: b.x * 0.55, y: cy }, p1);
+      outerLane += 1;
+      extraPoints.push(...curveYExtrema(chosen));
+    }
+
+    routes.set(e.id, chosen);
+  }
+  return { routes, extraPoints };
 }
 
 function radial(scene: Scene): Layout {
@@ -589,12 +788,26 @@ function radial(scene: Scene): Layout {
   for (const n of scene.nodes.values()) count.set(depthOf(n.id), (count.get(depthOf(n.id)) ?? 0) + 1);
   const maxD = Math.max(0, ...count.keys());
   const radius = new Map<number, number>([[0, 0]]);
+  const headingTextOf = new Map<number, string>();
+  const corridorOf = new Map<number, number>();
   for (let d = 1; d <= maxD; d++) {
-    const ringGap = d === 1 ? 120 : 135;
-    radius.set(d, Math.max((radius.get(d - 1) ?? 0) + ringGap, ((count.get(d) ?? 0) * 22) / (2 * Math.PI)));
+    const n = count.get(d) ?? 0;
+    const text = `${scene.root === null ? "layer" : "hop"} ${scene.root === null ? d - 1 : d} · ${n}`;
+    headingTextOf.set(d, text);
+    const headingW = Math.max(96, text.length * 13.5 + 24);
+    const arcPerNode = d === 1 ? RING_INNER_ARC_PER_NODE : RING_OUTER_ARC_PER_NODE;
+    const minByCount = n > 0 ? (n * arcPerNode + headingW + 64) / (2 * Math.PI) : 0;
+    const gap = d === 1 ? RING_INNER_BASE : RING_GAP;
+    const r = Math.max((radius.get(d - 1) ?? 0) + gap, minByCount);
+    radius.set(d, r);
+    corridorOf.set(d, ringCorridorHalfAngle(r, text));
   }
 
-  const angle = scene.root === null ? assignEstateRingAngles(scene, depthOf, maxD, parent) : assignRootedAngles(scene, centre, parent);
+  const rootCorridor = Math.max(0.45, ...corridorOf.values());
+  const angle =
+    scene.root === null
+      ? assignEstateRingAngles(scene, depthOf, maxD, corridorOf)
+      : assignRootedAngles(scene, centre, parent, rootCorridor);
 
   const boxes = new Map<string, Box>();
   const labels = new Map<string, Label>();
@@ -610,27 +823,13 @@ function radial(scene: Scene): Layout {
     labels.set(n.id, n.id === scene.root ? { angle: 0, anchor: "start" } : { angle: flip ? deg + 180 : deg, anchor: flip ? "end" : "start" });
   }
 
-  const routes = new Map<string, Route>();
-  for (const e of scene.edges) {
-    const a = boxes.get(e.from);
-    const b = boxes.get(e.to);
-    if (!a || !b) continue;
-    const tree = parent.get(e.to) === e.from || parent.get(e.from) === e.to;
-    if (tree) {
-      const [pa, ch] = parent.get(e.to) === e.from ? [e.from, e.to] : [e.to, e.from];
-      const mr = ((radius.get(depthOf(pa)) ?? 0) + (radius.get(depthOf(ch)) ?? 0)) / 2;
-      const c1 = polarPoint(mr, angle.get(pa) ?? 0);
-      const c2 = polarPoint(mr, angle.get(ch) ?? 0);
-      const [p0, q1, q2, p1] = pa === e.from ? [a, c1, c2, b] : [a, c2, c1, b];
-      routes.set(e.id, cubicRoute({ x: p0.x, y: p0.y }, q1, q2, { x: p1.x, y: p1.y }));
-    } else {
-      routes.set(e.id, quadRoute({ x: a.x, y: a.y }, { x: (a.x + b.x) * 0.3, y: (a.y + b.y) * 0.3 }, { x: b.x, y: b.y }));
-    }
-  }
-  const guides: Guide[] = [];
+  const ringGuides: RingGuide[] = [];
   for (let d = 1; d <= maxD; d++) {
-    guides.push({ kind: "ring", r: radius.get(d) ?? 0, text: `${scene.root === null ? "layer" : "hop"} ${scene.root === null ? d - 1 : d} · ${count.get(d) ?? 0}` });
+    ringGuides.push({ kind: "ring", r: radius.get(d) ?? 0, text: headingTextOf.get(d) ?? "" });
   }
+  const headingBoxes = ringGuides.map(ringHeadingBox);
+  const { routes, extraPoints } = routeRadialEdges(scene, parent, depthOf, radius, angle, boxes, headingBoxes, maxD);
+
   const R = radius.get(maxD) ?? 0;
   return {
     kind: "radial",
@@ -638,10 +837,11 @@ function radial(scene: Scene): Layout {
     boxes,
     routes,
     labels,
-    guides,
-    bounds: boundsOf(boxes, 130, [
-      { x: -R, y: -R },
-      { x: R, y: R },
+    guides: ringGuides,
+    bounds: boundsOf(boxes, 28, [
+      { x: -(R + 122), y: -(R + 36) },
+      { x: R + 122, y: R + 36 },
+      ...extraPoints,
     ]),
   };
 }

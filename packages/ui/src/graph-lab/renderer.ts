@@ -5,7 +5,7 @@
  * never overflow their card, caps all corner radii within the design system (`<= 10px`), and
  * renders dimmed silhouettes before active/hovered/selected nodes.
  */
-import type { Box, Point } from "./layout.ts";
+import { ringHeadingBox, type Box, type Layout, type Point, type RingGuide, type Route } from "./layout.ts";
 import type { Scene, SceneNode } from "./scene.ts";
 import { rectsIntersect, sampleRoute, type ViewportRect } from "./spatial.ts";
 import { easeSnap, type View } from "./camera.ts";
@@ -399,19 +399,278 @@ function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: 
   ctx.setLineDash([]);
 }
 
+export type RadialLabelInput = {
+  readonly id: string;
+  readonly kind: SceneNode["kind"];
+  readonly depth: number;
+  readonly text: string;
+  readonly pos: Point;
+  readonly box: Box;
+  readonly bw: number;
+  readonly bh: number;
+  readonly isPriority: boolean;
+  readonly isLit: boolean;
+};
+
+export type PlannedRadialLabel = {
+  readonly id: string;
+  readonly text: string;
+  readonly cx: number;
+  readonly cy: number;
+  readonly bw: number;
+  readonly bh: number;
+  readonly rect: ViewportRect;
+  readonly anchor: Point;
+  readonly leader: boolean;
+};
+
+type EdgeSample = {
+  readonly aabb: ViewportRect;
+  readonly route: Route;
+};
+
+function clockwiseFromNorth(p: Point): number {
+  const a = Math.atan2(p.y, p.x);
+  return a < -Math.PI / 2 ? a + Math.PI * 2 : a;
+}
+
+function countEdgeOverlaps(rect: ViewportRect, edges: readonly EdgeSample[]): number {
+  if (edges.length === 0 || edges.length > 160) return 0;
+  let hits = 0;
+  for (const e of edges) {
+    if (!rectsIntersect(e.aabb, rect)) continue;
+    for (let i = 1; i <= 7; i++) {
+      const pt = sampleRoute(e.route, i / 8);
+      if (pt.x >= rect.minX && pt.x <= rect.maxX && pt.y >= rect.minY && pt.y <= rect.maxY) {
+        hits += 1;
+        break;
+      }
+    }
+  }
+  return hits;
+}
+
+function radialCandidatesFor(
+  item: RadialLabelInput,
+  hw: number,
+  hh: number,
+  pad: number,
+  dotClear: number,
+  invK: number,
+  visibleRect: ViewportRect | null,
+): readonly { readonly x: number; readonly y: number; readonly penalty: number; readonly leader: boolean }[] {
+  const r = Math.hypot(item.pos.x, item.pos.y);
+  if (r <= 1) {
+    return [
+      { x: item.pos.x + dotClear + hw, y: item.pos.y, penalty: 0, leader: false },
+      { x: item.pos.x, y: item.pos.y + dotClear + hh, penalty: 0.5, leader: false },
+      { x: item.pos.x - dotClear - hw, y: item.pos.y, penalty: 1, leader: false },
+      { x: item.pos.x, y: item.pos.y - dotClear - hh, penalty: 1.5, leader: false },
+    ];
+  }
+  const angle = Math.atan2(item.pos.y, item.pos.x);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const sx = item.pos.x >= 0 ? 1 : -1;
+  const sy = item.pos.y >= 0 ? 1 : -1;
+  const outwardPenalty = item.depth === 0 ? 0.6 : 0;
+  const inwardPenalty = item.depth === 0 ? 0 : 2.2;
+  const innerStaggerBias = item.depth === 0 ? 5.2 : 6.4;
+  const candidates: { readonly x: number; readonly y: number; readonly penalty: number; readonly leader: boolean }[] = [
+    { x: item.pos.x + sx * (dotClear + hw), y: item.pos.y, penalty: outwardPenalty, leader: false },
+    { x: item.pos.x - sx * (dotClear + hw), y: item.pos.y, penalty: inwardPenalty, leader: false },
+    { x: item.pos.x + sx * (dotClear * 0.72 + hw * Math.max(0.35, Math.abs(cosA))), y: item.pos.y + sinA * (dotClear + hh), penalty: 0.8, leader: false },
+    { x: item.pos.x, y: item.pos.y + sy * (dotClear + hh), penalty: 1.2, leader: false },
+    { x: item.pos.x, y: item.pos.y - sy * (dotClear + hh), penalty: 2.0, leader: false },
+    { x: item.pos.x - sx * Math.max(0, hw - dotClear * 0.4), y: item.pos.y - sy * (dotClear + hh), penalty: 2.6, leader: false },
+    { x: item.pos.x - sx * Math.max(0, hw - dotClear * 0.4), y: item.pos.y + sy * (dotClear + hh), penalty: 2.8, leader: false },
+  ];
+  if (
+    visibleRect !== null &&
+    item.pos.x >= visibleRect.minX &&
+    item.pos.x <= visibleRect.maxX &&
+    item.pos.y >= visibleRect.minY &&
+    item.pos.y <= visibleRect.maxY
+  ) {
+    const minCx = visibleRect.minX + hw + pad;
+    const maxCx = visibleRect.maxX - hw - pad;
+    if (minCx <= maxCx) {
+      const clampedX = Math.max(minCx, Math.min(maxCx, item.pos.x));
+      const edgeX = sx < 0 ? minCx : maxCx;
+      const nearEdge = Math.abs(edgeX - item.pos.x) <= hw + dotClear + 48 * invK;
+      const narrow = (visibleRect.maxX - visibleRect.minX) * (1 / invK) < 560;
+      candidates.push(
+        { x: clampedX, y: item.pos.y - (dotClear + hh), penalty: 2.3, leader: false },
+        { x: clampedX, y: item.pos.y + (dotClear + hh), penalty: 2.5, leader: false },
+        { x: clampedX, y: item.pos.y - (dotClear + hh + (item.bh + 4) * invK), penalty: 4.6, leader: true },
+        { x: clampedX, y: item.pos.y + (dotClear + hh + (item.bh + 4) * invK), penalty: 4.8, leader: true },
+      );
+      if (nearEdge || narrow) {
+        candidates.push(
+          { x: edgeX, y: item.pos.y - (dotClear + hh), penalty: 2.9, leader: false },
+          { x: edgeX, y: item.pos.y + (dotClear + hh), penalty: 3.1, leader: false },
+          { x: edgeX, y: item.pos.y - (dotClear + hh + (item.bh + 4) * invK), penalty: 4.9, leader: true },
+          { x: edgeX, y: item.pos.y + (dotClear + hh + (item.bh + 4) * invK), penalty: 5.1, leader: true },
+        );
+      }
+    }
+  }
+  candidates.push(
+    { x: item.pos.x + sx * (dotClear + 4 * invK + hw), y: item.pos.y + sy * (item.bh + 5) * invK, penalty: 5.0, leader: true },
+    { x: item.pos.x + sx * (dotClear + 4 * invK + hw), y: item.pos.y - sy * (item.bh + 5) * invK, penalty: 5.3, leader: true },
+    { x: item.pos.x - sx * (dotClear + 4 * invK + hw), y: item.pos.y + sy * (item.bh + 5) * invK, penalty: innerStaggerBias, leader: true },
+    { x: item.pos.x - sx * (dotClear + 4 * invK + hw), y: item.pos.y - sy * (item.bh + 5) * invK, penalty: innerStaggerBias + 0.3, leader: true },
+    { x: item.pos.x + sx * (dotClear + 18 * invK + hw), y: item.pos.y + sy * (item.bh * 1.5) * invK, penalty: 7.0, leader: true },
+    { x: item.pos.x + sx * (dotClear + 18 * invK + hw), y: item.pos.y - sy * (item.bh * 1.5) * invK, penalty: 7.3, leader: true },
+    { x: item.pos.x, y: item.pos.y + sy * (dotClear + hh + (item.bh + 4) * invK), penalty: 7.6, leader: true },
+  );
+  return candidates;
+}
+
+function viewportOverflowPenalty(rect: ViewportRect, pos: Point, visible: ViewportRect | null): number {
+  if (visible === null) return 0;
+  if (pos.x < visible.minX || pos.x > visible.maxX || pos.y < visible.minY || pos.y > visible.maxY) return 0;
+  const over =
+    Math.max(0, visible.minX - rect.minX) +
+    Math.max(0, rect.maxX - visible.maxX) +
+    Math.max(0, visible.minY - rect.minY) +
+    Math.max(0, rect.maxY - visible.maxY);
+  return over > 0 ? 40 + over * 0.1 : 0;
+}
+
+/**
+ * Deterministically place radial dot labels clear of all ring headings, node dots, and previously
+ * placed labels, keeping labels inside the visible viewport when possible and breaking ties among
+ * clear candidates by minimum edge overlap.
+ */
+export function planRadialLabels(
+  items: readonly RadialLabelInput[],
+  layout: Layout,
+  k: number,
+  vp: ViewportRect,
+  edges: readonly EdgeSample[] = [],
+  morphPos: ReadonlyMap<string, Point> | null = null,
+  visibleRect: ViewportRect | null = null,
+): readonly PlannedRadialLabel[] {
+  const safeK = Math.max(k, 0.08);
+  const invK = 1 / safeK;
+  const hardObstacles: ViewportRect[] = [];
+
+  for (const g of layout.guides) {
+    if (g.kind !== "ring" || g.r < 1) continue;
+    const hb = ringHeadingBox(g as RingGuide);
+    const pad = 4 * invK;
+    hardObstacles.push({
+      minX: hb.x - hb.w / 2 - pad,
+      minY: hb.y - hb.h / 2 - pad,
+      maxX: hb.x + hb.w / 2 + pad,
+      maxY: hb.y + hb.h / 2 + pad,
+    });
+  }
+  for (const [id, box] of layout.boxes) {
+    const pos = morphPos?.get(id) ?? box;
+    const dr = Math.max(box.w / 2, 4.5 / Math.max(safeK, 0.4)) + 2.5 * invK;
+    hardObstacles.push({ minX: pos.x - dr, minY: pos.y - dr, maxX: pos.x + dr, maxY: pos.y + dr });
+  }
+
+  const rankItem = (item: RadialLabelInput) => (item.isPriority ? 0 : item.kind === "svc" ? 1 : item.isLit ? 2 : 3);
+  const ordered = [...items].toSorted(
+    (a, b) =>
+      rankItem(a) - rankItem(b) ||
+      (a.kind === "svc" && b.kind === "svc" ? b.depth - a.depth : a.depth - b.depth) ||
+      clockwiseFromNorth(a.pos) - clockwiseFromNorth(b.pos) ||
+      a.id.localeCompare(b.id),
+  );
+
+  const placedRects: ViewportRect[] = [];
+  const results: PlannedRadialLabel[] = [];
+
+  for (const item of ordered) {
+    if (item.pos.x < vp.minX || item.pos.x > vp.maxX || item.pos.y < vp.minY || item.pos.y > vp.maxY) continue;
+    const hw = (item.bw / 2) * invK;
+    const hh = (item.bh / 2) * invK;
+    const pad = 2.5 * invK;
+    const dotClear = Math.max(item.box.w / 2, 6 / Math.max(safeK, 0.35)) + 6 * invK;
+    const candidates = radialCandidatesFor(item, hw, hh, pad, dotClear, invK, visibleRect);
+
+    let best: { readonly x: number; readonly y: number; readonly rect: ViewportRect; readonly leader: boolean; readonly score: number } | null = null;
+    for (const c of candidates) {
+      const rect: ViewportRect = { minX: c.x - hw - pad, minY: c.y - hh - pad, maxX: c.x + hw + pad, maxY: c.y + hh + pad };
+      if (hardObstacles.some((o) => rectsIntersect(o, rect)) || placedRects.some((p) => rectsIntersect(p, rect))) continue;
+      const overflow = viewportOverflowPenalty(rect, item.pos, visibleRect);
+      // On narrow mobile viewports, skip non-priority labels that cannot fit inside the screen at all
+      // rather than chopping them off half-way across the canvas border.
+      if (overflow > 0 && !item.isPriority && visibleRect !== null && (visibleRect.maxX - visibleRect.minX) * safeK < 560) continue;
+      const score = c.penalty + countEdgeOverlaps(rect, edges) * 1.1 + overflow;
+      if (best === null || score < best.score) best = { x: c.x, y: c.y, rect, leader: c.leader, score };
+    }
+
+    if (best === null) {
+      if (!item.isPriority) continue;
+      const fallback = candidates[0]!;
+      const rect: ViewportRect = {
+        minX: fallback.x - hw - pad,
+        minY: fallback.y - hh - pad,
+        maxX: fallback.x + hw + pad,
+        maxY: fallback.y + hh + pad,
+      };
+      best = { x: fallback.x, y: fallback.y, rect, leader: false, score: 0 };
+    }
+
+    placedRects.push(best.rect);
+    results.push({
+      id: item.id,
+      text: item.text,
+      cx: best.x,
+      cy: best.y,
+      bw: item.bw,
+      bh: item.bh,
+      rect: best.rect,
+      anchor: item.pos,
+      leader: best.leader,
+    });
+  }
+  return results;
+}
+
+function drawLabelLeader(
+  ctx: CanvasRenderingContext2D,
+  label: PlannedRadialLabel,
+  dotR: number,
+  invK: number,
+  color: string,
+): void {
+  const hw = (label.bw / 2) * invK;
+  const hh = (label.bh / 2) * invK;
+  const targetX = Math.max(label.cx - hw, Math.min(label.anchor.x, label.cx + hw));
+  const targetY = Math.max(label.cy - hh, Math.min(label.anchor.y, label.cy + hh));
+  const dx = targetX - label.anchor.x;
+  const dy = targetY - label.anchor.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= dotR + 2 * invK) return;
+  const sx = label.anchor.x + (dx / dist) * dotR;
+  const sy = label.anchor.y + (dy / dist) * dotR;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.72;
+  ctx.lineWidth = 0.85 * invK;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(targetX, targetY);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMap<string, Point> | null): void {
   const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, hoverNode, lost } = input;
   if (prepared.layout.shape !== "dot") return;
   const k = view.k;
   const invK = 1 / k;
-  const placed: ViewportRect[] = [];
 
-  const rankRadialNode = (id: string, kind: SceneNode["kind"]) =>
-    id === hoverNode || id === selected || id === scene.root ? 0 : kind === "svc" ? 1 : litNodes?.has(id) ? 2 : 3;
-  const ordered = [...prepared.nodes].toSorted((a, b) => rankRadialNode(a.node.id, a.node.kind) - rankRadialNode(b.node.id, b.node.kind));
-
+  const metaById = new Map<string, { readonly node: SceneNode; readonly box: Box; readonly isPriority: boolean; readonly fontPx: number }>();
+  const labelInputs: RadialLabelInput[] = [];
   ctx.save();
-  for (const { node, box } of ordered) {
+  for (const { node, box } of prepared.nodes) {
     const pos = morphPos?.get(node.id) ?? box;
     if (pos.x < vp.minX || pos.x > vp.maxX || pos.y < vp.minY || pos.y > vp.maxY) continue;
     const isPriority = node.id === hoverNode || node.id === selected || node.id === scene.root || lost?.has(node.id) === true;
@@ -419,47 +678,92 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     if (lit === false && !isPriority && dimAlpha > 0.35) continue;
 
     const service = node.kind === "svc";
-    const fontPx = service || isPriority ? 11.5 : 10;
+    const compact = k < 0.3 && !isPriority;
+    const fontPx = service || isPriority ? (compact ? 10.5 : 11.5) : compact ? 9.5 : 10;
     ctx.font = `${service || isPriority ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
-    const text = fitTextToWidth(ctx, node.name, 152);
-    const bw = Math.ceil(ctx.measureText(text).width) + 12;
-    const bh = service ? 18 : 15;
-    const anchorRight = pos.x < 0;
-    const offset = (Math.max(box.w / 2, 6 / Math.max(k, 0.35)) + 6 * invK) * (anchorRight ? -1 : 1);
-    const cx = pos.x + offset + (anchorRight ? (-bw / 2) * invK : (bw / 2) * invK);
-    const cy = pos.y;
-    const rect: ViewportRect = {
-      minX: cx - (bw / 2 + 3) * invK,
-      minY: cy - (bh / 2 + 3) * invK,
-      maxX: cx + (bw / 2 + 3) * invK,
-      maxY: cy + (bh / 2 + 3) * invK,
-    };
-    let overlaps = false;
-    for (const prev of placed) {
-      if (rectsIntersect(prev, rect)) {
-        overlaps = true;
-        break;
+    const text = fitTextToWidth(ctx, node.name, 148);
+    const bw = Math.ceil(ctx.measureText(text).width) + (compact ? 10 : 12);
+    const bh = service ? (compact ? 16 : 18) : compact ? 14 : 15;
+    metaById.set(node.id, { node, box, isPriority, fontPx });
+    labelInputs.push({
+      id: node.id,
+      kind: node.kind,
+      depth: node.depth,
+      text,
+      pos,
+      box,
+      bw,
+      bh,
+      isPriority,
+      isLit: lit === true,
+    });
+  }
+
+  const visibleRect: ViewportRect = {
+    minX: (-view.x + 8) / k,
+    minY: (-view.y + 8) / k,
+    maxX: (input.width - view.x - 8) / k,
+    maxY: (input.height - view.y - 8) / k,
+  };
+  const planned = planRadialLabels(
+    labelInputs,
+    prepared.layout,
+    k,
+    vp,
+    morphPos === null ? prepared.edges : [],
+    morphPos,
+    visibleRect,
+  );
+
+  for (const item of planned) {
+    const meta = metaById.get(item.id);
+    if (!meta) continue;
+    const service = meta.node.kind === "svc";
+    let labelText = item.text;
+    let labelBw = item.bw;
+    let labelCx = item.cx;
+    if (
+      !item.leader &&
+      item.anchor.x >= visibleRect.minX &&
+      item.anchor.x <= visibleRect.maxX &&
+      (item.rect.minX < visibleRect.minX || item.rect.maxX > visibleRect.maxX)
+    ) {
+      const goingLeft = item.cx < item.anchor.x;
+      const dotEdge = Math.max(meta.box.w / 2, 6 / Math.max(k, 0.35)) + 6 * invK;
+      const availWorld = goingLeft
+        ? item.anchor.x - dotEdge - visibleRect.minX
+        : visibleRect.maxX - (item.anchor.x + dotEdge);
+      const availPx = Math.floor(availWorld * k) - 4;
+      if (availPx >= 64 && availPx < item.bw) {
+        ctx.font = `${service || meta.isPriority ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
+        labelText = fitTextToWidth(ctx, meta.node.name, availPx - 12);
+        labelBw = Math.ceil(ctx.measureText(labelText).width) + 12;
+        labelCx = goingLeft
+          ? item.anchor.x - dotEdge - (labelBw / 2) * invK
+          : item.anchor.x + dotEdge + (labelBw / 2) * invK;
       }
     }
-    if (overlaps && !isPriority) continue;
-    placed.push(rect);
+    if (item.leader) {
+      const dotR = Math.max(meta.box.w / 2, 6 / Math.max(k, 0.35)) + 1.5 * invK;
+      drawLabelLeader(ctx, item, dotR, invK, palette.hairlineStrong);
+    }
 
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(labelCx, item.cy);
     ctx.scale(invK, invK);
     ctx.fillStyle = palette.panel;
     ctx.globalAlpha = 0.94;
-    roundRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 5);
+    roundRectPath(ctx, -labelBw / 2, -item.bh / 2, labelBw, item.bh, 5);
     ctx.fill();
-    ctx.strokeStyle = isPriority ? palette.accent : service ? palette.kind.svc : palette.hairlineStrong;
-    ctx.lineWidth = isPriority ? 1.4 : 0.9;
+    ctx.strokeStyle = meta.isPriority ? palette.accent : service ? palette.kind.svc : palette.hairlineStrong;
+    ctx.lineWidth = meta.isPriority ? 1.4 : 0.9;
     ctx.stroke();
     ctx.globalAlpha = 1;
-    ctx.font = `${service || isPriority ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
-    ctx.fillStyle = service || isPriority ? palette.ink : palette.ink2;
+    ctx.font = `${service || meta.isPriority ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
+    ctx.fillStyle = service || meta.isPriority ? palette.ink : palette.ink2;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, 0, 0.5);
+    ctx.fillText(labelText, 0, 0.5);
     ctx.restore();
   }
   ctx.restore();

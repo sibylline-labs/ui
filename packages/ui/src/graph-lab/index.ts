@@ -37,7 +37,20 @@ export { Inspector, type InspectorProps, type NodeInspectorSlotContext } from ".
 export { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx";
 export { isTypingTarget } from "./keys.ts";
 export { GraphLab, type GraphLabCommandContext, type GraphLabProps, type LabSearch } from "./lab.tsx";
-export { columnHeadingBox, layoutScene, pillSize, type Box, type ColumnGuide, type Guide, type Layout, type LayoutKind, type Point, type Route } from "./layout.ts";
+export {
+  columnHeadingBox,
+  layoutScene,
+  pillSize,
+  ringHeadingBox,
+  type Box,
+  type ColumnGuide,
+  type Guide,
+  type Layout,
+  type LayoutKind,
+  type Point,
+  type RingGuide,
+  type Route,
+} from "./layout.ts";
 export {
   isSafeGithubHref,
   resolveSiteHref,
@@ -73,6 +86,7 @@ export {
   type PragmaTransitionJson,
 } from "./pragma-adapter.ts";
 export { CopyId, GraphChip, RelativeTimestamp, useClipboardCopy } from "./primitives.tsx";
+export { planRadialLabels, type PlannedRadialLabel, type RadialLabelInput } from "./renderer.ts";
 export { prepareScene, type PreparedEdge, type PreparedScene } from "./renderer-scene.ts";
 export {
   asLabel,

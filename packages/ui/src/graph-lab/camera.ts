@@ -168,6 +168,21 @@ export function fitViewForBounds(
     }
   }
 
+  if (kind === "radial" && effectiveW < 640) {
+    const mobilePad = Math.min(pad, 12);
+    const mobileW = Math.max(80, effectiveW - mobilePad * 2);
+    const mobileH = Math.max(80, h - mobilePad * 2);
+    const outerR = guides?.reduce((max, g) => (g.kind === "ring" ? Math.max(max, g.r) : max), 0) ?? 0;
+    const radialSpanW = outerR > 0 ? Math.min(bw, (outerR + 48) * 2) : bw;
+    const radialSpanH = outerR > 0 ? Math.min(bh, (outerR + 56) * 2) : bh;
+    const radialK = clampK(Math.min(mobileW / radialSpanW, mobileH / radialSpanH, 1.25));
+    return {
+      k: radialK,
+      x: effectiveW / 2 - radialK * (b.minX + bw / 2),
+      y: h / 2 - radialK * (b.minY + bh / 2),
+    };
+  }
+
   if (effectiveW < 640 && fitK < 0.55) {
     const k = Math.min(1.15, Math.max(fitK, DESKTOP_READABLE_K));
     return {
