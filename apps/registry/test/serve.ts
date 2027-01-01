@@ -29,7 +29,8 @@ export async function serve(port = 0): Promise<PreviewServer> {
     throw new RangeError(`preview port must be an integer between 0 and 65535, got ${port}`);
   }
   const vite = join(import.meta.dir, "../node_modules/.bin/vite");
-  const server = Bun.spawn([vite, "preview", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+  const config = join(import.meta.dir, "preview.config.ts");
+  const server = Bun.spawn([vite, "preview", "--config", config, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
     cwd: join(import.meta.dir, ".."),
     stdout: "pipe",
     stderr: "pipe",

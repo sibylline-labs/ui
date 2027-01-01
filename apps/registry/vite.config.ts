@@ -6,7 +6,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [
-    cloudflare({ viteEnvironment: { name: "ssr" }, inspectorPort: false, types: { generate: false }, persistState: false }),
+    cloudflare({ viteEnvironment: { name: "ssr" }, inspectorPort: false, types: { generate: false } }),
     tailwindcss(),
     tanstackStart(),
     viteReact(),
