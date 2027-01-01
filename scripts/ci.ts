@@ -2,7 +2,7 @@
  * Unified CI pipeline: `bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...> | --list | --help]`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Env = Record<string, string | undefined>;
@@ -69,13 +69,25 @@ function checkPublicScrub(root: string): GateOutput {
   return { exitCode: 0, text: "  OK: public-scrub\n" };
 }
 
-/** `ast-grep test` exits 0 when a rule-test names a rule that does not exist, so that is read from its output. */
+/** Reads top-level `id:` declarations from YAML files under `dir` (including multi-document `---` rule files). */
+function yamlIds(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((file) => /\.ya?ml$/i.test(file))
+    .flatMap((file) => [...readFileSync(join(dir, file), "utf8").matchAll(/^id:\s*([^\s#]+)/gm)].map((match) => (match[1] ?? "").replace(/^["']|["']$/g, "")))
+    .filter((id) => id !== "");
+}
+
+/** `ast-grep test` exits 0 when a rule-test names a missing rule or when a rule has no test, so CI checks both. */
 export async function runAstGrepGate(root: string, env: Env): Promise<GateOutput> {
   const ctx = { root, env };
+  const tested = new Set(yamlIds(join(root, "rule-tests")));
+  const untested = yamlIds(join(root, "rules")).filter((id) => !tested.has(id));
   const test = await run(ctx, ["ast-grep", "test", "-c", "sgconfig.yml", "--skip-snapshot-tests"]);
   const orphan = test.text.includes("Configuration not found!");
   const scan = await run(ctx, ["ast-grep", "scan", "-c", "sgconfig.yml"]);
-  return { exitCode: test.exitCode || (orphan ? 1 : scan.exitCode), text: test.text + scan.text };
+  const missing = untested.length > 0 ? `${untested.map((id) => `  FAIL: ast-grep rule '${id}' has no fixture test in rule-tests/`).join("\n")}\n` : "";
+  return { exitCode: test.exitCode || (orphan || untested.length > 0 ? 1 : scan.exitCode), text: test.text + scan.text + missing };
 }
 
 const GATES = {

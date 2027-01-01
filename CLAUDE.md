@@ -22,7 +22,7 @@ Sibylline UI is a **public, MIT-licensed** design system: React components, type
 
 1. **Public repo hygiene:** Never put private tracker keys, internal URLs, account IDs or planning directories into commits, code, comments or PR bodies.
 2. **No pills:** Buttons, tabs, segmented controls, badges and nav toggles take a radius token (`rounded-xs`, `-sm`, `-md`, `-lg`, `-sheet`). `rules/no-pill-controls.yml` fails the build. A round mark is a square element with `rounded-[50%]`.
-3. **Names, not values:** Components read token names. They never name a skin, write a raw colour, or use `dark:`.
+3. **Names, not values:** Components read token names. They never name a skin, write a raw colour, use `dark:`, or use cleared Tailwind default scales. `rules/no-off-system-styles.yml` fails the build.
 4. **Edit tokens, not generated CSS:** After changing a token run `bun run build` and commit the `*.gen.css` files.
 5. **Contrast is proven:** A new text colour or control pair goes into `proofs.ts`. Fix a failing value. Never lower a threshold.
 6. **Pragma 2.0 only:** Architecture lives in `pragma.ts` files. Never add a YAML manifest.
