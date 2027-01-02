@@ -2,10 +2,16 @@
  * Pragma 2.0 door questions (`surface` and `reach`).
  */
 import type { AskContext, Row, Section } from "./ask.ts";
-import type { DoorExposure, ImpactFloor, LabNode } from "./model.ts";
+import type { DoorExposure, ImpactFloor, LabNode, LabOpenReason } from "./model.ts";
 import type { GraphIndex } from "./scene.ts";
 import { list, nameOf, ownedName, plural } from "./text.ts";
-import { evaluateTrustPosture, isAlarmPosture, resolvePrincipalChip, walkForwardCalls } from "./trust.ts";
+import {
+  evaluateTrustPosture,
+  isAlarmPosture,
+  resolvePrincipalChip,
+  walkForwardCalls,
+  type TrustPostureResult,
+} from "./trust.ts";
 
 const EXPOSURE_ORDER: readonly DoorExposure[] = ["public", "webhook", "binding", "queue", "cron"];
 const EXPOSURE_HEADING: Readonly<Record<DoorExposure, string>> = {
@@ -42,6 +48,15 @@ function doorPrincipalSummary(idx: GraphIndex, n: LabNode, firstCall: { readonly
   return [...new Set(srns.map((s) => resolvePrincipalChip(idx, s).label))].join(", ");
 }
 
+export function formatDoorPostureSummary(posture: TrustPostureResult | null, open?: LabOpenReason | undefined): string {
+  if (!posture) return open ? `Open: ${open.because}` : "no outbound calls seam";
+  if (posture.status === "open-justified") return `Open: ${posture.openReason}`;
+  if (posture.status === "alarm-unanchored" || posture.formula === "(none)" || posture.formula.trim() === "") {
+    return posture.label;
+  }
+  return `${posture.label} (${posture.formula})`;
+}
+
 export function surface(ctx: AskContext): Section[] {
   const { idx } = ctx;
   const doors = doorsInView(ctx);
@@ -52,13 +67,7 @@ export function surface(ctx: AskContext): Section[] {
     const primary = calls[0];
     const posture = primary ? evaluateTrustPosture(primary, idx) : null;
     const principals = doorPrincipalSummary(idx, n, primary);
-    const postureSummary = posture
-      ? posture.status === "open-justified"
-        ? `Open: ${posture.openReason}`
-        : `${posture.label} (${posture.formula})`
-      : n.open
-        ? `Open: ${n.open.because}`
-        : "no outbound calls seam";
+    const postureSummary = formatDoorPostureSummary(posture, n.open);
     const tone =
       posture && isAlarmPosture(posture.status)
         ? posture.status === "alarm-self-forgeable" || posture.status === "alarm-unanchored"

@@ -1,12 +1,13 @@
 /**
- * Disjoint browser regression suite for GraphLab door owner-prefix formatting across Ask lenses:
+ * Disjoint browser regression suite for GraphLab door formatting across Ask lenses:
  * verifies Custody (`secretsLens`), Surface (`surface`), and Reach (`doorReach`) render
  * owner-qualified door labels (`owner/name`) without duplicating a leading `owner/` prefix
  * (`audit-sink/ingest`, `edge-gateway/public`, `checkout-api/orders`) while keeping bare door
  * names owner-qualified (`auth-broker/jwks`, `webhook-ingest/billing-hook`,
- * `webhook-ingest/webhook-events`), stay cleanly contained inside desktop (`1280x840`) and phone
- * (`375x812`) viewports, and pass `watch`, `checkPage`, and `axe-core` WCAG 2.2 AA across all
- * four skins.
+ * `webhook-ingest/webhook-events`), verifies Surface subtitles render unanchored doors cleanly as
+ * `Unanchored` (never `Unanchored ((none))`), stay cleanly contained inside desktop (`1280x840`)
+ * and phone (`375x812`) viewports, and pass `watch`, `checkPage`, and `axe-core` WCAG 2.2 AA
+ * across all four skins.
  * `bun run build && bun run --cwd apps/registry build` first. Without Google Chrome it is skipped here and fails in CI.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -32,6 +33,15 @@ const EXPECTED_SURFACE_DOORS = [
   "checkout-api/orders",
   "audit-sink/ingest",
 ] as const;
+
+const EXPECTED_SURFACE_DETAILS: Readonly<Record<(typeof EXPECTED_SURFACE_DOORS)[number], string>> = {
+  "auth-broker/jwks": "no accepted object · Unanchored · into auth-broker",
+  "edge-gateway/public": "Anonymous · Open: Public browser storefront ingress · into edge-gateway, checkout-api",
+  "webhook-ingest/billing-hook": "no accepted object · Unanchored · into webhook-ingest",
+  "webhook-ingest/webhook-events": "no accepted object · Unanchored · into webhook-ingest",
+  "checkout-api/orders": "no accepted object · no outbound calls seam",
+  "audit-sink/ingest": "no accepted object · no outbound calls seam",
+};
 
 const EXPECTED_CHECKOUT_REACH_DOORS = [
   "edge-gateway/public",
@@ -96,16 +106,25 @@ async function readAskRows(ask: Locator) {
       const titleEl = row.querySelector<HTMLElement>("[data-slot=ask-title]");
       const detailEl = row.querySelector<HTMLElement>("button > div:nth-child(2)");
       const titleRect = titleEl?.getBoundingClientRect();
+      const detailRect = detailEl?.getBoundingClientRect();
       const insideList = Boolean(
         listRect &&
           titleRect &&
           titleRect.left >= listRect.left - 0.5 &&
           titleRect.right <= listRect.right + 0.5,
       );
+      const detailInsideList = Boolean(
+        !detailEl ||
+          (listRect &&
+            detailRect &&
+            detailRect.left >= listRect.left - 0.5 &&
+            detailRect.right <= listRect.right + 0.5),
+      );
       return {
         title: titleEl?.textContent?.trim() ?? "",
         detail: detailEl?.textContent?.trim() ?? "",
         insideList,
+        detailInsideList,
       };
     });
   });
@@ -156,7 +175,7 @@ describe.skipIf(browser === undefined)("GraphLab door owner-prefix formatting in
     await inspector.waitFor({ state: "hidden" });
     await settle(page);
 
-    // 2. Surface lens: all 6 doors render compact owner/name without duplicated owner prefixes across all skins.
+    // 2. Surface lens: all 6 doors render compact owner/name and clean posture subtitles (no `Unanchored ((none))`) across all skins.
     await ask.getByRole("button", { name: "Surface", exact: true }).click();
     await settle(page);
 
@@ -165,7 +184,11 @@ describe.skipIf(browser === undefined)("GraphLab door owner-prefix formatting in
     for (const row of surfaceRows) {
       expect(row.title).not.toContain(" / ");
       expect(row.title).not.toMatch(DUPLICATED_PREFIX_RE);
+      expect(row.detail).toBe(EXPECTED_SURFACE_DETAILS[row.title as (typeof EXPECTED_SURFACE_DOORS)[number]]);
+      expect(row.detail).not.toContain("((");
+      expect(row.detail).not.toContain("(none)");
       expect(row.insideList).toBe(true);
+      expect(row.detailInsideList).toBe(true);
     }
 
     for (const skin of SKIN_NAMES) {
@@ -243,7 +266,11 @@ describe.skipIf(browser === undefined)("GraphLab door owner-prefix formatting in
     for (const row of surfaceRows) {
       expect(row.title).not.toContain(" / ");
       expect(row.title).not.toMatch(DUPLICATED_PREFIX_RE);
+      expect(row.detail).toBe(EXPECTED_SURFACE_DETAILS[row.title as (typeof EXPECTED_SURFACE_DOORS)[number]]);
+      expect(row.detail).not.toContain("((");
+      expect(row.detail).not.toContain("(none)");
       expect(row.insideList).toBe(true);
+      expect(row.detailInsideList).toBe(true);
     }
     expect(await checkPage(page, CORNERS)).toEqual([]);
     expect(await axeDefects(page)).toEqual([]);

@@ -186,7 +186,7 @@ export function shortAnchorLabel(srn: string, idx: GraphIndex): string {
 }
 
 export function formatTrustFormula(expr: LabTrustAnchorExpr | null | undefined, idx: GraphIndex): string {
-  if (!expr) return "(none)";
+  if (!expr || isEmptyFormula(expr)) return "(none)";
   const render = (node: LabTrustAnchorExpr): string => {
     if (isTrustAnchorLeaf(node)) return shortAnchorLabel(node.srn, idx);
     if ("allOf" in node) return `allOf(${node.allOf.map(render).join(", ")})`;
