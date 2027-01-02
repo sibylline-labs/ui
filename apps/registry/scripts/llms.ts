@@ -12,7 +12,7 @@ import {
   registerClasses,
   SHADCN_ALIASES,
 } from "../../../packages/ui/src/tokens/css.ts";
-import { AA, contrastProofs, INKS, SURFACES } from "../../../packages/ui/src/tokens/proofs.ts";
+import { AA, contrastProofs, INKS, SECONDARY_SURFACE, SURFACES } from "../../../packages/ui/src/tokens/proofs.ts";
 import { durations, easings, radii, shadows, type TypeRole, typeRoles, widths } from "../../../packages/ui/src/tokens/scale.ts";
 import { REGISTER_NAMES } from "../../../packages/ui/src/tokens/skin.ts";
 import { DEFAULT_SKIN, SKIN_LABELS, SKIN_NAMES, skins } from "../../../packages/ui/src/tokens/skins/index.ts";
@@ -140,7 +140,7 @@ export function llmsTxt(): string {
     `- shadcn aliases (\`--color-*\`): ${Object.entries(SHADCN_ALIASES)
       .map(([alias, token]) => code(`${alias}=${token}`))
       .join(", ")}`,
-    `- Contrast proofs (WCAG 2.2 AA): text >= ${code(`${AA.text}:1`)}, edge >= ${code(`${AA.edge}:1`)} (${proofCounts})`,
+    `- Contrast proofs (WCAG 2.2 AA): text >= ${code(`${AA.text}:1`)}, edge >= ${code(`${AA.edge}:1`)}, secondary surface >= ${code(`${SECONDARY_SURFACE}:1`)} (${proofCounts})`,
     "",
     "## Typography",
     "",
