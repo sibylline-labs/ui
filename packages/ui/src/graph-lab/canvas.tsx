@@ -42,13 +42,14 @@ export type CanvasProps = {
   readonly onSelectEdge: (id: string) => void;
   readonly onOpenNode: (id: string) => void;
   readonly nameOf: (id: string) => string;
+  readonly hasContextTray?: boolean | undefined;
   readonly contextTray?: ReactNode;
 };
 
 const BEHIND_INSPECTOR = "max-lg:hidden max-2xl:@max-2xl:hidden";
 
 export function GraphCanvas(props: CanvasProps) {
-  const engine = useCanvasEngine(props);
+  const engine = useCanvasEngine({ ...props, hasContextTray: props.hasContextTray ?? Boolean(props.contextTray) });
   const cursorClass = engine.cursorMode === "grabbing" ? "cursor-grabbing" : engine.cursorMode === "pointer" ? "cursor-pointer" : "cursor-grab";
 
   return (

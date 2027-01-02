@@ -36,6 +36,7 @@ export type DrawFrameInput = {
   readonly hoverEdge: string | null;
   readonly pulsePhase: number;
   readonly pulseActive: boolean;
+  readonly bottomInset?: number | undefined;
 };
 
 /** Fit `text` to `maxWidth` in the context's active font so text can never protrude past a card edge. */
@@ -713,11 +714,12 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     });
   }
 
+  const bottomMargin = Math.max(8, input.bottomInset ?? 0);
   const visibleRect: ViewportRect = {
     minX: (-view.x + 8) / k,
     minY: (-view.y + 8) / k,
     maxX: (input.width - view.x - 8) / k,
-    maxY: (input.height - view.y - 8) / k,
+    maxY: (input.height - bottomMargin - view.y) / k,
   };
   const planned = planRadialLabels(
     labelInputs,

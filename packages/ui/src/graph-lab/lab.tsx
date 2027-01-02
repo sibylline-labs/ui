@@ -132,6 +132,7 @@ function CanvasPane({
       </div>
     );
   }
+  const showContextTray = lab.withheld.total > 0 || lab.largeEstate;
   return (
     <GraphCanvas
       scene={lab.scene}
@@ -151,18 +152,21 @@ function CanvasPane({
       onSelectEdge={lab.selectEdge}
       onOpenNode={lab.openNode}
       nameOf={lab.nameOf}
+      hasContextTray={showContextTray}
       contextTray={
-        <ContextTray
-          shownCount={lab.scene.reach.depth.size}
-          isSeamMap={lab.kinds.size === 1 && lab.kinds.has("svc")}
-          largeEstate={lab.largeEstate}
-          withheldItems={lab.withheld.items}
-          withheldTotal={lab.withheld.total}
-          inspectorOpen={inspectorOpen}
-          onAddKind={lab.addKind}
-          onShowAll={lab.showAllKinds}
-          onSeamMap={lab.setSeamMap}
-        />
+        showContextTray ? (
+          <ContextTray
+            shownCount={lab.scene.reach.depth.size}
+            isSeamMap={lab.kinds.size === 1 && lab.kinds.has("svc")}
+            largeEstate={lab.largeEstate}
+            withheldItems={lab.withheld.items}
+            withheldTotal={lab.withheld.total}
+            inspectorOpen={inspectorOpen}
+            onAddKind={lab.addKind}
+            onShowAll={lab.showAllKinds}
+            onSeamMap={lab.setSeamMap}
+          />
+        ) : null
       }
     />
   );
