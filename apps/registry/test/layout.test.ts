@@ -999,6 +999,11 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       expect(await status.textContent()).toBe(expectedStatus);
     };
 
+    const waitForIdle = async (item: (typeof cases)[number]): Promise<void> => {
+      await item.host.getByRole("button", { name: item.names.idle, exact: true }).waitFor({ timeout: 5000 });
+      await item.host.getByRole("status").filter({ hasText: /^$/ }).waitFor({ state: "attached", timeout: 5000 });
+    };
+
     const idleBoxes = new Map<string, { readonly width: number; readonly height: number }>();
     for (const skin of SKIN_NAMES) {
       await wear(page, skin);
@@ -1011,9 +1016,10 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       }
     }
 
-    for (const skin of SKIN_NAMES) {
-      await wear(page, skin);
-      for (const [index, item] of cases.entries()) {
+    // Isolate each CopyButton's 2.4s timer across cases so a sibling timer cannot expire mid-axeDefects(page).
+    for (const [index, item] of cases.entries()) {
+      for (const skin of SKIN_NAMES) {
+        await wear(page, skin);
         await item.host.getByRole("button").click();
         await item.host.getByRole("status").filter({ hasText: "Copied" }).waitFor();
         await settle(page);
@@ -1022,6 +1028,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
         if (!size) throw new Error(`missing idle box for ${skin}:${index}`);
         await verify(item.host, item.names.done, item.visible.done, "Copied", size);
       }
+      await waitForIdle(item);
     }
 
     await page.evaluate(() => {
@@ -1031,9 +1038,9 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       });
     });
 
-    for (const skin of SKIN_NAMES) {
-      await wear(page, skin);
-      for (const [index, item] of cases.entries()) {
+    for (const [index, item] of cases.entries()) {
+      for (const skin of SKIN_NAMES) {
+        await wear(page, skin);
         await item.host.getByRole("button").click();
         await item.host.getByRole("status").filter({ hasText: "Not allowed" }).waitFor();
         await settle(page);
@@ -1041,14 +1048,17 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
         if (!size) throw new Error(`missing idle box for ${skin}:${index}`);
         await verify(item.host, item.names.refused, item.visible.refused, "Not allowed", size);
       }
+      if (index < cases.length - 1) await waitForIdle(item);
     }
 
-    // Confirm the 2.4s reset timer returns both buttons cleanly to idle with empty status and stable dimensions.
+    // Wait for all CopyButton cases to return to idle with empty status before running full-page axe audits.
     const lastSkin = SKIN_NAMES.at(-1);
     if (!lastSkin) throw new Error("missing skin");
+    for (const item of cases) {
+      await waitForIdle(item);
+    }
+    await settle(page);
     for (const [index, item] of cases.entries()) {
-      await item.host.getByRole("button", { name: item.names.idle, exact: true }).waitFor({ timeout: 5000 });
-      await settle(page);
       const size = idleBoxes.get(`${lastSkin}:${index}`);
       if (!size) throw new Error(`missing idle box for ${lastSkin}:${index}`);
       await verify(item.host, item.names.idle, item.visible.idle, "", size);
