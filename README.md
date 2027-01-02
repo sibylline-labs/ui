@@ -217,9 +217,9 @@ It measures, so it cannot tell you that a page is dull, that a button is missing
 
 ## Contrast
 
-`contrastProofs(skin)` computes every text colour on every surface (4.5:1), every control label and notice on its fill (4.5:1), and field borders and focus rings (3:1). CI fails when a pair is short.
+`contrastProofs(skin)` computes every text colour on every surface (4.5:1), every control label and notice on its fill (4.5:1), field borders and focus rings (3:1), and secondary button separation from every surface (1.2:1 via fill or border). CI fails when a pair is short.
 
-Two things are outside it. A button's fill may sit close to the page, because its label identifies it. Hairlines are decoration.
+Two things are outside the 3:1 edge bar. A button's fill or secondary outline may sit closer to the page (still at least 1.2:1, so it never blends in), because its label identifies it. Hairlines are decoration.
 
 ## Lint rules
 

@@ -9,6 +9,9 @@ export type Ink = (typeof INKS)[number];
 /** Text (1.4.3), and the edge of a control or a focus ring (1.4.11). */
 export const AA = { text: 4.5, edge: 3 } as const;
 
+/** Minimum contrast between a secondary action's fill or border and the surface under it, so it never blends in. */
+export const SECONDARY_SURFACE = 1.2;
+
 export interface Proof {
   readonly register: RegisterName;
   readonly foreground: keyof Register;
@@ -41,6 +44,12 @@ function registerProofs(register: RegisterName, on: Register): Proof[] {
     ratio: contrast(on["control-line"], on[surface]),
     needs: AA.edge,
   }));
+  // A secondary action stands off a surface when either its fill or its border separates from it.
+  const secondary = SURFACES.map((surface): Proof => {
+    const [fill, line] = [contrast(on["action-2"], on[surface]), contrast(on["action-line"], on[surface])];
+    const foreground = fill >= line ? "action-2" : "action-line";
+    return { register, foreground, background: surface, ratio: Math.max(fill, line), needs: SECONDARY_SURFACE };
+  });
   // A two-colour ring is seen when either colour stands out from the surface and the two stand out from each other.
   const ring = SURFACES.map((surface): Proof => {
     const [outer, inner] = [contrast(on.focus, on[surface]), contrast(on["focus-ink"], on[surface])];
@@ -51,7 +60,7 @@ function registerProofs(register: RegisterName, on: Register): Proof[] {
     on.focus === on["focus-ink"]
       ? []
       : [{ register, foreground: "focus-ink", background: "focus", ratio: contrast(on["focus-ink"], on.focus), needs: AA.edge }];
-  return [...text, ...labels, ...edges, ...ring, ...pair];
+  return [...text, ...labels, ...edges, ...secondary, ...ring, ...pair];
 }
 
 export const contrastProofs = (skin: Skin): Proof[] => REGISTER_NAMES.flatMap((name) => registerProofs(name, skin.registers[name]));

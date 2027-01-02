@@ -31,7 +31,7 @@
 - Lines, actions & states (`--color-*`): `control-line`, `rule`, `hairline-strong`, `hairline`, `emboss`, `action`, `action-ink`, `action-hover`, `action-ink-hover`, `action-2`, `action-line`, `segment`, `segment-ink`, `notice`, `notice-ink`, `scrim`, `focus`, `focus-ink`, `action-off`
 - Brand marks (`--mark-*`; `background-color`, `fill`, `stroke`, `border-color`): `mark-primary`, `mark-secondary`, `mark-alert`
 - shadcn aliases (`--color-*`): `background=ground`, `foreground=ink`, `card=panel`, `card-foreground=ink`, `popover=raised`, `popover-foreground=ink`, `primary=action`, `primary-foreground=action-ink`, `secondary=sunken`, `secondary-foreground=ink`, `muted=sunken`, `muted-foreground=ink-3`, `accent-foreground=ground`, `destructive=danger`, `border=hairline`, `input=control-line`, `ring=focus`
-- Contrast proofs (WCAG 2.2 AA): text >= `4.5:1`, edge >= `3:1` (sibylline=280, fluid=280, gbr=280, govuk=285)
+- Contrast proofs (WCAG 2.2 AA): text >= `4.5:1`, edge >= `3:1`, secondary surface >= `1.2:1` (sibylline=305, fluid=305, gbr=305, govuk=310)
 
 ## Typography
 

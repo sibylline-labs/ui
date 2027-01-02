@@ -26,10 +26,17 @@ describe.each([...SKIN_NAMES])("%s", (name) => {
   });
 });
 
-// admits: algorithmic: proves the gate can fail, in the text, label and two-colour focus branches alike.
-test("a weak ink, label or focus ring is caught", () => {
+// admits: algorithmic: proves the gate can fail, in the text, label, secondary-surface and two-colour focus branches alike.
+test("a weak ink, label, secondary button surface or focus ring is caught", () => {
   const { govuk } = skins;
-  const weak = { ...govuk.registers.paper, accent: "#8bc540", "action-ink": "#00aa55", "focus-ink": "#ffee00" };
+  const weak = {
+    ...govuk.registers.paper,
+    accent: "#8bc540",
+    "action-ink": "#00aa55",
+    "action-2": "#ffffff",
+    "action-line": "rgb(0 0 0 / 0)",
+    "focus-ink": "#ffee00",
+  };
   const caught = contrastProofs({ ...govuk, registers: { ...govuk.registers, paper: weak } }).filter(({ ratio, needs }) => ratio < needs);
-  expect(new Set(caught.map(({ foreground }) => foreground))).toEqual(new Set(["accent", "action-ink", "focus", "focus-ink"]));
+  expect(new Set(caught.map(({ foreground }) => foreground))).toEqual(new Set(["accent", "action-ink", "action-2", "focus", "focus-ink"]));
 });

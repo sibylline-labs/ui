@@ -39,7 +39,8 @@ const light = {
   "action-hover": palette["green-dark"],
   "action-ink-hover": palette.white,
   "action-off": "#dde8e1",
-  "action-2": palette.grey,
+  // A translucent ink tint steps off both white panels and `#f3f2f1` ground/sunken surfaces without adding a border.
+  "action-2": "rgb(11 12 12 / 0.1)",
   "action-line": "rgb(0 0 0 / 0)",
   segment: palette.blue,
   "segment-ink": palette.white,
@@ -64,7 +65,7 @@ const white = {
   stub: palette.grey,
 } as const satisfies Register;
 
-const grey = { ...white, ground: palette.grey, sunken: palette.white, "action-2": palette.white } as const satisfies Register;
+const grey = { ...white, ground: palette.grey, sunken: palette.white } as const satisfies Register;
 
 const arial = 'Arial, "Helvetica Neue", Helvetica, sans-serif';
 const heading = { weight: 700, tracking: "0em" } as const;

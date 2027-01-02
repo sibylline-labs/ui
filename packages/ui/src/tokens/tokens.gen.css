@@ -1138,7 +1138,7 @@
   --color-action-hover: #005a30;
   --color-action-ink-hover: #ffffff;
   --color-action-off: #dde8e1;
-  --color-action-2: #f3f2f1;
+  --color-action-2: rgb(11 12 12 / 0.1);
   --color-action-line: rgb(0 0 0 / 0);
   --color-segment: #1d70b8;
   --color-segment-ink: #ffffff;
@@ -1175,7 +1175,7 @@
   --color-action-hover: #005a30;
   --color-action-ink-hover: #ffffff;
   --color-action-off: #dde8e1;
-  --color-action-2: #ffffff;
+  --color-action-2: rgb(11 12 12 / 0.1);
   --color-action-line: rgb(0 0 0 / 0);
   --color-segment: #1d70b8;
   --color-segment-ink: #ffffff;
@@ -1213,7 +1213,7 @@
   --color-action-hover: #005a30;
   --color-action-ink-hover: #ffffff;
   --color-action-off: #dde8e1;
-  --color-action-2: #f3f2f1;
+  --color-action-2: rgb(11 12 12 / 0.1);
   --color-action-line: rgb(0 0 0 / 0);
   --color-segment: #1d70b8;
   --color-segment-ink: #ffffff;
@@ -1250,7 +1250,7 @@
   --color-action-hover: #005a30;
   --color-action-ink-hover: #ffffff;
   --color-action-off: #dde8e1;
-  --color-action-2: #ffffff;
+  --color-action-2: rgb(11 12 12 / 0.1);
   --color-action-line: rgb(0 0 0 / 0);
   --color-segment: #1d70b8;
   --color-segment-ink: #ffffff;
@@ -1324,7 +1324,7 @@
   --color-action-hover: #005a30;
   --color-action-ink-hover: #ffffff;
   --color-action-off: #dde8e1;
-  --color-action-2: #ffffff;
+  --color-action-2: rgb(11 12 12 / 0.1);
   --color-action-line: rgb(0 0 0 / 0);
   --color-segment: #1d70b8;
   --color-segment-ink: #ffffff;
@@ -1362,7 +1362,7 @@
   --color-action-hover: #005a30;
   --color-action-ink-hover: #ffffff;
   --color-action-off: #dde8e1;
-  --color-action-2: #ffffff;
+  --color-action-2: rgb(11 12 12 / 0.1);
   --color-action-line: rgb(0 0 0 / 0);
   --color-segment: #1d70b8;
   --color-segment-ink: #ffffff;
