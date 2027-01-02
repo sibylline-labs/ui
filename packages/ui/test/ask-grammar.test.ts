@@ -4,14 +4,20 @@ import { computeMenuScrollState, formatAskMenuScrollHint, formatAskMenuVisibleRa
 import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveSectionNote } from "../src/graph-lab/ask-panel.tsx";
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
-import { formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
+import { formatFilterBarScrollHint, formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
 import { formatDoorPostureSummary } from "../src/graph-lab/doors.ts";
 import {
   formatForwardReachSummary,
   formatFrameBlastRadiusLabel,
   formatFrameBlastRadiusTitle,
 } from "../src/graph-lab/inspector.tsx";
-import { formatMenuVisibleRange } from "../src/graph-lab/menu-scroll.ts";
+import {
+  computeStripScrollState,
+  computeStripScrollStep,
+  formatMenuVisibleRange,
+  formatStripVisibleRange,
+  type StripItemMetric,
+} from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
 import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
 import { blastRadiusNodeCount } from "../src/graph-lab/trust.ts";
@@ -1433,5 +1439,175 @@ describe("graph-lab surface door posture subtitle formatting", () => {
     expect(buildSeamAgentPrompt({ edge: idx.edges.get("e-ev-ing")!, idx, githubOwner: null }).text).toContain(
       '    formula: "(none)"',
     );
+  });
+});
+
+function shiftedStripItems(widths: readonly number[], scrollLeft: number, pad = 16, gap = 4): readonly StripItemMetric[] {
+  let cursor = pad;
+  return widths.map((width) => {
+    const item = { left: cursor - scrollLeft, right: cursor + width - scrollLeft };
+    cursor += width + gap;
+    return item;
+  });
+}
+
+describe("graph-lab FilterBar horizontal scroll affordance state and grammar", () => {
+  // admits: algorithmic: viewport-relative horizontal item partition arithmetic, edge clamping, step-size bounds, and singular-vs-plural filter scroll-hint formatting across overflow boundaries cannot be proven by TypeScript types or ast-grep.
+  test("computeStripScrollState, formatFilterBarScrollHint, formatStripVisibleRange, and computeStripScrollStep cover non-overflow, start, mid, singular, near-end, end, clipped-left, single-visible, and step bounds", () => {
+    const widths11 = [114, 100, 86, 111, 97, 85, 95, 86, 95, 87, 87] as const;
+    const totalWidth11 = 16 + widths11.reduce((sum, w) => sum + w, 0) + (widths11.length - 1) * 4 + 16;
+    const clientWidth = 375;
+
+    // 1. Empty and pre-layout (zero-width) strips never claim overflow.
+    const empty = computeStripScrollState({ scrollLeft: 0, clientWidth, scrollWidth: 32, items: [] });
+    expect(empty.overflows).toBe(false);
+    expect(formatFilterBarScrollHint(empty)).toBeNull();
+    expect(formatStripVisibleRange(empty)).toBe("");
+
+    const unlaidOut = computeStripScrollState({
+      scrollLeft: 0,
+      clientWidth: 0,
+      scrollWidth: totalWidth11,
+      items: shiftedStripItems(widths11, 0),
+    });
+    expect(unlaidOut.overflows).toBe(false);
+    expect(formatFilterBarScrollHint(unlaidOut)).toBeNull();
+
+    // 2. Short or wrapped strip fitting cleanly within viewport hides fades and scroll hint.
+    const fits = computeStripScrollState({
+      scrollLeft: 0,
+      clientWidth: 1024,
+      scrollWidth: 1024,
+      items: shiftedStripItems([114, 100, 86], 0),
+    });
+    expect(fits).toEqual({
+      overflows: false,
+      canScrollLeft: false,
+      canScrollRight: false,
+      beforeCount: 0,
+      visibleStart: 1,
+      visibleEnd: 3,
+      afterCount: 0,
+      total: 3,
+    });
+    expect(formatFilterBarScrollHint(fits)).toBeNull();
+    expect(formatStripVisibleRange(fits)).toBe("1\u20133 of 3");
+
+    // 3. Start of 11-chip packed strip at 375px: items 1–4 intersect (>= 24px readable), 7 hidden to the right.
+    const atStart = computeStripScrollState({
+      scrollLeft: 0,
+      clientWidth,
+      scrollWidth: totalWidth11,
+      items: shiftedStripItems(widths11, 0),
+    });
+    expect(atStart).toEqual({
+      overflows: true,
+      canScrollLeft: false,
+      canScrollRight: true,
+      beforeCount: 0,
+      visibleStart: 1,
+      visibleEnd: 4,
+      afterCount: 7,
+      total: 11,
+    });
+    expect(atStart.beforeCount + (atStart.visibleEnd - atStart.visibleStart + 1) + atStart.afterCount).toBe(11);
+    expect(formatFilterBarScrollHint(atStart)).toBe("Scroll · 7 more filters");
+    expect(formatStripVisibleRange(atStart)).toBe("1\u20134 of 11");
+
+    // 4. Mid-scroll: both fades active and exact partition preserved.
+    const mid = computeStripScrollState({
+      scrollLeft: 320,
+      clientWidth,
+      scrollWidth: totalWidth11,
+      items: shiftedStripItems(widths11, 320),
+    });
+    expect(mid.overflows).toBe(true);
+    expect(mid.canScrollLeft).toBe(true);
+    expect(mid.canScrollRight).toBe(true);
+    expect(mid.beforeCount).toBeGreaterThan(0);
+    expect(mid.afterCount).toBeGreaterThan(0);
+    expect(mid.beforeCount + (mid.visibleEnd - mid.visibleStart + 1) + mid.afterCount).toBe(11);
+    expect(formatFilterBarScrollHint(mid)).toBe(`Scroll · ${mid.afterCount} more filters`);
+
+    // 5. Singular 1 filter hidden to the right and near-end clipped tail fallback.
+    const maxScroll = totalWidth11 - clientWidth;
+    const oneAfter = computeStripScrollState({
+      scrollLeft: maxScroll - 100,
+      clientWidth,
+      scrollWidth: totalWidth11,
+      items: shiftedStripItems(widths11, maxScroll - 100),
+    });
+    expect(oneAfter.canScrollRight).toBe(true);
+    expect(oneAfter.afterCount).toBe(1);
+    expect(formatFilterBarScrollHint(oneAfter)).toBe("Scroll · 1 more filter");
+
+    const nearEnd = computeStripScrollState({
+      scrollLeft: maxScroll - 20,
+      clientWidth,
+      scrollWidth: totalWidth11,
+      items: shiftedStripItems(widths11, maxScroll - 20),
+    });
+    expect(nearEnd.canScrollRight).toBe(true);
+    expect(nearEnd.afterCount).toBe(0);
+    expect(formatFilterBarScrollHint(nearEnd)).toBe("Scroll for more");
+
+    // 6. Scroll end: right fade clears, left fade active, switches to Scroll left copy.
+    const atEnd = computeStripScrollState({
+      scrollLeft: maxScroll,
+      clientWidth,
+      scrollWidth: totalWidth11,
+      items: shiftedStripItems(widths11, maxScroll),
+    });
+    expect(atEnd.canScrollLeft).toBe(true);
+    expect(atEnd.canScrollRight).toBe(false);
+    expect(atEnd.afterCount).toBe(0);
+    expect(atEnd.beforeCount).toBe(7);
+    expect(atEnd.visibleStart).toBe(8);
+    expect(atEnd.visibleEnd).toBe(11);
+    expect(atEnd.beforeCount + (atEnd.visibleEnd - atEnd.visibleStart + 1) + atEnd.afterCount).toBe(11);
+    expect(formatFilterBarScrollHint(atEnd)).toBe("Scroll left · 7 filters");
+    expect(formatStripVisibleRange(atEnd)).toBe("8\u201311 of 11");
+
+    // 7. Singular 1 filter hidden to the left and clipped-left-only fallback.
+    const oneBefore = computeStripScrollState({
+      scrollLeft: 120,
+      clientWidth: 260,
+      scrollWidth: 380,
+      items: shiftedStripItems([100, 100, 100], 120),
+    });
+    expect(oneBefore.canScrollLeft).toBe(true);
+    expect(oneBefore.canScrollRight).toBe(false);
+    expect(oneBefore.beforeCount).toBe(1);
+    expect(formatFilterBarScrollHint(oneBefore)).toBe("Scroll left · 1 filter");
+
+    const clippedLeftOnly = computeStripScrollState({
+      scrollLeft: 20,
+      clientWidth: 320,
+      scrollWidth: 340,
+      items: shiftedStripItems([100, 100, 100], 20),
+    });
+    expect(clippedLeftOnly.canScrollLeft).toBe(true);
+    expect(clippedLeftOnly.canScrollRight).toBe(false);
+    expect(clippedLeftOnly.beforeCount).toBe(0);
+    expect(formatFilterBarScrollHint(clippedLeftOnly)).toBe("Scroll left");
+
+    // 8. Single visible chip formats without redundant en-dash, and step size clamps cleanly.
+    const singleVisible = computeStripScrollState({
+      scrollLeft: 0,
+      clientWidth: 130,
+      scrollWidth: 280,
+      items: [
+        { left: 16, right: 116 },
+        { left: 120, right: 220 },
+      ],
+    });
+    expect(singleVisible.visibleStart).toBe(1);
+    expect(singleVisible.visibleEnd).toBe(1);
+    expect(formatStripVisibleRange(singleVisible)).toBe("1 of 2");
+
+    expect(computeStripScrollStep(0)).toBe(120);
+    expect(computeStripScrollStep(150)).toBe(120);
+    expect(computeStripScrollStep(375)).toBe(270);
+    expect(computeStripScrollStep(768)).toBe(553);
   });
 });

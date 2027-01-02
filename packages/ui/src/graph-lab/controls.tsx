@@ -11,21 +11,28 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@ui-sdk/react/combobox";
-import { ChevronDown, ChevronUp, Globe, Layers, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Globe, Layers, Search, X } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../cn.ts";
 import {
+  computeStripScrollStep,
   EMPTY_MENU_SCROLL_STATE,
+  EMPTY_STRIP_SCROLL_STATE,
   formatMenuScrollHint,
   formatMenuVisibleRange,
+  formatStripScrollHint,
   measureMenuScrollContainer,
+  measureStripScrollContainer,
   sameMenuScrollState,
+  sameStripScrollState,
   type MenuScrollState,
+  type StripScrollState,
 } from "./menu-scroll.ts";
 import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
 import { asLabel, type GraphIndex, KIND_PLURAL, KIND_WORD, TYPE_WORD } from "./scene.ts";
 import { KIND_ICON, KIND_TEXT, TYPE_BG } from "./palette.ts";
+import { plural } from "./text.ts";
 
 export function DepthStepper({
   depth,
@@ -98,6 +105,7 @@ function ChipGroup<K extends string>({
         return (
           <button
             key={k}
+            data-slot="filter-chip"
             type="button"
             aria-pressed={active}
             title="Click to toggle · alt-click to isolate"
@@ -129,6 +137,12 @@ function ChipGroup<K extends string>({
   );
 }
 
+const FILTER_BAR_UNIT = { one: "filter", many: "filters" } as const;
+
+export function formatFilterBarScrollHint(state: StripScrollState): string | null {
+  return formatStripScrollHint(state, FILTER_BAR_UNIT);
+}
+
 export function FilterBar({
   presentKinds,
   presentTypes,
@@ -150,48 +164,159 @@ export function FilterBar({
   readonly onServicesOnly: () => void;
   readonly onResetAll: () => void;
 }) {
+  const [scrollState, setScrollState] = useState<StripScrollState>(EMPTY_STRIP_SCROLL_STATE);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+
+  const measure = useCallback((el: HTMLDivElement) => {
+    const next = measureStripScrollContainer(el, "[data-slot='filter-chip']");
+    setScrollState((prev) => (sameStripScrollState(prev, next) ? prev : next));
+  }, []);
+
+  const bindTrack = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node === null) return;
+      trackRef.current = node;
+      measure(node);
+      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure(node));
+      observer?.observe(node);
+      const inner = node.firstElementChild;
+      if (inner instanceof HTMLElement) observer?.observe(inner);
+      return () => {
+        observer?.disconnect();
+        if (trackRef.current === node) trackRef.current = null;
+        setScrollState((prev) => (sameStripScrollState(prev, EMPTY_STRIP_SCROLL_STATE) ? prev : EMPTY_STRIP_SCROLL_STATE));
+      };
+    },
+    [measure],
+  );
+
+  useLayoutEffect(() => {
+    const el = trackRef.current;
+    if (el === null) return;
+    measure(el);
+  }, [presentKinds, presentTypes, kinds, types, counts, measure]);
+
+  const stepScroll = useCallback(
+    (dir: -1 | 1) => {
+      const el = trackRef.current;
+      if (el === null) return;
+      const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollBy({
+        left: dir * computeStripScrollStep(el.clientWidth),
+        behavior: reduced ? "instant" : "smooth",
+      });
+      measure(el);
+    },
+    [measure],
+  );
+
   const isServicesOnly = kinds.size === 1 && kinds.has("svc");
   const isFiltered = kinds.size < presentKinds.length || types.size < presentTypes.length;
+  const scrollHint = formatFilterBarScrollHint(scrollState);
+
   return (
-    <div className="flex flex-nowrap items-center gap-x-4 gap-y-1.5 overflow-x-auto border-t border-hairline bg-sunken/40 px-4 py-2 lg:flex-wrap lg:gap-x-5 lg:overflow-visible lg:px-6">
-      <div className="flex shrink-0 items-center gap-1 border-r border-hairline pr-3 lg:border-r-0 lg:pr-0">
-        <button
-          type="button"
-          aria-pressed={isServicesOnly}
-          onClick={isServicesOnly ? onResetAll : onServicesOnly}
-          className={cn(
-            "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border px-2.5 text-micro whitespace-nowrap transition-colors duration-150",
-            isServicesOnly ? "border-accent/50 bg-accent/10 font-medium text-ink" : "border-hairline-strong bg-panel text-ink-2 hover:text-ink",
-          )}
+    <div data-slot="filter-bar" className="flex items-center border-t border-hairline bg-sunken lg:block">
+      <div className="relative min-w-0 flex-1">
+        <div
+          ref={bindTrack}
+          data-slot="filter-bar-track"
+          onScroll={(event) => measure(event.currentTarget)}
+          onFocus={(event) => measure(event.currentTarget)}
+          className="overflow-x-auto scroll-px-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:overflow-visible lg:scroll-px-0"
         >
-          <Layers className="size-3 text-accent" aria-hidden="true" />
-          Services only
-        </button>
-        {isFiltered && !isServicesOnly && (
-          <button type="button" onClick={onResetAll} className="cursor-pointer px-1.5 text-micro text-ink-3 underline underline-offset-2 hover:text-ink">
-            Reset
-          </button>
+          <div
+            data-slot="filter-bar-items"
+            className="inline-flex min-w-full flex-nowrap items-center gap-x-2.5 gap-y-1.5 px-4 py-2 lg:flex lg:w-full lg:flex-wrap lg:gap-x-5 lg:px-6"
+          >
+            <div className="flex shrink-0 items-center gap-1 border-r border-hairline pr-2.5 lg:border-r-0 lg:pr-0">
+              <button
+                data-slot="filter-chip"
+                type="button"
+                aria-pressed={isServicesOnly}
+                onClick={isServicesOnly ? onResetAll : onServicesOnly}
+                className={cn(
+                  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs border px-2.5 text-micro whitespace-nowrap transition-colors duration-150",
+                  isServicesOnly ? "border-accent/50 bg-accent/10 font-medium text-ink" : "border-hairline-strong bg-panel text-ink-2 hover:text-ink",
+                )}
+              >
+                <Layers className="size-3 text-accent" aria-hidden="true" />
+                Services only
+              </button>
+              {isFiltered && !isServicesOnly && (
+                <button type="button" onClick={onResetAll} className="cursor-pointer px-1.5 text-micro text-ink-3 underline underline-offset-2 hover:text-ink">
+                  Reset
+                </button>
+              )}
+            </div>
+            <ChipGroup<NodeKind>
+              label="Nodes"
+              values={presentKinds}
+              on={kinds}
+              counts={counts.node}
+              word={(k) => asLabel(KIND_PLURAL[k])}
+              color={(k) => KIND_TEXT[k]}
+              icon={(k) => KIND_ICON[k]}
+              onChange={onKinds}
+            />
+            <ChipGroup<EdgeType>
+              label="Seams"
+              values={presentTypes}
+              on={types}
+              counts={counts.seam}
+              word={(t) => asLabel(TYPE_WORD[t])}
+              color={(t) => TYPE_BG[t]}
+              onChange={onTypes}
+            />
+          </div>
+        </div>
+        {scrollState.canScrollLeft && (
+          <div
+            aria-hidden="true"
+            data-slot="filter-bar-fade-left"
+            className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-linear-to-r from-sunken via-sunken/80 to-transparent lg:hidden"
+          />
+        )}
+        {scrollState.canScrollRight && (
+          <div
+            aria-hidden="true"
+            data-slot="filter-bar-fade-right"
+            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-linear-to-l from-sunken via-sunken/80 to-transparent lg:hidden"
+          />
         )}
       </div>
-      <ChipGroup<NodeKind>
-        label="Nodes"
-        values={presentKinds}
-        on={kinds}
-        counts={counts.node}
-        word={(k) => asLabel(KIND_PLURAL[k])}
-        color={(k) => KIND_TEXT[k]}
-        icon={(k) => KIND_ICON[k]}
-        onChange={onKinds}
-      />
-      <ChipGroup<EdgeType>
-        label="Seams"
-        values={presentTypes}
-        on={types}
-        counts={counts.seam}
-        word={(t) => asLabel(TYPE_WORD[t])}
-        color={(t) => TYPE_BG[t]}
-        onChange={onTypes}
-      />
+      {scrollState.overflows && (
+        <div
+          role="group"
+          aria-label="Scroll filters"
+          data-slot="filter-bar-scroll-controls"
+          className="flex shrink-0 items-center gap-1 border-l border-hairline bg-sunken py-2 pr-4 pl-1.5 lg:hidden"
+        >
+          <button
+            type="button"
+            aria-label="Scroll filters left"
+            title={
+              scrollState.canScrollLeft && scrollState.beforeCount > 0
+                ? `Scroll left · ${plural(scrollState.beforeCount, FILTER_BAR_UNIT.one, FILTER_BAR_UNIT.many)}`
+                : "Scroll filters left"
+            }
+            disabled={!scrollState.canScrollLeft}
+            onClick={() => stepScroll(-1)}
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-xs border border-hairline-strong bg-panel text-ink-2 transition-colors duration-150 hover:bg-ink/6 hover:text-ink disabled:cursor-default disabled:border-hairline disabled:bg-panel/60 disabled:text-ink-3 disabled:opacity-40"
+          >
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Scroll filters right"
+            title={scrollHint ?? "Scroll filters right"}
+            disabled={!scrollState.canScrollRight}
+            onClick={() => stepScroll(1)}
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-xs border border-hairline-strong bg-panel text-ink-2 transition-colors duration-150 hover:bg-ink/6 hover:text-ink disabled:cursor-default disabled:border-hairline disabled:bg-panel/60 disabled:text-ink-3 disabled:opacity-40"
+          >
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
