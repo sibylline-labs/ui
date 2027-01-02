@@ -10,8 +10,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { checkPage, watch, type Watched } from "@sibylline-labs/ui/testing";
 import { contrast, SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
-import axe from "axe-core";
 import type { Locator, Page } from "playwright-core";
+import { axeDefects } from "./axe.ts";
 import { launch } from "./browser.ts";
 import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
@@ -52,18 +52,6 @@ const settle = (page: Page): Promise<void> =>
     }
   });
 /* oxlint-enable unicorn/consistent-function-scoping */
-
-async function axeDefects(page: Page): Promise<string[]> {
-  await page.evaluate(axe.source);
-  return page.evaluate(async () => {
-    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-    });
-    return violations.flatMap(({ id, nodes }) =>
-      nodes.map(({ target, any }) => `axe ${id}: ${target.join(" ")} ${any[0]?.message ?? ""}`),
-    );
-  });
-}
 
 async function close(page: Page): Promise<void> {
   const watched = journeys.get(page);

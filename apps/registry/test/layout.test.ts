@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { type Metric, MetricStrip } from "@sibylline-labs/ui";
 import { checkPage, watch, type Watched } from "@sibylline-labs/ui/testing";
 import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
-import axe from "axe-core";
 import type { Page } from "playwright-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ITEMS } from "../src/registry.ts";
+import { axeDefects } from "./axe.ts";
 import { launch } from "./browser.ts";
 import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
@@ -50,18 +50,6 @@ async function open(screen: Screen, path = ""): Promise<Page> {
   return page;
 }
 
-async function axeDefects(page: Page): Promise<string[]> {
-  await page.evaluate(axe.source);
-  return page.evaluate(async () => {
-    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run(document, {
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-    });
-    return violations.flatMap(({ id, nodes }) =>
-      nodes.map(({ target, any }) => `axe ${id}: ${target.join(" ")} ${any[0]?.message ?? ""}`),
-    );
-  });
-}
-
 /* oxlint-disable unicorn/consistent-function-scoping */
 /** Waits until nothing on the page has moved for a few frames, because a drawer is moved by script and a skin by transitions. */
 const settle = (page: Page): Promise<void> =>
@@ -93,19 +81,25 @@ async function wear(page: Page, skin: SkinName): Promise<void> {
   await settle(page);
 }
 
+/** Checks the page as currently painted (in `skin`) and optionally writes its `UI_SHOTS` screenshot. */
+async function inspectSkin(page: Page, state: string, skin: SkinName): Promise<string[]> {
+  const defects = [...(await checkPage(page, CORNERS)), ...(await axeDefects(page))];
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true });
+    const width = page.viewportSize()?.width;
+    await page.screenshot({ path: join(SHOTS, `${state}-${width}-${skin}.png`), fullPage: state === "page" });
+  }
+  return defects;
+}
+
 /** The page in every skin, left in the one it came in. A skin with nothing wrong is left out, so `{}` is a pass. */
 async function audit(page: Page, state: string): Promise<Found> {
   const found: Found = {};
   const worn = await page.evaluate(() => document.documentElement.dataset["skin"] as SkinName);
   for (const skin of SKIN_NAMES) {
     await wear(page, skin);
-    const defects = [...(await checkPage(page, CORNERS)), ...(await axeDefects(page))];
+    const defects = await inspectSkin(page, state, skin);
     if (defects.length > 0) found[skin] = defects;
-    if (SHOTS) {
-      mkdirSync(SHOTS, { recursive: true });
-      const width = page.viewportSize()?.width;
-      await page.screenshot({ path: join(SHOTS, `${state}-${width}-${skin}.png`), fullPage: state === "page" });
-    }
   }
   await wear(page, worn);
   return found;
@@ -431,77 +425,81 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await close(page);
     }, SLOW);
 
-    // admits: integration: what opens is placed by script against the screen, so it has its own overflow, scrim and contrast.
-    test.concurrent(`what opens stands clean at ${screen} width in every skin`, async () => {
-      const page = await open(screen);
-      const press = (name: string) => page.getByRole("button", { name, exact: true }).first();
-      const states: Record<string, Found> = {};
-      const look = async (state: string) => {
-        const found = await audit(page, state);
-        if (Object.keys(found).length > 0) states[state] = found;
-      };
-      const shut = async () => {
-        await page.keyboard.press("Escape");
-        await page.locator(":popover-open:not([data-slot=toast-region]), :modal").first().waitFor({ state: "hidden" });
-      };
+    for (const skin of SKIN_NAMES) {
+      // admits: integration: what opens is placed by script against the screen, so it has its own overflow, scrim and contrast.
+      test.concurrent(`what opens stands clean at ${screen} width in ${skin}`, async () => {
+        const page = await open(screen, `?skin=${skin}`);
+        expect(await page.evaluate(() => document.documentElement.dataset["skin"])).toBe(skin);
+        const press = (name: string) => page.getByRole("button", { name, exact: true }).first();
+        const states: Record<string, string[]> = {};
+        const look = async (state: string) => {
+          await settle(page);
+          const defects = await inspectSkin(page, state, skin);
+          if (defects.length > 0) states[state] = defects;
+        };
+        const shut = async () => {
+          await page.keyboard.press("Escape");
+          await page.locator(":popover-open:not([data-slot=toast-region]), :modal").first().waitFor({ state: "hidden" });
+        };
 
-      await press("Cancel booking").last().waitFor();
-      await page.locator("[data-specimen=dialog]").getByRole("button").first().click();
-      await page.getByRole("dialog", { name: "Cancel this booking?" }).waitFor();
-      await look("dialog");
-      await shut();
-
-      for (const name of ["Open wallet", "Share"]) {
-        await press(name).click();
-        await page.getByRole("dialog").waitFor();
-        await look(`sheet-${name === "Share" ? "bottom" : "right"}`);
+        await press("Cancel booking").last().waitFor();
+        await page.locator("[data-specimen=dialog]").getByRole("button").first().click();
+        await page.getByRole("dialog", { name: "Cancel this booking?" }).waitFor();
+        await look("dialog");
         await shut();
-      }
 
-      await page.getByRole("combobox", { name: "Class" }).click();
-      await page.getByRole("option", { name: "Sleeper" }).waitFor();
-      await look("select");
-      await shut();
+        for (const name of ["Open wallet", "Share"]) {
+          await press(name).click();
+          await page.getByRole("dialog").waitFor();
+          await look(`sheet-${name === "Share" ? "bottom" : "right"}`);
+          await shut();
+        }
 
-      await (screen === "phone" ? page.getByRole("button", { name: /^From / }).tap() : press("Show stations for From").click());
-      await page.getByRole("option", { name: "London Euston" }).waitFor();
-      await look("combobox");
-      await shut();
+        await page.getByRole("combobox", { name: "Class" }).click();
+        await page.getByRole("option", { name: "Sleeper" }).waitFor();
+        await look("select");
+        await shut();
 
-      await press("Search this page").click();
-      const palette = page.getByRole("dialog", { name: "Command palette" });
-      const search = palette.getByRole("combobox").first();
-      await palette.waitFor();
-      await look("palette");
-      await search.fill("booking");
-      await palette.getByRole("button", { name: "Actions" }).click();
-      await page.getByRole("option", { name: "Copy command" }).waitFor();
-      await look("palette-actions");
-      await page.keyboard.press("Escape");
-      await search.fill("install");
-      await search.press("Enter");
-      await palette.getByRole("option", { name: /^Combobox/ }).waitFor();
-      await look("palette-page");
-      for (let back = 0; back < 3; back += 1) await search.press("Escape");
-      await palette.waitFor({ state: "hidden" });
+        await (screen === "phone" ? page.getByRole("button", { name: /^From / }).tap() : press("Show stations for From").click());
+        await page.getByRole("option", { name: "London Euston" }).waitFor();
+        await look("combobox");
+        await shut();
 
-      await press("Filter by state").click();
-      await page.getByRole("menuitemcheckbox", { name: /^Refunded/ }).waitFor();
-      await look("table-filter");
-      await shut();
-      await page.getByRole("checkbox", { name: "Select Leeds to York" }).click();
-      await press("Details of Leeds to York").click();
-      await press("Failed").click();
-      await look("table-chosen-and-open");
+        await press("Search this page").click();
+        const palette = page.getByRole("dialog", { name: "Command palette" });
+        const search = palette.getByRole("combobox").first();
+        await palette.waitFor();
+        await look("palette");
+        await search.fill("booking");
+        await palette.getByRole("button", { name: "Actions" }).click();
+        await page.getByRole("option", { name: "Copy command" }).waitFor();
+        await look("palette-actions");
+        await page.keyboard.press("Escape");
+        await search.fill("install");
+        await search.press("Enter");
+        await palette.getByRole("option", { name: /^Combobox/ }).waitFor();
+        await look("palette-page");
+        for (let back = 0; back < 3; back += 1) await search.press("Escape");
+        await palette.waitFor({ state: "hidden" });
 
-      await press("Lift the cover").click();
-      await press("Save ticket").click();
-      await press("Pay").click();
-      await page.getByText("Payment refused").first().waitFor();
-      await look("armed-and-toasts");
-      expect(states).toEqual({});
-      await close(page);
-    }, SLOW);
+        await press("Filter by state").click();
+        await page.getByRole("menuitemcheckbox", { name: /^Refunded/ }).waitFor();
+        await look("table-filter");
+        await shut();
+        await page.getByRole("checkbox", { name: "Select Leeds to York" }).click();
+        await press("Details of Leeds to York").click();
+        await press("Failed").click();
+        await look("table-chosen-and-open");
+
+        await press("Lift the cover").click();
+        await press("Save ticket").click();
+        await press("Pay").click();
+        await page.getByText("Payment refused").first().waitFor();
+        await look("armed-and-toasts");
+        expect(states).toEqual({});
+        await close(page);
+      }, SLOW);
+    }
   }
 
   // admits: integration: the page and the registry are built apart, and a component nobody shows is one the gate never sees.
