@@ -164,9 +164,9 @@ describe("graph-lab TrustPostureBadge", () => {
     expect(fallback.tooltip).toBeUndefined();
   });
 
-  // admits: integration: evaluates real edges through evaluateTrustPosture -> TrustPostureBadge -> @ui-sdk/react/tooltip and verifies single-status DOM output with aria-describedby linkage to the hidden glossary tooltip and no adjacent duplicate status word.
-  test("TrustPostureBadge renders each evaluated posture status once with ARIA-linked glossary tooltip and zero duplicate status text", () => {
-    for (const { status, expectedLabel, posture } of buildAllPostureCases()) {
+  // admits: integration: evaluates real edges through evaluateTrustPosture -> TrustPostureBadge -> GraphChip + @ui-sdk/react/tooltip and verifies single-indicator DOM output (dotCount + svgCount === 1), aria-describedby linkage to the hidden glossary tooltip, and no adjacent duplicate status word across all 6 TrustPostureStatus variants.
+  test("TrustPostureBadge renders each evaluated posture status once with a single leading indicator, ARIA-linked glossary tooltip, and zero duplicate status text", () => {
+    for (const { status, expectedLabel, expectedTone, posture } of buildAllPostureCases()) {
       const html = renderToStaticMarkup(createElement(TrustPostureBadge, { posture }));
       const expectedTip = explainMeta("posture", status);
       expect(expectedTip).toBeDefined();
@@ -181,6 +181,17 @@ describe("graph-lab TrustPostureBadge", () => {
       expect(triggerAttrs).toContain('data-slot="tooltip-trigger"');
       expect(triggerAttrs).toContain('type="button"');
       expect(stripTags(triggerInner)).toBe(expectedLabel);
+
+      // Exactly one leading visual status indicator: GraphChip tone dot for dot-bearing tones, Globe icon for open-justified.
+      const dotCount = (triggerInner.match(/<span aria-hidden="true"[^>]*><\/span>/g) ?? []).length;
+      const svgCount = (triggerInner.match(/<svg\b/g) ?? []).length;
+      const expectsDot = expectedTone !== "scope";
+      expect({ status, dotCount, svgCount, totalIndicators: dotCount + svgCount }).toEqual({
+        status,
+        dotCount: expectsDot ? 1 : 0,
+        svgCount: expectsDot ? 0 : 1,
+        totalIndicators: 1,
+      });
 
       // Visible badge content (excluding hidden tooltip content) carries only the single label — never "Unanchored unanchored".
       const withoutTooltip = html.replace(/<div\b[^>]*role="tooltip"[^>]*>[\s\S]*?<\/div>\s*<\/div>$/, "</div>");
@@ -201,7 +212,7 @@ describe("graph-lab TrustPostureBadge", () => {
       expect(tooltipInner).toContain('<code class="font-mono">');
     }
 
-    // Missing glossary entry falls back to a bare chip without an empty tooltip trigger or tooltip node.
+    // Missing glossary entry falls back to a bare chip without an empty tooltip trigger, tooltip node, or spurious icon.
     const unmapped: TrustPostureResult = {
       status: "unmapped-status" as TrustPostureStatus,
       label: "Custom",
@@ -216,6 +227,8 @@ describe("graph-lab TrustPostureBadge", () => {
     const fallbackHtml = renderToStaticMarkup(createElement(TrustPostureBadge, { posture: unmapped }));
     expect(fallbackHtml).not.toContain('role="tooltip"');
     expect(fallbackHtml).not.toContain('data-slot="tooltip-trigger"');
+    expect((fallbackHtml.match(/<span aria-hidden="true"[^>]*><\/span>/g) ?? []).length).toBe(0);
+    expect((fallbackHtml.match(/<svg\b/g) ?? []).length).toBe(0);
     expect(stripTags(fallbackHtml)).toBe("Custom");
   });
 
