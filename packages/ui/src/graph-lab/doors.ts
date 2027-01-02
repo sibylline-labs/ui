@@ -4,7 +4,7 @@
 import type { AskContext, Row, Section } from "./ask.ts";
 import type { DoorExposure, ImpactFloor, LabNode } from "./model.ts";
 import type { GraphIndex } from "./scene.ts";
-import { list, nameOf, plural } from "./text.ts";
+import { list, nameOf, ownedName, plural } from "./text.ts";
 import { evaluateTrustPosture, isAlarmPosture, resolvePrincipalChip, walkForwardCalls } from "./trust.ts";
 
 const EXPOSURE_ORDER: readonly DoorExposure[] = ["public", "webhook", "binding", "queue", "cron"];
@@ -69,7 +69,7 @@ export function surface(ctx: AskContext): Section[] {
           : "ok";
     return {
       id: `door:${n.id}`,
-      text: `${n.owner} / ${n.name}`,
+      text: ownedName(n),
       detail: `${principals} · ${postureSummary}${calls.length > 0 ? ` · into ${list(calls.map((e) => nameOf(idx, e.to)), 3)}` : ""}`,
       tone,
       figure: n.impactFloor ?? (isExternal(n) ? "U1" : undefined),
@@ -157,7 +157,7 @@ export function doorReach(ctx: AskContext): Section[] {
     const principals = doorPrincipalSummary(idx, d, firstCall);
     return {
       id: `reach:${d.id}`,
-      text: `${d.owner} / ${d.name}`,
+      text: ownedName(d),
       detail: `${d.exposure ?? "unstated"} · ${principals} · ${p.nodes.map((n) => nameOf(idx, n)).join(" → ")}`,
       tone: isExternal(d) ? (d.open !== undefined ? "warn" : "neutral") : "muted",
       figure: isExternal(d) ? (d.impactFloor ?? "U1") : d.impactFloor,
