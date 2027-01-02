@@ -175,7 +175,7 @@ export function AskPanel(props: AskPanelProps) {
       <div
         key={props.question}
         data-slot="ask-list"
-        className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3"
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 pt-3 pb-6"
         onMouseLeave={() => props.onHover(null)}
         onScroll={(event) => {
           const listEl = event.currentTarget;
