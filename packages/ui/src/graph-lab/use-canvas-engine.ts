@@ -11,7 +11,7 @@ import { buildSpatialIndex } from "./spatial.ts";
 import {
   type BandWindow,
   type CameraState,
-  clearBandsTopInset,
+  clearBandsHeadingTop,
   createCamera,
   fitFullBounds,
   fitViewForBounds,
@@ -323,8 +323,8 @@ export function frameFocusedTarget(
     return shifted ?? fitViewForBounds(layout.bounds, canvasW, canvasH, "radial", 28, inset, layout.guides, bottomInset, topInset);
   }
   const bandsFramed =
-    layout.kind === "bands" && topInset > 0
-      ? clearBandsTopInset(framed, boxes, layout.guides, canvasW, canvasH, inset, bottomInset, topInset)
+    layout.kind === "bands"
+      ? clearBandsHeadingTop(framed, boxes, layout.guides, canvasW, canvasH, inset, bottomInset, topInset)
       : framed;
   if (viewportW >= 1024 || layout.kind !== "bands" || bandsFramed.k >= 0.55) return bandsFramed;
   const primary = boxes[0]!;
@@ -334,7 +334,7 @@ export function frameFocusedTarget(
   const group = near.length > 0 ? near : [primary];
   const nearFramed = frameBoxesView(group, canvasW, canvasH, 0.72, 0, bottomInset, topInset);
   if (nearFramed && nearFramed.k >= 0.52) {
-    return topInset > 0 ? clearBandsTopInset(nearFramed, group, layout.guides, canvasW, canvasH, 0, bottomInset, topInset) : nearFramed;
+    return clearBandsHeadingTop(nearFramed, group, layout.guides, canvasW, canvasH, 0, bottomInset, topInset);
   }
   const minY = Math.min(...group.map((b) => b.y - b.h / 2));
   const maxY = Math.max(...group.map((b) => b.y + b.h / 2));
@@ -354,7 +354,7 @@ export function frameFocusedTarget(
     x,
     y: topInset + usableH / 2 - midY * readableK,
   };
-  return topInset > 0 ? clearBandsTopInset(fallback, group, layout.guides, canvasW, canvasH, 0, bottomInset, topInset) : fallback;
+  return clearBandsHeadingTop(fallback, group, layout.guides, canvasW, canvasH, 0, bottomInset, topInset);
 }
 
 function boxesFitHorizontally(view: View, boxes: readonly Box[], canvasW: number, inset: number): boolean {
@@ -653,8 +653,8 @@ function useCanvasLifecycle(
       }
       const rawFramed = frameBoxesView(boxes, size.w, size.h, 1.05, inset, bottomInset, topInset);
       const framed =
-        rawFramed && input.layout.kind === "bands" && topInset > 0
-          ? clearBandsTopInset(rawFramed, boxes, input.layout.guides, size.w, size.h, inset, bottomInset, topInset)
+        rawFramed && input.layout.kind === "bands"
+          ? clearBandsHeadingTop(rawFramed, boxes, input.layout.guides, size.w, size.h, inset, bottomInset, topInset)
           : rawFramed;
       if (framed) {
         startCameraGlide(rt.cam, framed, performance.now(), rt.reducedMotion, 240);

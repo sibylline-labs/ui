@@ -26,6 +26,18 @@ export const FOCUS_BANNER_TOP_INSET = 64;
 /** Top clearance (px) reserved below FocusBanner + stacked LayerCue in Bands view. */
 export const STACKED_TOP_HUD_INSET = 104;
 
+/** Top clearance (px) reserved below standalone top-right LayerCue in Bands view (top-3 + 34px cue + 10px gap). */
+export const LAYER_CUE_TOP_INSET = 56;
+
+/** Minimum top canvas clearance inset (px) for visible Bands column eyebrow headings when no top HUD renders. */
+const BANDS_HEADING_TOP_PAD = 12;
+
+/** Minimum canvas width (px) where standalone LayerCue remains visible beside a floating desktop Inspector (`@2xl`). */
+const LAYER_CUE_INSPECTOR_MIN_CANVAS_W = 672;
+
+/** Top safety margin (px) above y=0 beyond which a column eyebrow heading sits cleanly off-screen. */
+const HEADING_OFFSCREEN_MARGIN = 4;
+
 export type BandWindow = {
   readonly total: number;
   readonly firstVisible: number;
@@ -741,6 +753,80 @@ export function clearBandsTopInset(
 }
 
 /**
+ * Resolve the top clearance inset (px) needed for visible Bands column eyebrow headings under `view`.
+ * Preserves any explicit `topInset` (such as `FocusBanner` or stacked `LayerCue`); when `topInset <= 0`,
+ * reserves `LAYER_CUE_TOP_INSET` whenever standalone `LayerCue` renders over the canvas and
+ * `BANDS_HEADING_TOP_PAD` otherwise so eyebrow headings never slice across the top canvas border.
+ */
+export function bandsTopClearanceInset(
+  view: View,
+  guides: readonly Guide[],
+  canvasWidth: number,
+  rightInset = 0,
+  topInset = 0,
+): number {
+  if (topInset > 0) return topInset;
+  if (canvasWidth <= 0) return 0;
+  const cols = sortedColumnGuides(guides);
+  if (cols.length === 0) return 0;
+  const cueHiddenBehindInspector = rightInset > 0 && canvasWidth < LAYER_CUE_INSPECTOR_MIN_CANVAS_W;
+  const win = cols.length >= 2 && !cueHiddenBehindInspector ? visibleBandWindow(view, canvasWidth, guides, rightInset) : null;
+  const hasLayerCue = win !== null && (win.offLeft > 0 || win.offRight > 0);
+  return hasLayerCue ? LAYER_CUE_TOP_INSET : BANDS_HEADING_TOP_PAD;
+}
+
+/**
+ * Keep visible Bands column eyebrow headings clear of the top canvas edge, standalone `LayerCue`,
+ * and active `FocusBanner` HUDs while keeping all focused `boxes` legible and clear of `bottomInset`.
+ * When `topInset <= 0`, leaves views unchanged if headings already clear the top clearance target
+ * or sit cleanly off-screen above `y = -4px`, and avoids crushing zoom below readable thresholds on
+ * tall wrapped columns by scrolling a grazing heading cleanly off-screen when boxes still fit.
+ */
+export function clearBandsHeadingTop(
+  view: View,
+  boxes: readonly Box[],
+  guides: readonly Guide[],
+  canvasWidth: number,
+  canvasHeight: number,
+  rightInset = 0,
+  bottomInset = 0,
+  topInset = 0,
+): View {
+  if (boxes.length === 0 || canvasWidth <= 0 || canvasHeight <= 0) return view;
+  if (topInset > 0) return clearBandsTopInset(view, boxes, guides, canvasWidth, canvasHeight, rightInset, bottomInset, topInset);
+  const cols = sortedColumnGuides(guides);
+  if (cols.length === 0) return view;
+
+  const clearanceInset = bandsTopClearanceInset(view, guides, canvasWidth, rightInset, 0);
+  if (clearanceInset <= 0) return view;
+  const targetTopPx = clearanceInset + 4;
+  const k = Math.max(view.k, MIN_K);
+  let minHeadingTop = Number.POSITIVE_INFINITY;
+  let maxHeadingBottom = Number.NEGATIVE_INFINITY;
+  let minColTop = Number.POSITIVE_INFINITY;
+  for (const col of cols) {
+    minHeadingTop = Math.min(minHeadingTop, bandHeadingTopScreenY(view, col));
+    maxHeadingBottom = Math.max(maxHeadingBottom, view.y + (col.top - 20) * k);
+    minColTop = Math.min(minColTop, col.top);
+  }
+  if (minHeadingTop >= targetTopPx || maxHeadingBottom <= -HEADING_OFFSCREEN_MARGIN) return view;
+
+  const cleared = clearBandsTopInset(view, boxes, guides, canvasWidth, canvasHeight, rightInset, bottomInset, clearanceInset);
+  const usableW = Math.max(240, canvasWidth - rightInset);
+  const minReadable = usableW < 640 ? CONTEXT_TRAY_MIN_READABLE_K : DESKTOP_READABLE_K;
+  if (view.k >= minReadable && cleared.k < minReadable) {
+    const yScrollOut = -HEADING_OFFSCREEN_MARGIN - (minColTop - 20) * view.k;
+    const botLimit = canvasHeight - Math.max(32, bottomInset);
+    const topLimit = Math.max(28, targetTopPx);
+    const boxesFit = boxes.every(
+      (b) => yScrollOut + (b.y - b.h / 2) * view.k >= topLimit && yScrollOut + (b.y + b.h / 2) * view.k <= botLimit,
+    );
+    if (boxesFit) return { ...view, y: yScrollOut };
+  }
+  return cleared;
+}
+
+/**
  * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
  * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
  * When an explicit focus selection remains active and extends past the default full-width view,
@@ -765,7 +851,7 @@ export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View |
   if (!framed) return full;
   if (input.layout.kind === "radial" && radialHeadingHitsTopInset(framed, input.layout.guides, input.canvasWidth, 0, topInset)) return full;
   if (input.layout.kind === "bands") {
-    const cleared = clearBandsTopInset(framed, focusBoxes, input.layout.guides, input.canvasWidth, input.canvasHeight, 0, bottomInset, topInset);
+    const cleared = clearBandsHeadingTop(framed, focusBoxes, input.layout.guides, input.canvasWidth, input.canvasHeight, 0, bottomInset, topInset);
     return clampOffscreenBandPeek(cleared, focusBoxes, input.layout.guides, input.canvasWidth);
   }
   return framed;
