@@ -5,7 +5,7 @@
  * boolean `allOf`/`anyOf` `trust_anchors[]` AST cards, `open: { because }` badges,
  * and presentation-layer aliased principal chips.
  */
-import { AlertTriangle, CheckCircle2, Database, Globe, LockKeyhole, ShieldAlert } from "lucide-react";
+import { Database, Globe, LockKeyhole } from "lucide-react";
 import { cn } from "../cn.ts";
 import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from "../components/tooltip.tsx";
 import { FRESHNESS_TONE, anchorFreshness, formatFreshnessChip } from "./anchor-freshness.ts";
@@ -65,18 +65,10 @@ function formatGlossaryText(text: string) {
 }
 
 export function TrustPostureBadge({ posture }: { readonly posture: TrustPostureResult }) {
-  const Icon =
-    posture.status === "anchored"
-      ? CheckCircle2
-      : posture.status === "open-justified"
-        ? Globe
-        : posture.status === "alarm-self-forgeable"
-          ? ShieldAlert
-          : AlertTriangle;
   const { tone, label, tooltip } = trustPostureDisplay(posture);
   const chip = (
     <GraphChip tone={tone}>
-      <Icon className="size-3 shrink-0" aria-hidden="true" />
+      {posture.status === "open-justified" && <Globe className="size-3 shrink-0" aria-hidden="true" />}
       <span className={tooltip ? "underline decoration-current/45 decoration-dotted underline-offset-2" : undefined}>{label}</span>
     </GraphChip>
   );
