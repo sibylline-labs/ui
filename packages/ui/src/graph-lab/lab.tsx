@@ -196,7 +196,10 @@ function InspectorPane({
       node={lab.selNode}
       edge={edge}
       githubOwner={githubOwner}
-      onClose={() => onSearch({ sel: undefined })}
+      onClose={() => {
+        lab.setHoverEdge(null);
+        onSearch({ sel: undefined });
+      }}
       onSelect={lab.revealNode}
       onSelectEdge={lab.selectEdge}
       onHoverEdge={lab.setHoverEdge}

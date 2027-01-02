@@ -60,7 +60,17 @@ export function Inspector(props: InspectorProps) {
     >
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline bg-inherit px-4 py-2">
         <span className="font-mono text-micro text-ink-3">{edge ? "Seam" : sceneNode?.fold ? "Folded fan" : "Node"}</span>
-        <Button type="button" variant="ghost" size="icon" className="size-7 min-h-0" aria-label="Close the inspector (Esc)" onClick={props.onClose}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 min-h-0"
+          aria-label="Close the inspector (Esc)"
+          onClick={() => {
+            props.onHoverEdge(null);
+            props.onClose();
+          }}
+        >
           <X />
         </Button>
       </div>
@@ -464,7 +474,7 @@ function SeamList(
           />
         </div>
       )}
-      <ul className="space-y-0.5">
+      <ul className="space-y-0.5" onMouseLeave={() => props.onHoverEdge(null)}>
         {sorted.map((e) => {
           const o = props.other(e);
           const n = props.idx.nodes.get(o);
@@ -476,7 +486,11 @@ function SeamList(
                 className={cn("flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-micro transition-colors hover:bg-ink/4", !drawn && "opacity-60")}
                 onMouseEnter={() => props.onHoverEdge(e.id)}
                 onMouseLeave={() => props.onHoverEdge(null)}
-                onClick={() => (drawn ? props.onSelectEdge(e.id) : props.onSelect(o))}
+                onClick={() => {
+                  props.onHoverEdge(null);
+                  if (drawn) props.onSelectEdge(e.id);
+                  else props.onSelect(o);
+                }}
                 title={drawn ? "Inspect this seam" : "Not drawn in this view"}
               >
                 <Arrow className={cn("size-3 shrink-0", TYPE_TEXT[e.type])} aria-hidden="true" />

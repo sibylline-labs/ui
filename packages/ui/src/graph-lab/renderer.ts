@@ -3,7 +3,7 @@
  *
  * Measures label width against the live Canvas font (`ctx.measureText`) so long uppercase names
  * never overflow their card, caps all corner radii within the design system (`<= 10px`), and
- * renders dimmed silhouettes before active/hovered/selected nodes.
+ * renders dimmed context nodes before active/hovered/selected nodes.
  */
 import { CARD_HALO_OUTSET, ringHeadingBox, type Box, type Layout, type Point, type RingGuide, type Route } from "./layout.ts";
 import type { Scene, SceneNode } from "./scene.ts";
@@ -13,6 +13,17 @@ import { type CanvasPalette, getIconPath } from "./canvas-theme.ts";
 import { drawDraftingGrid, drawGuides, type PreparedEdge, type PreparedScene, prepareScene, roundRectPath } from "./renderer-scene.ts";
 
 export { prepareScene, type PreparedEdge, type PreparedScene };
+
+/** Minimum opacity floors for non-focused dimmed context so pills and labels stay legible on light and dark registers. */
+export const DIMMED_CARD_ALPHA_FLOOR = 0.44;
+export const DIMMED_LABEL_ALPHA_FLOOR = 0.56;
+export const DIMMED_DOT_ALPHA_FLOOR = 0.42;
+export const DIMMED_EDGE_ALPHA_FLOOR = 0.22;
+
+export function dimmedAlpha(dimAlpha: number, floor: number): number {
+  const clamped = Math.max(0, Math.min(1, dimAlpha));
+  return Math.max(floor, 1 - clamped * (1 - floor));
+}
 
 export type DrawFrameInput = {
   readonly ctx: CanvasRenderingContext2D;
@@ -95,7 +106,7 @@ function drawEdges(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMa
   const k = view.k;
   const hasFocus = litEdges !== null;
   const bgOpacityFactor = k < 0.28 ? 0.34 : k < 0.5 ? 0.56 : 0.78;
-  const bgDimMult = hasFocus ? 1 - dimAlpha * 0.93 : 1;
+  const bgDimMult = hasFocus ? dimmedAlpha(dimAlpha, DIMMED_EDGE_ALPHA_FLOOR) : 1;
 
   ctx.save();
   ctx.lineCap = "round";
@@ -170,7 +181,7 @@ function drawEdges(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMa
     const color = danger ? palette.danger : palette.type[pe.edge.type];
     const widthMult = (isLit ? 1.32 : 1) * (isSel || isHov ? 1.5 : 1);
 
-    ctx.globalAlpha = hasFocus && !isLit && !isSel && !isHov && !isCut ? 0.22 : 1;
+    ctx.globalAlpha = hasFocus && !isLit && !isSel && !isHov && !isCut ? 0.35 : 1;
     ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(pe.baseWidth * widthMult, 1.4 / Math.max(k, 0.22));
     ctx.setLineDash(isCut ? [4, 4] : [...pe.dash]);
@@ -238,31 +249,24 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
   const secret = n.secrets > 0;
   const accent = pal.kind[n.kind];
   const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost;
+  const cardAlpha = dimmed ? dimmedAlpha(flags.dimAlpha, DIMMED_CARD_ALPHA_FLOOR) : 1;
+  const labelAlpha = dimmed ? dimmedAlpha(flags.dimAlpha, DIMMED_LABEL_ALPHA_FLOOR) : 1;
   const rx = service ? 8 : 6;
 
-  if (dimmed) {
-    ctx.globalAlpha = Math.max(0.08, 1 - flags.dimAlpha * 0.91);
-    ctx.fillStyle = pal.panel;
-    ctx.strokeStyle = pal.hairlineStrong;
-    ctx.lineWidth = 1;
-    roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
-    ctx.fill();
-    ctx.stroke();
-    return;
-  }
-
-  ctx.globalAlpha = 1;
+  ctx.save();
+  ctx.globalAlpha = cardAlpha;
   if (k < 0.32 && !service && !flags.selected && !flags.hovered && !flags.lost) {
     ctx.fillStyle = pal.panel;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.fillStyle = accent;
-    ctx.globalAlpha = 0.62;
+    ctx.globalAlpha = cardAlpha * 0.62;
     ctx.fillRect(x - w / 2 + 4, y - 3, w - 8, 6);
     if (n.drift !== null) {
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = cardAlpha;
       ctx.fillStyle = pal.danger;
       ctx.fillRect(x + w / 2 - 7, y - h / 2 - 2, 9, 9);
     }
+    ctx.restore();
     return;
   }
 
@@ -312,8 +316,8 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.fill();
   }
 
-  ctx.strokeStyle = flags.root || flags.selected ? pal.accent : service ? accent : pal.hairlineStrong;
-  ctx.lineWidth = flags.root ? 2.2 : service ? 1.4 : 1;
+  ctx.strokeStyle = dimmed ? pal.hairlineStrong : flags.root || flags.selected ? pal.accent : service ? accent : pal.hairlineStrong;
+  ctx.lineWidth = !dimmed && flags.root ? 2.2 : !dimmed && service ? 1.4 : 1;
   if (n.fold) ctx.setLineDash([4, 3]);
   roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
   ctx.stroke();
@@ -346,6 +350,7 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
       ctx.fill();
     }
 
+    ctx.globalAlpha = labelAlpha;
     const fontSize = service ? 12.6 : 11.5;
     ctx.font = `${service ? 600 : 400} ${fontSize}px ${pal.fontSans}`;
     ctx.fillStyle = service ? pal.ink : pal.ink2;
@@ -365,6 +370,7 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
   }
 
   if (n.drift !== null) {
+    ctx.globalAlpha = cardAlpha;
     ctx.fillStyle = pal.danger;
     ctx.strokeStyle = pal.ground;
     ctx.lineWidth = 1.6;
@@ -373,13 +379,15 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.fill();
     ctx.stroke();
   }
+  ctx.restore();
 }
 
 function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: number, r: number, k: number, pal: CanvasPalette, flags: NodeFlags): void {
   const service = n.kind === "svc";
   const accent = pal.kind[n.kind];
   const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost;
-  ctx.globalAlpha = dimmed ? Math.max(0.1, 1 - flags.dimAlpha * 0.9) : 1;
+  ctx.save();
+  ctx.globalAlpha = dimmed ? dimmedAlpha(flags.dimAlpha, DIMMED_DOT_ALPHA_FLOOR) : 1;
 
   const emphasized = flags.root || flags.hovered || flags.selected || flags.lit === true;
   const drawR = emphasized ? Math.max(r, 6 / Math.max(k, 0.35)) : Math.max(r, 3.6 / Math.max(k, 0.4));
@@ -412,6 +420,7 @@ function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: 
   ctx.fill();
   ctx.stroke();
   ctx.setLineDash([]);
+  ctx.restore();
 }
 
 export type RadialLabelInput = {
@@ -425,6 +434,7 @@ export type RadialLabelInput = {
   readonly bh: number;
   readonly isPriority: boolean;
   readonly isLit: boolean;
+  readonly isDimmed?: boolean | undefined;
 };
 
 export type PlannedRadialLabel = {
@@ -588,7 +598,8 @@ export function planRadialLabels(
     hardObstacles.push({ minX: pos.x - dr, minY: pos.y - dr, maxX: pos.x + dr, maxY: pos.y + dr });
   }
 
-  const rankItem = (item: RadialLabelInput) => (item.isPriority ? 0 : item.kind === "svc" ? 1 : item.isLit ? 2 : 3);
+  const rankItem = (item: RadialLabelInput) =>
+    item.isPriority ? 0 : item.isLit ? 1 : item.isDimmed ? (item.kind === "svc" ? 3 : 4) : item.kind === "svc" ? 1 : 2;
   const ordered = [...items].toSorted(
     (a, b) =>
       rankItem(a) - rankItem(b) ||
@@ -654,6 +665,7 @@ function drawLabelLeader(
   dotR: number,
   invK: number,
   color: string,
+  alpha = 0.72,
 ): void {
   const hw = (label.bw / 2) * invK;
   const hh = (label.bh / 2) * invK;
@@ -667,7 +679,7 @@ function drawLabelLeader(
   const sy = label.anchor.y + (dy / dist) * dotR;
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.globalAlpha = 0.72;
+  ctx.globalAlpha = alpha;
   ctx.lineWidth = 0.85 * invK;
   ctx.beginPath();
   ctx.moveTo(sx, sy);
@@ -682,7 +694,10 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
   const k = view.k;
   const invK = 1 / k;
 
-  const metaById = new Map<string, { readonly node: SceneNode; readonly box: Box; readonly isPriority: boolean; readonly fontPx: number }>();
+  const metaById = new Map<
+    string,
+    { readonly node: SceneNode; readonly box: Box; readonly isPriority: boolean; readonly isLit: boolean; readonly dimmed: boolean; readonly fontPx: number }
+  >();
   const labelInputs: RadialLabelInput[] = [];
   ctx.save();
   for (const { node, box } of prepared.nodes) {
@@ -690,16 +705,18 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     if (pos.x < vp.minX || pos.x > vp.maxX || pos.y < vp.minY || pos.y > vp.maxY) continue;
     const isPriority = node.id === hoverNode || node.id === selected || node.id === scene.root || lost?.has(node.id) === true;
     const lit = litNodes === null ? null : litNodes.has(node.id);
-    if (lit === false && !isPriority && dimAlpha > 0.35) continue;
+    const isLit = lit === true;
+    const dimmed = lit === false && !isPriority;
 
     const service = node.kind === "svc";
-    const compact = k < 0.3 && !isPriority;
-    const fontPx = service || isPriority ? (compact ? 10.5 : 11.5) : compact ? 9.5 : 10;
-    ctx.font = `${service || isPriority ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
+    const emphasized = service || isPriority || isLit;
+    const compact = k < 0.3 && !isPriority && !isLit;
+    const fontPx = emphasized ? (compact ? 10.5 : 11.5) : compact ? 9.5 : 10;
+    ctx.font = `${emphasized ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
     const text = fitTextToWidth(ctx, node.name, 148);
     const bw = Math.ceil(ctx.measureText(text).width) + (compact ? 10 : 12);
-    const bh = service ? (compact ? 16 : 18) : compact ? 14 : 15;
-    metaById.set(node.id, { node, box, isPriority, fontPx });
+    const bh = service || isLit ? (compact ? 16 : 18) : compact ? 14 : 15;
+    metaById.set(node.id, { node, box, isPriority, isLit, dimmed, fontPx });
     labelInputs.push({
       id: node.id,
       kind: node.kind,
@@ -710,7 +727,8 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
       bw,
       bh,
       isPriority,
-      isLit: lit === true,
+      isLit,
+      isDimmed: dimmed,
     });
   }
 
@@ -735,6 +753,9 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     const meta = metaById.get(item.id);
     if (!meta) continue;
     const service = meta.node.kind === "svc";
+    const emphasized = service || meta.isPriority || meta.isLit;
+    const cardAlpha = meta.dimmed ? dimmedAlpha(dimAlpha, DIMMED_CARD_ALPHA_FLOOR) : 1;
+    const labelAlpha = meta.dimmed ? dimmedAlpha(dimAlpha, DIMMED_LABEL_ALPHA_FLOOR) : 1;
     let labelText = item.text;
     let labelBw = item.bw;
     let labelCx = item.cx;
@@ -751,7 +772,7 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
         : visibleRect.maxX - (item.anchor.x + dotEdge);
       const availPx = Math.floor(availWorld * k) - 4;
       if (availPx >= 64 && availPx < item.bw) {
-        ctx.font = `${service || meta.isPriority ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
+        ctx.font = `${emphasized ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
         labelText = fitTextToWidth(ctx, meta.node.name, availPx - 12);
         labelBw = Math.ceil(ctx.measureText(labelText).width) + 12;
         labelCx = goingLeft
@@ -761,22 +782,31 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     }
     if (item.leader) {
       const dotR = Math.max(meta.box.w / 2, 6 / Math.max(k, 0.35)) + 1.5 * invK;
-      drawLabelLeader(ctx, item, dotR, invK, palette.hairlineStrong);
+      drawLabelLeader(ctx, item, dotR, invK, palette.hairlineStrong, 0.72 * cardAlpha);
     }
 
     ctx.save();
     ctx.translate(labelCx, item.cy);
     ctx.scale(invK, invK);
     ctx.fillStyle = palette.panel;
-    ctx.globalAlpha = 0.94;
+    ctx.globalAlpha = 0.94 * cardAlpha;
     roundRectPath(ctx, -labelBw / 2, -item.bh / 2, labelBw, item.bh, 5);
     ctx.fill();
-    ctx.strokeStyle = meta.isPriority ? palette.accent : service ? palette.kind.svc : palette.hairlineStrong;
-    ctx.lineWidth = meta.isPriority ? 1.4 : 0.9;
+    ctx.strokeStyle = meta.dimmed
+      ? palette.hairlineStrong
+      : meta.isPriority
+        ? palette.accent
+        : meta.isLit
+          ? palette.kind[meta.node.kind]
+          : service
+            ? palette.kind.svc
+            : palette.hairlineStrong;
+    ctx.lineWidth = meta.isPriority || meta.isLit ? 1.4 : 0.9;
+    ctx.globalAlpha = cardAlpha;
     ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.font = `${service || meta.isPriority ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
-    ctx.fillStyle = service || meta.isPriority ? palette.ink : palette.ink2;
+    ctx.globalAlpha = labelAlpha;
+    ctx.font = `${emphasized ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
+    ctx.fillStyle = emphasized ? palette.ink : palette.ink2;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(labelText, 0, 0.5);
@@ -804,7 +834,9 @@ function drawMacroServiceCallouts(input: DrawFrameInput, vp: ViewportRect, morph
     if (pos.x + box.w < vp.minX || pos.x - box.w > vp.maxX || pos.y + box.h < vp.minY || pos.y - box.h > vp.maxY) continue;
     const isHero = node.id === scene.root || node.id === selected || node.id === hoverNode;
     const lit = litNodes === null ? null : litNodes.has(node.id);
-    if (lit === false && !isHero && dimAlpha > 0.5) continue;
+    const dimmed = lit === false && !isHero;
+    const cardAlpha = dimmed ? dimmedAlpha(dimAlpha, DIMMED_CARD_ALPHA_FLOOR) : 1;
+    const labelAlpha = dimmed ? dimmedAlpha(dimAlpha, DIMMED_LABEL_ALPHA_FLOOR) : 1;
 
     const label = fitTextToWidth(ctx, node.name, 140);
     const bw = Math.ceil(ctx.measureText(label).width) + 16;
@@ -824,12 +856,14 @@ function drawMacroServiceCallouts(input: DrawFrameInput, vp: ViewportRect, morph
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.scale(invK, invK);
+    ctx.globalAlpha = cardAlpha;
     ctx.fillStyle = palette.panel;
-    ctx.strokeStyle = isHero ? palette.accent : palette.kind.svc;
+    ctx.strokeStyle = dimmed ? palette.hairlineStrong : isHero ? palette.accent : palette.kind.svc;
     ctx.lineWidth = isHero ? 1.8 : 1.15;
     roundRectPath(ctx, -bw / 2, -10, bw, 20, 6);
     ctx.fill();
     ctx.stroke();
+    ctx.globalAlpha = labelAlpha;
     ctx.font = `600 11px ${palette.fontSans}`;
     ctx.fillStyle = palette.ink;
     ctx.textAlign = "center";
