@@ -1918,4 +1918,169 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await shortCtx.close();
     }
   }, SLOW);
+
+  // admits: integration: top-layer :popover-open isolation, WAI-ARIA combobox/listbox focus & active-descendant attributes, Shift+Enter/Shift+Click/Escape event layering with useLabKeyboard, watch()/checkPage() overlap checks, and axe WCAG 2.2 AA contrast across all 4 skins exist only in a real browser.
+  test.concurrent("graph-lab CommandJump opens in a top-layer listbox with clean watch/axe checks and full keyboard and mouse selection across skins", async () => {
+    // 1. Desktop 1280x840: top-layer popover, WAI-ARIA combobox/listbox semantics, skin/register contrast, and full keyboard + mouse flows.
+    const page = await open("desktop", "graph-lab");
+    await page.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(page);
+
+    const input = page.getByRole("combobox", { name: "Jump to node or root" });
+    const listbox = page.getByRole("listbox", { name: "Jump results" });
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+
+    expect(await input.getAttribute("aria-expanded")).toBe("false");
+    await input.click();
+    await listbox.waitFor({ state: "visible" });
+    await settle(page);
+
+    const openState = await page.evaluate(() => {
+      const inp = document.querySelector<HTMLInputElement>('input[role="combobox"][aria-label="Jump to node or root"]');
+      const content = document.querySelector<HTMLElement>('[data-slot="combobox-content"]');
+      const list = document.querySelector<HTMLElement>('[role="listbox"]');
+      const firstOpt = list?.querySelector<HTMLElement>('[role="option"]');
+      return {
+        expanded: inp?.getAttribute("aria-expanded") ?? null,
+        autocomplete: inp?.getAttribute("aria-autocomplete") ?? null,
+        controls: inp?.getAttribute("aria-controls") ?? null,
+        activeDesc: inp?.getAttribute("aria-activedescendant") ?? null,
+        listId: list?.id ?? null,
+        firstOptId: firstOpt?.id ?? null,
+        firstOptHighlighted: Boolean(firstOpt?.hasAttribute("data-highlighted")),
+        popoverAttr: content?.getAttribute("popover") ?? null,
+        popoverOpen: Boolean(content?.matches(":popover-open")),
+        inGraphLab: Boolean(content?.closest(".graph-lab")),
+        nestedButtons: list?.querySelectorAll("button").length ?? -1,
+      };
+    });
+    expect(openState).toEqual({
+      expanded: "true",
+      autocomplete: "list",
+      controls: expect.any(String),
+      activeDesc: expect.any(String),
+      listId: openState.controls,
+      firstOptId: openState.activeDesc,
+      firstOptHighlighted: true,
+      popoverAttr: "manual",
+      popoverOpen: true,
+      inGraphLab: true,
+      nestedButtons: 0,
+    });
+
+    // Zero checkPage / axe defects across all 4 skins (light + dark registers for non-govuk) while open.
+    expect(await audit(page, "graph-lab-command-jump")).toEqual({});
+    for (const skin of SKIN_NAMES.filter((s) => s !== "govuk")) {
+      await page.evaluate((s) => {
+        document.documentElement.dataset["skin"] = s;
+        document.documentElement.setAttribute("data-theme", "dark");
+      }, skin);
+      await settle(page);
+      expect({ skin, theme: "dark", defects: await checkPage(page, CORNERS) }).toEqual({ skin, theme: "dark", defects: [] });
+      expect({ skin, theme: "dark", axe: await axeDefects(page) }).toEqual({ skin, theme: "dark", axe: [] });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset["skin"] = "sibylline";
+      document.documentElement.removeAttribute("data-theme");
+    });
+    await settle(page);
+
+    // Filter, ArrowDown / ArrowUp / ArrowDown, and Enter selects a root and blurs input.
+    await input.fill("auth");
+    await settle(page);
+    await page.keyboard.press("ArrowDown");
+    const authOptId = await input.getAttribute("aria-activedescendant");
+    expect(authOptId).toContain("auth-broker");
+    await page.keyboard.press("ArrowUp");
+    expect(await input.getAttribute("aria-activedescendant")).toBe(openState.firstOptId);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await listbox.waitFor({ state: "hidden" });
+    await settle(page);
+    expect(await input.getAttribute("aria-expanded")).toBe("false");
+    expect(await input.getAttribute("placeholder")).toBe("auth-broker");
+    expect(await input.evaluate((el) => el === document.activeElement)).toBe(false);
+
+    // `/` shortcut re-opens CommandJump; Shift+Enter inspects the candidate without changing root.
+    await page.keyboard.press("/");
+    await listbox.waitFor({ state: "visible" });
+    await input.fill("ledger");
+    await settle(page);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+Enter");
+    await listbox.waitFor({ state: "hidden" });
+    await inspector.waitFor({ state: "visible" });
+    await settle(page);
+    expect(await input.getAttribute("placeholder")).toBe("auth-broker");
+    expect(await inspector.locator("h2").first().innerText()).toBe("ledger-worker");
+
+    // First Escape closes only JumpResultsMenu while keeping Inspector open; second Escape closes Inspector.
+    await input.click();
+    await listbox.waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await listbox.waitFor({ state: "hidden" });
+    expect(await inspector.isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await settle(page);
+
+    // Mouse selection: click Whole estate returns to whole estate; Shift+Click opens Inspector without re-rooting.
+    await input.click();
+    await listbox.waitFor({ state: "visible" });
+    await listbox.getByRole("option", { name: /^Whole estate/ }).click();
+    await listbox.waitFor({ state: "hidden" });
+    await settle(page);
+    expect(await input.getAttribute("placeholder")).toBe("Whole estate · jump to node");
+
+    await input.click();
+    await listbox.waitFor({ state: "visible" });
+    await input.fill("auth-broker");
+    await settle(page);
+    await listbox.getByRole("option", { name: /auth-broker/ }).click({ modifiers: ["Shift"] });
+    await listbox.waitFor({ state: "hidden" });
+    await inspector.waitFor({ state: "visible" });
+    await settle(page);
+    expect(await input.getAttribute("placeholder")).toBe("Whole estate · jump to node");
+    expect(await inspector.locator("h2").first().innerText()).toBe("auth-broker");
+    await page.keyboard.press("Escape");
+    await inspector.waitFor({ state: "hidden" });
+    await close(page);
+
+    // 2. Laptop 1024x768: open menu stays clean over single-row LabHeader, EstateSwitcher, and AskPanel.
+    const laptop = await open("laptop", "graph-lab");
+    await laptop.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(laptop);
+    const laptopInput = laptop.getByRole("combobox", { name: "Jump to node or root" });
+    const laptopList = laptop.getByRole("listbox", { name: "Jump results" });
+    await laptopInput.click();
+    await laptopList.waitFor({ state: "visible" });
+    await settle(laptop);
+    expect(await audit(laptop, "graph-lab-command-jump-laptop")).toEqual({});
+    await laptop.keyboard.press("Escape");
+    await laptopList.waitFor({ state: "hidden" });
+    await close(laptop);
+
+    // 3. Phone 375x812: touch tap opens popover strictly inside 375px viewport with clean watch/axe checks.
+    const phone = await open("phone", "graph-lab");
+    await phone.locator("canvas").first().waitFor({ state: "visible" });
+    await settle(phone);
+    const phoneInput = phone.getByRole("combobox", { name: "Jump to node or root" });
+    const phoneList = phone.getByRole("listbox", { name: "Jump results" });
+    await phoneInput.tap();
+    await phoneList.waitFor({ state: "visible" });
+    await settle(phone);
+    const phoneBox = await phone.locator('[data-slot="combobox-content"]').boundingBox();
+    expect(phoneBox).not.toBeNull();
+    expect(phoneBox!.x).toBeGreaterThanOrEqual(0);
+    expect(phoneBox!.x + phoneBox!.width).toBeLessThanOrEqual(375);
+    expect(await audit(phone, "graph-lab-command-jump-phone")).toEqual({});
+    await phoneList.getByRole("option", { name: /auth-broker/ }).tap();
+    await phoneList.waitFor({ state: "hidden" });
+    const phoneInspector = phone.getByRole("complementary", { name: "Inspector" });
+    await phoneInspector.waitFor({ state: "visible" });
+    await phoneInspector.getByRole("button", { name: "Close the inspector (Esc)" }).tap();
+    await phoneInspector.waitFor({ state: "hidden" });
+    expect(await phoneInput.getAttribute("placeholder")).toBe("auth-broker");
+    await close(phone);
+  }, SLOW);
 });

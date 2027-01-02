@@ -4,8 +4,15 @@
  * Header and filter controls for the Graph Lab: instant command jump (`/`), hop depth stepper,
  * and a collapsible kind/seam filter ribbon with quick presets.
  */
+import {
+  Combobox as UiCombobox,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@ui-sdk/react/combobox";
 import { Globe, Layers, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { cn } from "../cn.ts";
 import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
@@ -181,48 +188,52 @@ export function FilterBar({
   );
 }
 
+const WHOLE_ESTATE = "__whole_estate__";
+
 function JumpResultsMenu({
+  anchor,
   idx,
   results,
-  cursor,
-  onCursor,
-  onPick,
 }: {
+  readonly anchor: HTMLDivElement | null;
   readonly idx: GraphIndex;
   readonly results: readonly (LabGraph["nodes"][number] | null)[];
-  readonly cursor: number;
-  readonly onCursor: (i: number) => void;
-  readonly onPick: (i: number, inspectOnly: boolean) => void;
 }) {
   return (
-    <div className="absolute top-8.5 left-0 z-30 w-full rounded-lg border border-hairline-strong bg-raised p-1 shadow-panel sm:w-96">
-      <ul className="max-h-80 overflow-y-auto">
-        {results.map((n, i) => {
+    <ComboboxContent
+      anchor={anchor}
+      side="bottom"
+      align="start"
+      sideOffset={4}
+      collisionPadding={8}
+      className="z-50 m-0 flex max-h-[min(24rem,var(--available-height))] w-(--anchor-width) max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-hairline-strong bg-raised p-1 font-sans text-ink shadow-panel outline-none sm:w-96"
+    >
+      <ComboboxList aria-label="Jump results" className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain">
+        {results.map((n) => {
           const Icon = n === null ? Globe : KIND_ICON[n.kind];
           const deg = n === null ? null : (idx.out.get(n.id)?.length ?? 0) + (idx.in.get(n.id)?.length ?? 0);
+          const value = n?.id ?? WHOLE_ESTATE;
+          const label = n === null ? "Whole estate" : n.name;
           return (
-            <li key={n?.id ?? "estate"}>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => onPick(i, e.shiftKey)}
-                onMouseEnter={() => onCursor(i)}
-                className={cn("flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-micro transition-colors", i === cursor ? "bg-ink/6 text-ink" : "text-ink-2")}
-              >
-                <Icon className={cn("size-3.5 shrink-0", n === null ? "text-ink-3" : KIND_TEXT[n.kind])} aria-hidden="true" />
-                <span className="truncate font-medium">{n === null ? "Whole estate" : n.name}</span>
-                {deg !== null && <span className="ml-auto shrink-0 font-mono text-ink-3 tabular-nums">{deg}</span>}
-                <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto")}>{n === null ? "E" : asLabel(KIND_WORD[n.kind])}</span>
-              </button>
-            </li>
+            <ComboboxItem
+              key={value}
+              value={value}
+              label={label}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-micro text-ink-2 transition-colors outline-none data-highlighted:bg-ink/6 data-highlighted:text-ink"
+            >
+              <Icon className={cn("size-3.5 shrink-0", n === null ? "text-ink-3" : KIND_TEXT[n.kind])} aria-hidden="true" />
+              <span className="truncate font-medium">{label}</span>
+              {deg !== null && <span className="ml-auto shrink-0 font-mono text-ink-3 tabular-nums">{deg}</span>}
+              <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto")}>{n === null ? "E" : asLabel(KIND_WORD[n.kind])}</span>
+            </ComboboxItem>
           );
         })}
-      </ul>
-      <div className="flex items-center justify-between gap-2 border-t border-hairline px-2 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3">
+      </ComboboxList>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline px-2 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3">
         <span>↵ walk</span>
         <span>⇧↵ inspect</span>
       </div>
-    </div>
+    </ComboboxContent>
   );
 }
 
@@ -259,90 +270,94 @@ export function CommandJump({
   readonly inputRef: React.RefObject<HTMLInputElement | null>;
 }) {
   const [text, setText] = useState("");
-  const [focused, setFocused] = useState(false);
-  const [cursor, setCursor] = useState(0);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [open, setOpen] = useState(false);
+  const [anchorEl, setAnchorEl] = useState<HTMLDivElement | null>(null);
+  const blurAfterClose = useRef(false);
 
-  const cancelClose = () => {
-    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
-    closeTimer.current = null;
-  };
-  useEffect(() => cancelClose, []);
-
-  const results = useMemo(() => (focused ? rankJumpCandidates(idx, graph.nodes, text) : []), [focused, graph.nodes, idx, text]);
-
-  const pick = (i: number, inspectOnly = false) => {
-    const r = results[i];
-    if (r === null || r === undefined) onPickRoot(null);
-    else if (inspectOnly) onInspectNode(r.id);
-    else onPickRoot(r.id);
-    setText("");
-    setFocused(false);
-    inputRef.current?.blur();
-  };
+  const results = useMemo(() => (open ? rankJumpCandidates(idx, graph.nodes, text) : []), [graph.nodes, idx, open, text]);
 
   const rootNode = root !== null ? idx.nodes.get(root) : undefined;
   const RootIcon = rootNode ? KIND_ICON[rootNode.kind] : Globe;
 
   return (
     <div className="relative w-full lg:w-auto">
-      <div className="flex h-7 w-full items-center gap-1.5 rounded-md border border-hairline-strong bg-panel px-2 transition-colors focus-within:border-accent lg:w-52 xl:w-60 2xl:w-64">
-        {rootNode ? (
-          <RootIcon className={cn("size-3.5 shrink-0", KIND_TEXT[rootNode.kind])} aria-hidden="true" />
-        ) : (
-          <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
-        )}
-        <input
-          ref={inputRef}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setCursor(0);
-          }}
-          onFocus={() => {
-            cancelClose();
-            setFocused(true);
-            setCursor(0);
-          }}
-          onBlur={() => {
-            cancelClose();
-            closeTimer.current = setTimeout(() => setFocused(false), 120);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setCursor((c) => Math.min(results.length - 1, c + 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setCursor((c) => Math.max(0, c - 1));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              pick(cursor, e.shiftKey);
-            } else if (e.key === "Escape") {
-              setText("");
-              setFocused(false);
-              inputRef.current?.blur();
-            }
-          }}
-          placeholder={root === null ? "Whole estate · jump to node" : nameOf(root)}
-          aria-label="Jump to node or root"
-          className={cn("min-w-0 flex-1 bg-transparent text-micro text-ink outline-none placeholder:text-ink-3", root !== null && "font-medium placeholder:text-ink")}
-        />
-        {root !== null && text === "" ? (
-          <button
-            type="button"
-            aria-label="Return to whole estate (E)"
-            title="Whole estate (E)"
-            onClick={() => onPickRoot(null)}
-            className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-3 hover:bg-ink/6 hover:text-ink"
-          >
-            <X className="size-3" aria-hidden="true" />
-          </button>
-        ) : (
-          <kbd className="hidden shrink-0 rounded-xs border border-hairline bg-sunken px-1 font-mono text-micro text-ink-3 lg:inline lg:max-xl:hidden">/</kbd>
-        )}
-      </div>
-      {focused && results.length > 0 && <JumpResultsMenu idx={idx} results={results} cursor={cursor} onCursor={setCursor} onPick={pick} />}
+      <UiCombobox<string>
+        open={open}
+        value={null}
+        query={text}
+        filter={false}
+        autoHighlight="always"
+        loop={false}
+        presentation="popover"
+        modal={false}
+        onQueryChange={(next, details) => {
+          setText(details.reason === "input-change" ? next : "");
+        }}
+        onOpenChange={(next, details) => {
+          if (next) {
+            blurAfterClose.current = false;
+            setOpen(true);
+            return;
+          }
+          if (details.reason === "escape-key") blurAfterClose.current = true;
+          setText("");
+          setOpen(false);
+        }}
+        onOpenChangeComplete={(next) => {
+          if (next || !blurAfterClose.current) return;
+          blurAfterClose.current = false;
+          inputRef.current?.blur();
+        }}
+        onValueChange={(val, details) => {
+          if (val === null) return;
+          const inspectOnly = details.reason === "item-press" && Boolean(details.event?.shiftKey);
+          if (val === WHOLE_ESTATE) onPickRoot(null);
+          else if (inspectOnly) onInspectNode(val);
+          else onPickRoot(val);
+          blurAfterClose.current = true;
+          setText("");
+          setOpen(false);
+        }}
+      >
+        <div
+          ref={setAnchorEl}
+          className="flex h-7 w-full items-center gap-1.5 rounded-md border border-hairline-strong bg-panel px-2 transition-colors focus-within:border-accent lg:w-52 xl:w-60 2xl:w-64"
+        >
+          {rootNode ? (
+            <RootIcon className={cn("size-3.5 shrink-0", KIND_TEXT[rootNode.kind])} aria-hidden="true" />
+          ) : (
+            <Search className="size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
+          )}
+          <ComboboxInput
+            ref={inputRef}
+            onFocus={() => {
+              blurAfterClose.current = false;
+              setOpen(true);
+            }}
+            placeholder={root === null ? "Whole estate · jump to node" : nameOf(root)}
+            aria-label="Jump to node or root"
+            className={cn("min-w-0 flex-1 bg-transparent text-micro text-ink outline-none placeholder:text-ink-3", root !== null && "font-medium placeholder:text-ink")}
+          />
+          {root !== null ? (
+            <button
+              type="button"
+              aria-label="Return to whole estate (E)"
+              title="Whole estate (E)"
+              onClick={() => {
+                setText("");
+                setOpen(false);
+                onPickRoot(null);
+              }}
+              className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-3 hover:bg-ink/6 hover:text-ink"
+            >
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : (
+            <kbd className="hidden shrink-0 rounded-xs border border-hairline bg-sunken px-1 font-mono text-micro text-ink-3 lg:inline lg:max-xl:hidden">/</kbd>
+          )}
+        </div>
+        <JumpResultsMenu anchor={anchorEl} idx={idx} results={results} />
+      </UiCombobox>
     </div>
   );
 }
