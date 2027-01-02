@@ -13,6 +13,7 @@ import type { EdgeType, NodeKind } from "./model.ts";
 import { asLabel, KIND_WORD, type Scene, type SceneEdge, type SceneNode, TYPE_WORD } from "./scene.ts";
 import { type BandWindow, positionTooltipEl } from "./camera.ts";
 import { dashOf, FOLD_ICON, KIND_ICON, KIND_TEXT, TYPE_COLOR, TYPE_TEXT, widthOf } from "./palette.ts";
+import { BreakableText } from "./primitives.tsx";
 import { plural } from "./text.ts";
 
 export function formatFoldedSecretBadge(secretCount: number): string {
@@ -82,8 +83,10 @@ function edgeFactSummary(e: SceneEdge): string {
 function EdgeTooltipBody({ edge, nameOf }: { readonly edge: SceneEdge; readonly nameOf: (id: string) => string }) {
   return (
     <>
-      <div className="font-medium text-ink">
-        {nameOf(edge.from)} <span className={TYPE_TEXT[edge.type]}>{edge.type.replace(/_/g, " ")}</span> {nameOf(edge.to)}
+      <div className="font-medium break-words text-ink">
+        <BreakableText>{nameOf(edge.from)}</BreakableText>{" "}
+        <span className={TYPE_TEXT[edge.type]}>{edge.type.replace(/_/g, " ")}</span>{" "}
+        <BreakableText>{nameOf(edge.to)}</BreakableText>
       </div>
       <div className="mt-1 text-ink-3">{edgeFactSummary(edge)}</div>
       {edge.edge?.site && (

@@ -11,7 +11,7 @@ import { Check, ChevronDown, Copy, Crosshair } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { cn } from "../cn.ts";
 import { type QuestionId, type Row, type Section, type Tone, type WhatIf } from "./ask.ts";
-import { useClipboardCopy } from "./primitives.tsx";
+import { BreakableText, useClipboardCopy } from "./primitives.tsx";
 import { plural } from "./text.ts";
 
 /**
@@ -119,7 +119,9 @@ export function AskPanel(props: AskPanelProps) {
             <span className="block font-mono text-micro text-ink-3">
               {formatAskLensHeader(props.question, props.questions.length)}
             </span>
-            <span className="mt-0.5 block text-ui font-medium text-ink">{current?.text ?? props.question}</span>
+            <span className="mt-0.5 block break-words text-ui font-medium text-ink">
+              <BreakableText>{current?.text ?? props.question}</BreakableText>
+            </span>
           </span>
           <ChevronDown className={cn("mt-1 size-4 shrink-0 text-ink-3 transition-transform duration-150", menuOpen && "rotate-180")} aria-hidden="true" />
         </button>
@@ -141,7 +143,9 @@ export function AskPanel(props: AskPanelProps) {
                   !q.available && props.question !== q.id && "text-ink-3",
                 )}
               >
-                <span className="min-w-0">{q.text}</span>
+                <span className="min-w-0 break-words">
+                  <BreakableText>{q.text}</BreakableText>
+                </span>
                 <span className="shrink-0 font-mono text-micro text-ink-3">{SHORT_LABEL[q.id]}</span>
               </button>
             ))}
@@ -215,7 +219,9 @@ export function AskPanel(props: AskPanelProps) {
 
         {props.outcome && (
           <div className="space-y-1.5 rounded-lg border border-hairline-strong bg-panel p-3 text-ui shadow-soft">
-            <div className="font-mono text-micro text-ink-3">{[...props.offFlags].map(props.nameOf).join(" + ")} off</div>
+            <div className="font-mono text-micro break-words text-ink-3">
+              <BreakableText>{`${[...props.offFlags].map(props.nameOf).join(" + ")} off`}</BreakableText>
+            </div>
             <div className="text-ink">{formatWhatIfOutcome(props.outcome)}</div>
             <button type="button" className="cursor-pointer text-micro text-accent underline underline-offset-2 hover:text-accent-strong" onClick={props.onClearFlags}>
               Switch them back on
@@ -268,8 +274,8 @@ function RowItem({
         >
           <div className="flex items-baseline gap-2 text-ui">
             <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 self-start rounded-[50%]", TONE[row.tone])} />
-            <span data-slot="ask-title" className="min-w-0 flex-1 break-words text-ink">
-              {row.text}
+            <span data-slot="ask-title" className="min-w-0 flex-1 text-balance break-words text-ink">
+              <BreakableText>{row.text}</BreakableText>
             </span>
             {row.figure !== undefined && (
               <span data-slot="ask-figure" className="shrink-0 pl-2 font-mono text-micro text-ink-3 tabular-nums">

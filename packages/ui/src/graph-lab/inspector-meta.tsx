@@ -6,10 +6,11 @@
  * source declaration lists (`resolveSiteHref`).
  */
 import { ArrowUpRight, FileCode2 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "../cn.ts";
 import { explainMeta } from "./glossary.ts";
 import { resolveSiteHref, type Site } from "./model.ts";
+import { BreakableText } from "./primitives.tsx";
 
 export function Fact({ term, children, quiet }: { readonly term: string; readonly children: ReactNode; readonly quiet?: boolean }) {
   return (
@@ -41,20 +42,6 @@ export function MetaValue({
       {display}
     </span>
   );
-}
-
-/** A path that breaks after a slash, never inside a file's name. */
-function Path({ children }: { readonly children: string }) {
-  return children.split("/").map((part, i) => (
-    <Fragment key={`${i}-${part}`}>
-      {i === 0 ? null : (
-        <>
-          /<wbr />
-        </>
-      )}
-      {part}
-    </Fragment>
-  ));
 }
 
 export function DeclarationsList({
@@ -90,13 +77,13 @@ export function DeclarationsList({
                   title="Open file at declaring commit on GitHub"
                   className="font-mono break-words text-ink-2 underline decoration-hairline-strong underline-offset-2 transition-colors duration-150 hover:text-accent hover:decoration-accent"
                 >
-                  <Path>{label}</Path>
+                  <BreakableText>{label}</BreakableText>
                   <ArrowUpRight aria-hidden="true" className="ml-0.5 inline size-3 align-middle" />
                   <span className="sr-only"> (opens on GitHub)</span>
                 </a>
               ) : (
                 <span className="font-mono break-words text-ink-2">
-                  <Path>{label}</Path>
+                  <BreakableText>{label}</BreakableText>
                 </span>
               )}
               {shortSha && <span className="font-mono whitespace-nowrap text-ink-3"> @ {shortSha}</span>}
