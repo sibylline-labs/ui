@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  anchorFreshness,
   buildSeamAgentPrompt,
   evaluateTrustPosture,
   explainMeta,
+  formatFreshnessChip,
   indexGraph,
   seamCustodyReads,
   SeamInspectorView,
@@ -370,6 +372,74 @@ describe("graph-lab TrustPostureBadge", () => {
       expect(posture.status).not.toBe("open-justified");
       expect(sectionText).toContain(posture.summary);
       expect(sectionHtml.includes('data-slot="open-because-badge"')).toBe(edgeId === "e-anchored-with-open");
+    }
+  });
+
+  // admits: algorithmic: multi-branch freshness state precedence (stale > observed > failed > unobserved), finite clock/TTL guards, and whitespace-trimming chip qualifier joins cannot be proven by types or lint alone.
+  test("anchorFreshness and formatFreshnessChip format sentence-case freshness labels across all states and clock/TTL/qualifier edge cases", () => {
+    const now = Date.parse("2027-01-02T00:00:00Z");
+
+    // Observed state: timed, zero-age/future-skew clamped, missing/invalid timestamp, and non-finite clock.
+    const obs5m = anchorFreshness({ observed: true, observedAt: "2027-01-01T23:55:00Z" }, now);
+    expect(obs5m).toEqual({ state: "observed", label: "Observed · 5m" });
+    expect(anchorFreshness({ observed: true, observedAt: "2027-01-02T00:00:30Z" }, now)).toEqual({
+      state: "observed",
+      label: "Observed · 0s",
+    });
+    expect(anchorFreshness({ observed: true, observedAt: "2026-12-30T00:00:00Z" }, now)).toEqual({
+      state: "observed",
+      label: "Observed · 3d",
+    });
+    expect(anchorFreshness({ observed: true }, now)).toEqual({ state: "observed", label: "Observed" });
+    expect(anchorFreshness({ observed: true, observedAt: "not-a-date" }, now)).toEqual({ state: "observed", label: "Observed" });
+    expect(anchorFreshness({ observed: true, observedAt: "2027-01-01T23:55:00Z" }, Number.NaN)).toEqual({
+      state: "observed",
+      label: "Observed",
+    });
+
+    // Stale state takes precedence over observed=true/false and guards against non-positive or non-finite TTLs.
+    const stale1h = anchorFreshness({ stale: true, observed: true, ttlSeconds: 3600 }, now);
+    expect(stale1h).toEqual({ state: "stale", label: "Stale · >1h" });
+    expect(anchorFreshness({ stale: true, observed: false, ttlSeconds: 90 }, now)).toEqual({
+      state: "stale",
+      label: "Stale · >1m",
+    });
+    expect(anchorFreshness({ stale: true }, now)).toEqual({ state: "stale", label: "Stale" });
+    expect(anchorFreshness({ stale: true, ttlSeconds: 0 }, now)).toEqual({ state: "stale", label: "Stale" });
+    expect(anchorFreshness({ stale: true, ttlSeconds: -30 }, now)).toEqual({ state: "stale", label: "Stale" });
+    expect(anchorFreshness({ stale: true, ttlSeconds: Number.NaN }, now)).toEqual({ state: "stale", label: "Stale" });
+    expect(anchorFreshness({ stale: true, ttlSeconds: Number.POSITIVE_INFINITY }, now)).toEqual({
+      state: "stale",
+      label: "Stale",
+    });
+
+    // Failed and unobserved states.
+    const failed = anchorFreshness({ observed: false }, now);
+    const unobserved = anchorFreshness({}, now);
+    expect(failed).toEqual({ state: "failed", label: "Failed" });
+    expect(unobserved).toEqual({ state: "unobserved", label: "Unobserved" });
+
+    // Shared qualifier joiner trims and skips blanks without glyphs, ALL-CAPS, or stacked parentheticals.
+    const formatted = [
+      formatFreshnessChip(obs5m, "jwks"),
+      formatFreshnessChip(obs5m, "  prod  "),
+      formatFreshnessChip(obs5m, "   ", undefined),
+      formatFreshnessChip(stale1h, "oidc"),
+      formatFreshnessChip(failed, "tls-cert"),
+      formatFreshnessChip(unobserved, "jwks"),
+    ];
+    expect(formatted).toEqual([
+      "Observed · 5m · jwks",
+      "Observed · 5m · prod",
+      "Observed · 5m",
+      "Stale · >1h · oidc",
+      "Failed · tls-cert",
+      "Unobserved · jwks",
+    ]);
+    for (const text of formatted) {
+      expect(text).not.toMatch(/[✓◷⚠]/);
+      expect(text).not.toMatch(/\b(OBSERVED|STALE|FAILED|UNOBSERVED)\b/);
+      expect(text).not.toContain("(");
     }
   });
 });

@@ -25,14 +25,28 @@ export function formatAge(ms: number): string {
 
 export function anchorFreshness(input: AnchorFreshnessInput, nowMs: number): AnchorFreshness {
   if (input.stale === true) {
-    return { state: "stale", label: input.ttlSeconds !== undefined ? `◷ STALE (>${formatAge(input.ttlSeconds * 1000)})` : "◷ STALE" };
+    const hasTtl = input.ttlSeconds !== undefined && Number.isFinite(input.ttlSeconds) && input.ttlSeconds > 0;
+    return { state: "stale", label: hasTtl ? `Stale · >${formatAge(input.ttlSeconds * 1000)}` : "Stale" };
   }
   if (input.observed === true) {
     const at = input.observedAt === undefined ? Number.NaN : Date.parse(input.observedAt);
-    return { state: "observed", label: Number.isFinite(at) ? `✓ OBSERVED (${formatAge(nowMs - at)})` : "✓ OBSERVED" };
+    return {
+      state: "observed",
+      label: Number.isFinite(at) && Number.isFinite(nowMs) ? `Observed · ${formatAge(nowMs - at)}` : "Observed",
+    };
   }
-  if (input.observed === false) return { state: "failed", label: "⚠ FAILED" };
-  return { state: "unobserved", label: "⚠ UNOBSERVED" };
+  if (input.observed === false) return { state: "failed", label: "Failed" };
+  return { state: "unobserved", label: "Unobserved" };
+}
+
+/** Joins a freshness label with optional trimmed qualifiers (e.g. probe name or env) using ` · `. */
+export function formatFreshnessChip(freshness: AnchorFreshness, ...qualifiers: readonly (string | undefined)[]): string {
+  const parts = [freshness.label];
+  for (const q of qualifiers) {
+    const trimmed = q?.trim();
+    if (trimmed) parts.push(trimmed);
+  }
+  return parts.join(" · ");
 }
 
 export const FRESHNESS_TONE: Readonly<Record<AnchorFreshnessState, "ok" | "warn" | "danger">> = {

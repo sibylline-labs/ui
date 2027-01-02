@@ -9,7 +9,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, Focus, GitFork, Route as RouteIcon
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../cn.ts";
 import { Button, buttonVariants } from "../components/button.tsx";
-import { FRESHNESS_TONE, anchorFreshness } from "./anchor-freshness.ts";
+import { FRESHNESS_TONE, anchorFreshness, formatFreshnessChip } from "./anchor-freshness.ts";
 import { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx";
 import { type LabEdge, type LabNode, resolveSiteHref } from "./model.ts";
 import { NodeAgentPromptCard } from "./node-prompt-card.tsx";
@@ -301,7 +301,7 @@ function AnchorBlastSection({
             )}
             {showFreshnessChip && (
               <GraphChip tone={FRESHNESS_TONE[freshness.state]}>
-                {trimmedProbe ? `${freshness.label} (${trimmedProbe})` : freshness.label}
+                {formatFreshnessChip(freshness, trimmedProbe)}
               </GraphChip>
             )}
             {showUnprobedAnchorChip && <GraphChip tone="warn">Unprobed anchor</GraphChip>}
