@@ -14,7 +14,7 @@ import { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx
 import { type LabEdge, type LabNode, resolveSiteHref } from "./model.ts";
 import { NodeAgentPromptCard } from "./node-prompt-card.tsx";
 import { KIND_ICON, KIND_TEXT, SECRET_ICON, TYPE_BG, TYPE_TEXT } from "./palette.ts";
-import { CopyId, GraphChip } from "./primitives.tsx";
+import { BreakableText, CopyId, GraphChip } from "./primitives.tsx";
 import { asLabel, type GraphIndex, KIND_WORD, type Scene, type SceneNode, TYPE_WORD } from "./scene.ts";
 import { declarationsOf } from "./seam-inspector.ts";
 import { SeamInspectorView } from "./seam-inspector-view.tsx";
@@ -150,7 +150,7 @@ function DoorFacts({ n, idx, onSelect }: { readonly n: LabNode; readonly idx: Gr
       {envelopeId && (
         <Fact term="Wire envelope">
           <button type="button" onClick={() => onSelect(envelopeId)} className="cursor-pointer font-mono text-micro text-accent underline underline-offset-2">
-            {idx.nodes.get(envelopeId)?.name ?? envelopeId}
+            <BreakableText>{idx.nodes.get(envelopeId)?.name ?? envelopeId}</BreakableText>
           </button>
         </Fact>
       )}
@@ -344,8 +344,8 @@ function ReachChain({ idx, scene, id, onSelect }: { readonly idx: GraphIndex; re
               {e && i > 0 && (
                 <div className="text-micro text-ink-3">{side === -1 ? `${asLabel(TYPE_WORD[e.type])} ←` : `${asLabel(TYPE_WORD[e.type])}${e.via ? ` · ${e.via}` : ""}`}</div>
               )}
-              <button type="button" className={cn("cursor-pointer text-left text-ui hover:text-accent", c === id ? "font-semibold text-ink" : "text-ink-2")} onClick={() => onSelect(c)}>
-                {idx.nodes.get(c)?.name ?? c}
+              <button type="button" className={cn("cursor-pointer text-left text-ui break-words hover:text-accent", c === id ? "font-semibold text-ink" : "text-ink-2")} onClick={() => onSelect(c)}>
+                <BreakableText>{idx.nodes.get(c)?.name ?? c}</BreakableText>
               </button>
             </li>
           );
@@ -423,7 +423,9 @@ function NodeView(props: InspectorProps & { readonly id: string }) {
         {asLabel(KIND_WORD[n.kind])}
         {n.drift && <span className="text-danger">· drift ({n.driftCases})</span>}
       </div>
-      <h2 className="mt-1 font-display text-h3 font-medium break-words text-ink">{n.name}</h2>
+      <h2 className="mt-1 font-display text-h3 font-medium text-balance break-words text-ink">
+        <BreakableText>{n.name}</BreakableText>
+      </h2>
       <CopyId value={n.id} label="srn" />
       {n.description && <p className="mt-2 text-ui text-ink-2">{n.description}</p>}
 
@@ -542,7 +544,9 @@ function FoldView(props: InspectorProps & { readonly fold: SceneNode }) {
   const { idx, fold } = props;
   return (
     <div className="px-4 pt-3 pb-6">
-      <h2 className="font-display text-h3 font-medium text-ink">{fold.name}</h2>
+      <h2 className="font-display text-h3 font-medium text-balance break-words text-ink">
+        <BreakableText>{fold.name}</BreakableText>
+      </h2>
       <p className="mt-1 text-ui text-ink-2">
         Leaves of one node, drawn as one so the canvas stays legible{fold.secrets > 0 ? `; ${fold.secrets} of them secret` : ""}.
       </p>

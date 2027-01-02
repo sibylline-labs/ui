@@ -2,8 +2,9 @@
 
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check, Copy } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../cn.ts";
+import { splitBreakable } from "./text.ts";
 
 /** Clipboard copy hook with timed feedback state. */
 export function useClipboardCopy(resetMs = 1500) {
@@ -112,4 +113,20 @@ export function RelativeTimestamp({ iso }: { readonly iso: string }) {
   const mon = d.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
   const day = String(d.getUTCDate()).padStart(2, "0");
   return <span className="tabular-nums">{`${mon}-${day}`}</span>;
+}
+
+/** Renders text with `<wbr />` soft break opportunities after identifier delimiters (`_`, `/`, non-numeric `:`). */
+export function BreakableText({ children }: { readonly children: string }) {
+  const segments = splitBreakable(children);
+  if (segments.length <= 1) return <>{children}</>;
+  return (
+    <>
+      {segments.map((part, i) => (
+        <Fragment key={`${i}-${part}`}>
+          {i === 0 ? null : <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
 }

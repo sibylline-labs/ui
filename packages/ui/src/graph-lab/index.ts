@@ -105,7 +105,7 @@ export {
   type PragmaNodeJson,
   type PragmaTransitionJson,
 } from "./pragma-adapter.ts";
-export { CopyId, GraphChip, RelativeTimestamp, useClipboardCopy } from "./primitives.tsx";
+export { BreakableText, CopyId, GraphChip, RelativeTimestamp, useClipboardCopy } from "./primitives.tsx";
 export { planRadialLabels, type PlannedRadialLabel, type RadialLabelInput } from "./renderer.ts";
 export { prepareScene, type PreparedEdge, type PreparedScene } from "./renderer-scene.ts";
 export {

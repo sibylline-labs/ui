@@ -4,6 +4,7 @@ import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
 import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
+import { splitBreakable } from "../src/graph-lab/text.ts";
 import {
   answer,
   EDGE_TYPES,
@@ -605,5 +606,40 @@ describe("graph-lab touch and overlay AskPanel lens notes", () => {
     const reachExternal = answer("reach", { idx, scene: rooted, target: null }).find((s) => s.heading?.startsWith("External"))!;
     expect(resolveSectionNote(reachExternal, true)).toBe("Hover a door to light its forward calls path.");
     expect(resolveSectionNote(reachExternal, false)).toBe("Select a door to inspect it and light its forward calls path.");
+  });
+});
+
+describe("graph-lab breakable identifier segmentation", () => {
+  // admits: algorithmic: regex delimiter-boundary branching across standalone vs multi-word inputs, consecutive underscores, leading/trailing delimiters, numeric :line preservation, and >= 16 multi-word threshold cannot be proven by TypeScript types or ast-grep.
+  test("splitBreakable segments standalone underscore, slash, and SRN-colon identifiers while preserving line numbers, edge delimiters, and short multi-word prose tokens", () => {
+    const cases: readonly (readonly [string, readonly string[]])[] = [
+      ["", [""]],
+      ["auth-broker", ["auth-broker"]],
+      ["JWT_SIGNING_PRIVATE_KEY", ["JWT_", "SIGNING_", "PRIVATE_", "KEY"]],
+      ["LEDGER_SIGNING_KEY", ["LEDGER_", "SIGNING_", "KEY"]],
+      ["WEBHOOK_HMAC_KEY", ["WEBHOOK_", "HMAC_", "KEY"]],
+      ["checkout_v2", ["checkout_", "v2"]],
+      ["edge-gateway/public", ["edge-gateway/", "public"]],
+      ["srn:secret:JWT_SIGNING_PRIVATE_KEY", ["srn:", "secret:", "JWT_", "SIGNING_", "PRIVATE_", "KEY"]],
+      ["packages/api/src/auth_key.ts:42#JWT_SIGNING_KEY", ["packages/", "api/", "src/", "auth_", "key.ts:42#JWT_", "SIGNING_", "KEY"]],
+      ["_PRIVATE", ["_PRIVATE"]],
+      ["KEY_", ["KEY_"]],
+      ["__dunder__", ["__dunder__"]],
+      ["FOO__BAR", ["FOO__", "BAR"]],
+      ["/etc/hosts", ["/etc/", "hosts"]],
+      ["https://example.com/v1/keys", ["https://", "example.com/", "v1/", "keys"]],
+      // Multi-word prose keeps short underscore/slash tokens intact while splitting long embedded identifiers.
+      ["Calls without trust_anchors or open.because", ["Calls without trust_anchors or open.because"]],
+      ["Open: Public browser storefront", ["Open: Public browser storefront"]],
+      ["auth-broker → JWT_SIGNING_PRIVATE_KEY", ["auth-broker → JWT_", "SIGNING_", "PRIVATE_", "KEY"]],
+      ["edge-gateway / edge-gateway/public", ["edge-gateway / edge-gateway/", "public"]],
+      ["Who calls or reads JWT_SIGNING_PRIVATE_KEY?", ["Who calls or reads JWT_", "SIGNING_", "PRIVATE_", "KEY?"]],
+    ];
+
+    for (const [input, expected] of cases) {
+      const actual = splitBreakable(input);
+      expect(actual).toEqual(expected);
+      expect(actual.join("")).toBe(input);
+    }
   });
 });
