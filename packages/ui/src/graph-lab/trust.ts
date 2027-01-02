@@ -409,6 +409,7 @@ export type AnchorBlastRadius = {
   readonly anchorSrn: string;
   readonly anchorNode: LabNode | null;
   readonly custodians: readonly LabNode[];
+  readonly readers: readonly LabNode[];
   readonly anchoredEdges: readonly LabEdge[];
   readonly allEdgeIds: readonly string[];
   readonly allNodeIds: readonly string[];
@@ -418,22 +419,37 @@ export type AnchorBlastRadius = {
   readonly selfForgeableEdges: readonly LabEdge[];
 };
 
+/** Returns true when a node participates as a cryptographic or probed root of trust (not an ordinary resource). */
+export function isTrustRootNode(
+  node: Pick<LabNode, "kind" | "probe" | "observed">,
+  blast: Pick<AnchorBlastRadius, "anchoredEdges">,
+): boolean {
+  if (node.kind === "secret") return true;
+  if (node.kind !== "res") return false;
+  return Boolean(node.probe?.trim()) || node.observed !== undefined || blast.anchoredEdges.length > 0;
+}
+
 export function auditAnchorBlastRadius(anchorSrn: string, idx: GraphIndex): AnchorBlastRadius {
   const custodianSrns = idx.secretCustodians.get(anchorSrn) ?? [];
   const custodians = custodianSrns.map((id) => idx.nodes.get(id)).filter((n): n is LabNode => n !== undefined);
   const anchoredEdges: LabEdge[] = [];
   const selfForgeableEdges: LabEdge[] = [];
+  const readerIds = new Set<string>();
   const visitedNodes = new Set<string>([anchorSrn]);
   const visitedEdges = new Set<string>();
   const queue: string[] = [];
 
   for (const r of idx.readsIn.get(anchorSrn) ?? []) {
     visitedEdges.add(r.id);
+    if (r.from !== anchorSrn && idx.nodes.has(r.from)) {
+      readerIds.add(r.from);
+    }
     if (!visitedNodes.has(r.from) && idx.nodes.has(r.from)) {
       visitedNodes.add(r.from);
       queue.push(r.from);
     }
   }
+  const readers = [...readerIds].toSorted().map((id) => idx.nodes.get(id)!);
 
   for (const e of idx.graph.edges) {
     if (e.type !== "calls" || !e.trustAnchors) continue;
@@ -475,6 +491,7 @@ export function auditAnchorBlastRadius(anchorSrn: string, idx: GraphIndex): Anch
     anchorSrn,
     anchorNode: idx.nodes.get(anchorSrn) ?? null,
     custodians,
+    readers,
     anchoredEdges,
     allEdgeIds: [...visitedEdges].toSorted(),
     allNodeIds: [...visitedNodes].toSorted(),
@@ -524,7 +541,7 @@ export function listTrustRoots(idx: GraphIndex): readonly TrustRootSummary[] {
   }
   for (const n of idx.graph.nodes) {
     if (n.kind === "secret") srns.add(n.id);
-    if (n.kind === "res" && (n.probe !== undefined || n.observed !== undefined)) srns.add(n.id);
+    if (n.kind === "res" && (Boolean(n.probe?.trim()) || n.observed !== undefined)) srns.add(n.id);
   }
 
   const out: TrustRootSummary[] = [];

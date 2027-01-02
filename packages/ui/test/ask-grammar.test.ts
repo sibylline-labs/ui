@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildSeamAgentPrompt } from "../src/graph-lab/agent-prompt.ts";
+import { buildNodeAgentPrompt, buildSeamAgentPrompt } from "../src/graph-lab/agent-prompt.ts";
 import { computeMenuScrollState, formatAskMenuScrollHint, formatAskMenuVisibleRange, type AskMenuItemMetric } from "../src/graph-lab/ask-lens-menu.tsx";
 import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveSectionNote } from "../src/graph-lab/ask-panel.tsx";
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
@@ -7,6 +7,7 @@ import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTi
 import { formatFilterBarScrollHint, formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
 import { formatDoorPostureSummary, reachFocus } from "../src/graph-lab/doors.ts";
 import {
+  describeAnchorBlast,
   formatForwardReachSummary,
   formatFrameBlastRadiusLabel,
   formatFrameBlastRadiusTitle,
@@ -20,7 +21,7 @@ import {
 } from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
 import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
-import { blastRadiusNodeCount } from "../src/graph-lab/trust.ts";
+import { blastRadiusNodeCount, isTrustRootNode } from "../src/graph-lab/trust.ts";
 import {
   answer,
   askText,
@@ -1691,5 +1692,162 @@ describe("graph-lab FilterBar horizontal scroll affordance state and grammar", (
     expect(computeStripScrollStep(150)).toBe(120);
     expect(computeStripScrollStep(375)).toBe(270);
     expect(computeStripScrollStep(768)).toBe(553);
+  });
+});
+
+describe("graph-lab resource blast-radius heading and reader attribution", () => {
+  // admits: algorithmic: multi-branch trust-root predicate (secret vs res with trimmed probe, observed, or anchoredEdges), set deduplication, self-loop and dangling-id exclusion, deterministic sort order, and heading/direct-attribution dispatch cannot be proven by TypeScript types or ast-grep.
+  test("isTrustRootNode, auditAnchorBlastRadius.readers, and describeAnchorBlast classify secrets, trust-root resources, plain resources, duplicate/self-loop reads, whitespace probes, and isolated resources", () => {
+    const graph = mkGraph(
+      [
+        mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"),
+        mkNode("srn:svc:checkout-api", "svc", "checkout-api"),
+        mkNode("srn:svc:auth-broker", "svc", "auth-broker"),
+        mkNode("srn:svc:ledger-worker", "svc", "ledger-worker"),
+        mkNode("srn:secret:WEBHOOK_HMAC_KEY", "secret", "WEBHOOK_HMAC_KEY"),
+        mkNode("srn:res:queue/events", "res", "queue/events"),
+        { ...mkNode("srn:res:whitespace-probe", "res", "whitespace-probe"), probe: "   " },
+        { ...mkNode("srn:res:vendor/jwks", "res", "jwks"), probe: "jwks", observed: true },
+        { ...mkNode("srn:res:vendor/observed-only", "res", "observed-only"), observed: false },
+        mkNode("srn:res:vendor/unprobed-anchor", "res", "unprobed-anchor"),
+        mkNode("srn:res:isolated-bucket", "res", "isolated-bucket"),
+      ],
+      [
+        mkEdge("e-ing-hmac", "srn:svc:webhook-ingest", "srn:secret:WEBHOOK_HMAC_KEY", "reads"),
+        // Duplicate reads edges, unsorted reader order, self-loop, and dangling source ID.
+        mkEdge("e-ing-queue-1", "srn:svc:webhook-ingest", "srn:res:queue/events", "reads"),
+        mkEdge("e-ing-queue-2", "srn:svc:webhook-ingest", "srn:res:queue/events", "reads"),
+        mkEdge("e-co-queue", "srn:svc:checkout-api", "srn:res:queue/events", "reads"),
+        mkEdge("e-self-queue", "srn:res:queue/events", "srn:res:queue/events", "reads"),
+        mkEdge("e-dangling-queue", "srn:svc:deleted", "srn:res:queue/events", "reads"),
+        mkEdge("e-ing-auth", "srn:svc:webhook-ingest", "srn:svc:auth-broker", "calls", "service-binding"),
+        mkEdge("e-co-ledger", "srn:svc:checkout-api", "srn:svc:ledger-worker", "calls", "queue"),
+        mkEdge("e-auth-jwks", "srn:svc:auth-broker", "srn:res:vendor/jwks", "reads"),
+        {
+          ...mkEdge("e-anchored-unprobed", "srn:svc:auth-broker", "srn:svc:ledger-worker", "calls", "https"),
+          trustAnchors: { srn: "srn:res:vendor/unprobed-anchor" },
+        },
+      ],
+    );
+    const idx = indexGraph(graph);
+
+    // 1. Secret: always trust root, keeps Custodians (reads) and secretCustodians.
+    const secretNode = idx.nodes.get("srn:secret:WEBHOOK_HMAC_KEY")!;
+    const secretBlast = auditAnchorBlastRadius(secretNode.id, idx);
+    expect(isTrustRootNode(secretNode, secretBlast)).toBe(true);
+    expect(secretBlast.custodians.map((n) => n.id)).toEqual(["srn:svc:webhook-ingest"]);
+    expect(secretBlast.readers.map((n) => n.id)).toEqual(["srn:svc:webhook-ingest"]);
+    expect(describeAnchorBlast(secretNode, secretBlast)).toEqual({
+      heading: "Root-of-trust blast radius",
+      isTrustRoot: true,
+      directHeading: "Custodians (reads)",
+      directNodes: secretBlast.custodians,
+    });
+
+    // 2. Plain resource: not a trust root; readers deduplicated, sorted by ID, excluding self-loop and dangling ID.
+    const queueNode = idx.nodes.get("srn:res:queue/events")!;
+    const queueBlast = auditAnchorBlastRadius(queueNode.id, idx);
+    expect(isTrustRootNode(queueNode, queueBlast)).toBe(false);
+    expect(queueBlast.custodians).toEqual([]);
+    expect(queueBlast.readers.map((n) => n.id)).toEqual(["srn:svc:checkout-api", "srn:svc:webhook-ingest"]);
+    expect(describeAnchorBlast(queueNode, queueBlast)).toEqual({
+      heading: "Resource blast radius",
+      isTrustRoot: false,
+      directHeading: "Readers (reads)",
+      directNodes: queueBlast.readers,
+    });
+
+    // 3. Whitespace-only probe does not promote a plain resource into a trust root.
+    const wsProbeNode = idx.nodes.get("srn:res:whitespace-probe")!;
+    const wsProbeBlast = auditAnchorBlastRadius(wsProbeNode.id, idx);
+    expect(isTrustRootNode(wsProbeNode, wsProbeBlast)).toBe(false);
+    expect(describeAnchorBlast(wsProbeNode, wsProbeBlast)?.heading).toBe("Resource blast radius");
+
+    // 4. Probed, observed-only, and trustAnchors-referenced resources are trust roots with Readers (reads) attribution.
+    for (const [srn, expectedReaders] of [
+      ["srn:res:vendor/jwks", ["srn:svc:auth-broker"]],
+      ["srn:res:vendor/observed-only", []],
+      ["srn:res:vendor/unprobed-anchor", []],
+    ] as const) {
+      const node = idx.nodes.get(srn)!;
+      const blast = auditAnchorBlastRadius(srn, idx);
+      expect(isTrustRootNode(node, blast)).toBe(true);
+      expect(blast.readers.map((n) => n.id)).toEqual([...expectedReaders]);
+      expect(describeAnchorBlast(node, blast)).toEqual({
+        heading: "Root-of-trust blast radius",
+        isTrustRoot: true,
+        directHeading: "Readers (reads)",
+        directNodes: blast.readers,
+      });
+    }
+
+    // 5. Non-secret / non-res kinds fail closed to false / null.
+    const svcNode = idx.nodes.get("srn:svc:webhook-ingest")!;
+    const svcBlast = auditAnchorBlastRadius(svcNode.id, idx);
+    expect(isTrustRootNode(svcNode, svcBlast)).toBe(false);
+    expect(describeAnchorBlast(svcNode, svcBlast)).toBeNull();
+  });
+
+  // admits: integration: real indexGraph + auditAnchorBlastRadius + buildNodeAgentPrompt pipeline verifies YAML heading and reader attribution parity with Node Inspector across secret, trust-root res, plain res, and isolated res nodes.
+  test("buildNodeAgentPrompt emits resource_blast_radius with readers for plain resources, trust_root_blast_radius for secrets and trust-root resources, and omits blast block for isolated plain resources", () => {
+    const graph = mkGraph(
+      [
+        mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"),
+        mkNode("srn:svc:auth-broker", "svc", "auth-broker"),
+        mkNode("srn:secret:WEBHOOK_HMAC_KEY", "secret", "WEBHOOK_HMAC_KEY"),
+        mkNode("srn:res:queue/events", "res", "queue/events"),
+        { ...mkNode("srn:res:vendor/jwks", "res", "jwks"), probe: "jwks", observed: true },
+        mkNode("srn:res:isolated-bucket", "res", "isolated-bucket"),
+      ],
+      [
+        mkEdge("e-ing-hmac", "srn:svc:webhook-ingest", "srn:secret:WEBHOOK_HMAC_KEY", "reads"),
+        mkEdge("e-ing-queue", "srn:svc:webhook-ingest", "srn:res:queue/events", "reads"),
+        mkEdge("e-ing-auth", "srn:svc:webhook-ingest", "srn:svc:auth-broker", "calls", "service-binding"),
+        mkEdge("e-auth-jwks", "srn:svc:auth-broker", "srn:res:vendor/jwks", "reads"),
+      ],
+    );
+    const idx = indexGraph(graph);
+
+    const plainPrompt = buildNodeAgentPrompt({
+      node: idx.nodes.get("srn:res:queue/events")!,
+      idx,
+      includeNeighbors: false,
+      githubOwner: null,
+    }).text;
+    expect(plainPrompt).toContain("  resource_blast_radius:");
+    expect(plainPrompt).toContain('    readers: ["srn:svc:webhook-ingest"]');
+    expect(plainPrompt).not.toContain("trust_root_blast_radius:");
+    expect(plainPrompt).not.toContain("estate_held_secret:");
+    expect(plainPrompt).not.toContain("custodians:");
+
+    const trustRootResPrompt = buildNodeAgentPrompt({
+      node: idx.nodes.get("srn:res:vendor/jwks")!,
+      idx,
+      includeNeighbors: false,
+      githubOwner: null,
+    }).text;
+    expect(trustRootResPrompt).toContain("  trust_root_blast_radius:");
+    expect(trustRootResPrompt).toContain('    readers: ["srn:svc:auth-broker"]');
+    expect(trustRootResPrompt).toContain("    anchored_edges: 0");
+    expect(trustRootResPrompt).not.toContain("estate_held_secret:");
+
+    const secretPrompt = buildNodeAgentPrompt({
+      node: idx.nodes.get("srn:secret:WEBHOOK_HMAC_KEY")!,
+      idx,
+      includeNeighbors: false,
+      githubOwner: null,
+    }).text;
+    expect(secretPrompt).toContain("  trust_root_blast_radius:");
+    expect(secretPrompt).toContain("    estate_held_secret: true");
+    expect(secretPrompt).toContain('    custodians: ["srn:svc:webhook-ingest"]');
+
+    const isolatedPrompt = buildNodeAgentPrompt({
+      node: idx.nodes.get("srn:res:isolated-bucket")!,
+      idx,
+      includeNeighbors: false,
+      githubOwner: null,
+    }).text;
+    expect(isolatedPrompt).not.toContain("resource_blast_radius:");
+    expect(isolatedPrompt).not.toContain("trust_root_blast_radius:");
   });
 });

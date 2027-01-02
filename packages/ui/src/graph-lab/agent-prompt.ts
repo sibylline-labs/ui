@@ -6,7 +6,13 @@
 import { type LabEdge, type LabNode, resolveSiteHref } from "./model.ts";
 import type { GraphIndex } from "./scene.ts";
 import { declarationsOf, pragmaGap } from "./seam-inspector.ts";
-import { auditAnchorBlastRadius, evaluateTrustPosture, resolvePrincipalChip, seamCustodyReads } from "./trust.ts";
+import {
+  auditAnchorBlastRadius,
+  evaluateTrustPosture,
+  isTrustRootNode,
+  resolvePrincipalChip,
+  seamCustodyReads,
+} from "./trust.ts";
 
 export type PromptResult = {
   readonly text: string;
@@ -93,12 +99,26 @@ export function buildNodeAgentPrompt(opts: {
 
   if (node.kind === "secret" || node.kind === "res") {
     const blast = auditAnchorBlastRadius(node.id, idx);
-    lines.push("  trust_root_blast_radius:");
-    lines.push(`    estate_held_secret: ${blast.isEstateHeld}`);
-    lines.push(`    custodians: [${blast.custodians.map((c) => yamlString(c.id)).join(", ")}]`);
-    lines.push(`    anchored_edges: ${blast.anchoredEdges.length}`);
-    lines.push(`    impacted_doors: [${blast.doors.map((d) => yamlString(d.id)).join(", ")}]`);
-    lines.push(`    impacted_services: [${blast.services.map((s) => yamlString(s.id)).join(", ")}]`);
+    const isTrustRoot = isTrustRootNode(node, blast);
+    const hasBlast =
+      isTrustRoot ||
+      blast.readers.length > 0 ||
+      blast.doors.length > 0 ||
+      blast.services.length > 0;
+    if (hasBlast) {
+      lines.push(isTrustRoot ? "  trust_root_blast_radius:" : "  resource_blast_radius:");
+      if (node.kind === "secret") {
+        lines.push(`    estate_held_secret: ${blast.isEstateHeld}`);
+        lines.push(`    custodians: [${blast.custodians.map((c) => yamlString(c.id)).join(", ")}]`);
+      } else {
+        lines.push(`    readers: [${blast.readers.map((r) => yamlString(r.id)).join(", ")}]`);
+      }
+      if (isTrustRoot) {
+        lines.push(`    anchored_edges: ${blast.anchoredEdges.length}`);
+      }
+      lines.push(`    impacted_doors: [${blast.doors.map((d) => yamlString(d.id)).join(", ")}]`);
+      lines.push(`    impacted_services: [${blast.services.map((s) => yamlString(s.id)).join(", ")}]`);
+    }
   }
   lines.push(...formatDeclsYaml(decls, githubOwner));
 
