@@ -198,6 +198,7 @@ function InspectorPane({
       githubOwner={githubOwner}
       onClose={() => {
         lab.setHoverEdge(null);
+        lab.preserveReachTarget(null);
         onSearch({ sel: undefined });
       }}
       onSelect={lab.revealNode}
@@ -211,8 +212,14 @@ function InspectorPane({
         lab.setHoverRow(null);
         onSearch({ ask: "path", sel: id });
       }}
-      onUnfold={(id) => onSearch({ open: [...lab.open, id], sel: undefined })}
-      onFold={(id) => onSearch({ open: [...lab.open].filter((o) => o !== id), sel: undefined })}
+      onUnfold={(id) => {
+        lab.preserveReachTarget(null);
+        onSearch({ open: [...lab.open, id], sel: undefined });
+      }}
+      onFold={(id) => {
+        lab.preserveReachTarget(null);
+        onSearch({ open: [...lab.open].filter((o) => o !== id), sel: undefined });
+      }}
       foldOfMember={lab.foldOfMember}
       renderNodeHeaderActions={renderNodeHeaderActions}
       renderNodeAgentPrompt={renderNodeAgentPrompt}
@@ -280,13 +287,24 @@ export function GraphLab({
       return;
     }
     if (r.selectEdge !== undefined) {
+      lab.preserveReachTarget(null);
       onSearch({ sel: r.selectEdge });
       lab.setPinned(r.id);
       lab.focusNodes([...r.nodes, ...(r.lost ?? [])]);
       setMobileAsk(false);
       return;
     }
-    if (r.select !== undefined) onSearch({ sel: r.select });
+    if (r.select !== undefined) {
+      lab.preserveReachTarget(r.select);
+      onSearch({ sel: r.select });
+    }
+    if (r.id.startsWith("reach-pick:")) {
+      lab.setPinned(null);
+      lab.setHoverRow(null);
+      lab.focusNodes([...r.nodes, ...(r.lost ?? [])]);
+      setMobileAsk(false);
+      return;
+    }
     const nextPinned = lab.pinned === r.id ? null : r.id;
     lab.setPinned(nextPinned);
     if (nextPinned !== null) lab.focusNodes([...r.nodes, ...(r.lost ?? [])]);
