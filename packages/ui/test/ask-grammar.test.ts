@@ -7,7 +7,7 @@ import { formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
 import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
 import { formatMenuVisibleRange } from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
-import { splitBreakable } from "../src/graph-lab/text.ts";
+import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
 import {
   answer,
   EDGE_TYPES,
@@ -915,5 +915,107 @@ describe("graph-lab JumpResultsMenu scroll affordance state and grammar", () => 
     expect(clippedTopOnly.canScrollDown).toBe(false);
     expect(clippedTopOnly.aboveCount).toBe(0);
     expect(formatJumpMenuScrollHint(clippedTopOnly)).toBe("Scroll up");
+  });
+});
+
+describe("graph-lab door owner prefix formatting", () => {
+  // admits: algorithmic: string-branching logic across slash segment-boundary detection, case-insensitive prefix dedup, self-owned fallback, and whitespace trimming in ownedName cannot be proven by TypeScript types or ast-grep.
+  test("ownedName formats owner-qualified node labels without duplicating prefixes across prefixed, bare, multi-segment, boundary-adjacent, case-variant, self-owned, and empty-owner inputs", () => {
+    const cases: readonly (readonly [{ readonly owner: string; readonly name: string }, string])[] = [
+      [{ owner: "audit-sink", name: "audit-sink/ingest" }, "audit-sink/ingest"],
+      [{ owner: "edge-gateway", name: "edge-gateway/public" }, "edge-gateway/public"],
+      [{ owner: "checkout-api", name: "checkout-api/orders" }, "checkout-api/orders"],
+      [{ owner: "auth-broker", name: "jwks" }, "auth-broker/jwks"],
+      [{ owner: "webhook-ingest", name: "billing-hook" }, "webhook-ingest/billing-hook"],
+      [{ owner: "audit-sink", name: "audit-sink/v2/ingest" }, "audit-sink/v2/ingest"],
+      // Substring owner match without a `/` boundary must still qualify with the owner.
+      [{ owner: "audit", name: "audit-sink/ingest" }, "audit/audit-sink/ingest"],
+      // Case-insensitive prefix match preserves the original casing of `name`.
+      [{ owner: "Audit-Sink", name: "audit-sink/ingest" }, "audit-sink/ingest"],
+      [{ owner: "audit-sink", name: "Audit-Sink/Ingest" }, "Audit-Sink/Ingest"],
+      // Self-owned fallback (`owner: n.owner ?? n.name`) and blank fields never emit `x/x`, `/x`, or `x/`.
+      [{ owner: "audit-sink", name: "audit-sink" }, "audit-sink"],
+      [{ owner: "Audit-Sink", name: "audit-sink" }, "audit-sink"],
+      [{ owner: "", name: "ingest" }, "ingest"],
+      [{ owner: "   ", name: "audit-sink/ingest" }, "audit-sink/ingest"],
+      [{ owner: "audit-sink", name: "" }, "audit-sink"],
+      [{ owner: " audit-sink ", name: " ingest " }, "audit-sink/ingest"],
+    ];
+
+    for (const [node, expected] of cases) {
+      expect(ownedName(node)).toBe(expected);
+    }
+  });
+
+  // admits: integration: real indexGraph + walk + sceneOf + answer pipeline across Custody (secretsLens), Surface (surface), and Reach (doorReach) verifies door formatting across both already-prefixed and bare door names.
+  test("secretsLens, surface, and doorReach format both prefixed and unprefixed doors without duplicating owner prefixes", () => {
+    const graph = mkGraph(
+      [
+        { ...mkNode("srn:door:edge-gateway/public", "door", "edge-gateway/public"), owner: "edge-gateway", exposure: "public" },
+        { ...mkNode("srn:door:auth-broker/jwks", "door", "jwks"), owner: "auth-broker", exposure: "public" },
+        { ...mkNode("srn:door:webhook-ingest/billing", "door", "billing-hook"), owner: "webhook-ingest", exposure: "webhook" },
+        { ...mkNode("srn:door:checkout-api/orders", "door", "checkout-api/orders"), owner: "checkout-api", exposure: "binding" },
+        { ...mkNode("srn:door:audit-sink/ingest", "door", "audit-sink/ingest"), owner: "audit-sink", exposure: "queue" },
+        { ...mkNode("srn:svc:edge-gateway", "svc", "edge-gateway"), owner: "platform" },
+        { ...mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"), owner: "platform" },
+        { ...mkNode("srn:svc:auth-broker", "svc", "auth-broker"), owner: "identity" },
+        { ...mkNode("srn:svc:catalog-api", "svc", "catalog-api"), owner: "commerce" },
+        { ...mkNode("srn:svc:checkout-api", "svc", "checkout-api"), owner: "commerce" },
+        { ...mkNode("srn:svc:audit-sink", "svc", "audit-sink"), owner: "security" },
+        { ...mkNode("srn:secret:LEDGER_SIGNING_KEY", "secret", "LEDGER_SIGNING_KEY"), owner: "finance" },
+        { ...mkNode("srn:secret:JWKS_SIGNING_KEY", "secret", "JWKS_SIGNING_KEY"), owner: "identity" },
+      ],
+      [
+        mkEdge("e-pub-gw", "srn:door:edge-gateway/public", "srn:svc:edge-gateway", "calls", "https"),
+        mkEdge("e-pub-co", "srn:door:edge-gateway/public", "srn:svc:checkout-api", "calls", "https"),
+        mkEdge("e-jwks-auth", "srn:door:auth-broker/jwks", "srn:svc:auth-broker", "calls", "https"),
+        mkEdge("e-bill-ing", "srn:door:webhook-ingest/billing", "srn:svc:webhook-ingest", "calls", "https"),
+        mkEdge("e-ing-auth", "srn:svc:webhook-ingest", "srn:svc:auth-broker", "calls", "service-binding"),
+        mkEdge("e-auth-co", "srn:svc:auth-broker", "srn:svc:checkout-api", "calls", "service-binding"),
+        mkEdge("e-co-orders", "srn:svc:checkout-api", "srn:door:checkout-api/orders", "calls", "service-binding"),
+        mkEdge("e-cat-audit", "srn:svc:catalog-api", "srn:door:audit-sink/ingest", "calls", "queue"),
+        mkEdge("e-cat-key", "srn:svc:catalog-api", "srn:secret:LEDGER_SIGNING_KEY", "reads"),
+        mkEdge("e-jwks-key", "srn:door:auth-broker/jwks", "srn:secret:JWKS_SIGNING_KEY", "reads"),
+      ],
+    );
+    const idx = indexGraph(graph);
+    const allKinds = new Set<NodeKind>(["svc", "door", "secret"]);
+    const allTypes = new Set<EdgeType>(EDGE_TYPES);
+    const unrooted = sceneOf(idx, walk(idx, { root: null, dir: "out", depth: 0, kinds: allKinds, types: allTypes })!, false, new Set());
+    const rootedCheckout = sceneOf(
+      idx,
+      walk(idx, { root: "srn:svc:checkout-api", dir: "both", depth: 4, kinds: allKinds, types: allTypes })!,
+      false,
+      new Set(),
+    );
+
+    // Custody lens: already-prefixed door avoids duplication; bare door keeps owner qualification.
+    const secretRows = new Map(answer("secrets", { idx, scene: unrooted, target: null }).flatMap((s) => s.rows).map((r) => [r.id, r]));
+    expect(secretRows.get("secret:srn:secret:LEDGER_SIGNING_KEY")?.detail).toBe(
+      "held by catalog-api · reaches catalog-api, audit-sink/ingest",
+    );
+    expect(secretRows.get("secret:srn:secret:JWKS_SIGNING_KEY")?.detail).toBe(
+      "held by jwks · reaches auth-broker, checkout-api, auth-broker/jwks and 1 more",
+    );
+
+    // Surface lens: every door formats as compact `owner/name` with zero duplicated owner prefixes.
+    const surfaceRows = answer("surface", { idx, scene: unrooted, target: null }).flatMap((s) => s.rows);
+    expect(surfaceRows.map((r) => r.text)).toEqual([
+      "auth-broker/jwks",
+      "edge-gateway/public",
+      "webhook-ingest/billing-hook",
+      "checkout-api/orders",
+      "audit-sink/ingest",
+    ]);
+
+    // Reach lens: external doors reaching checkout-api format consistently with zero duplicated prefixes.
+    const reachDoorRows = answer("reach", { idx, scene: rootedCheckout, target: null })
+      .flatMap((s) => s.rows)
+      .filter((r) => r.id.startsWith("reach:srn:"));
+    expect(reachDoorRows.map((r) => r.text)).toEqual([
+      "edge-gateway/public",
+      "auth-broker/jwks",
+      "webhook-ingest/billing-hook",
+    ]);
   });
 });

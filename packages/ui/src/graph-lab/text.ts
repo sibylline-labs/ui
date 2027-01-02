@@ -1,10 +1,26 @@
 /** Small sentence and identifier helpers shared by the graph lab. Pure. */
+import type { LabNode } from "./model.ts";
 import type { GraphIndex } from "./scene.ts";
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const nameOf = (idx: GraphIndex, id: string) => idx.nodes.get(id)?.name ?? id;
 export const list = (names: readonly string[], max = 4) =>
   names.length <= max ? names.join(", ") : `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
+
+/**
+ * Formats a node label qualified by its owner (`owner/name`), avoiding a duplicated prefix
+ * when `name` already starts with `owner/` (case-insensitively on the `/` boundary), equals
+ * `owner`, or when `owner` is blank.
+ */
+export function ownedName(node: Pick<LabNode, "owner" | "name">): string {
+  const owner = node.owner.trim();
+  const name = node.name.trim();
+  if (owner === "" || name === "") return name || owner;
+  const lowerName = name.toLowerCase();
+  const lowerOwner = owner.toLowerCase();
+  if (lowerName === lowerOwner || lowerName.startsWith(`${lowerOwner}/`)) return name;
+  return `${owner}/${name}`;
+}
 
 const BREAK_DELIMITER_RE = /(?<=[^\s_/:])([_]+|:\/+|\/+|:(?=[^\d\s_/:]))(?=[^\s_/:])/g;
 const MULTI_WORD_TOKEN_MIN = 16;

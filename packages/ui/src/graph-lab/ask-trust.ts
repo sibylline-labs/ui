@@ -4,7 +4,7 @@
 import { buildPragmaFixPrompt } from "./agent-prompt.ts";
 import type { AskContext, Row, Section, Tone } from "./ask.ts";
 import { declarationsOf, pragmaGap } from "./seam-inspector.ts";
-import { list, nameOf, plural } from "./text.ts";
+import { list, nameOf, ownedName, plural } from "./text.ts";
 import {
   auditAnchorBlastRadius,
   evaluateTrustPosture,
@@ -125,7 +125,7 @@ export function secretsLens(ctx: AskContext): Section[] {
     .map((s) => {
       const blast = auditAnchorBlastRadius(s.id, idx);
       const custodianNames = blast.custodians.map((c) => c.name);
-      const reachedNames = [...blast.services.map((n) => n.name), ...blast.doors.map((d) => `${d.owner}/${d.name}`)];
+      const reachedNames = [...blast.services.map((n) => n.name), ...blast.doors.map((d) => ownedName(d))];
       const selfForge = blast.selfForgeableEdges.length > 0;
       const shared = blast.custodians.length > 1;
       return {
