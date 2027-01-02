@@ -494,7 +494,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
         await press("Lift the cover").click();
         await press("Save ticket").click();
         await press("Pay").click();
-        await page.getByText("Payment refused").first().waitFor();
+        await page.locator("[data-slot=toast]").getByText("Payment refused").waitFor();
         await look("armed-and-toasts");
         expect(states).toEqual({});
         await close(page);
@@ -552,10 +552,10 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await refunds.getByRole("checkbox", { name: "Select Leeds to York" }).focus();
     const top = (await refunds.boundingBox())?.y;
     await page.keyboard.press("Space");
-    expect([await all.getAttribute("aria-checked"), await page.getByText("1 selected").isVisible(), (await refunds.boundingBox())?.y]).toEqual(["mixed", true, top]);
+    expect([await all.getAttribute("aria-checked"), await part.getByText("1 selected").isVisible(), (await refunds.boundingBox())?.y]).toEqual(["mixed", true, top]);
     await all.click();
     await part.getByRole("button", { name: "Refund", exact: true }).click();
-    await page.getByText("Refund 4?").waitFor();
+    await page.locator("[data-slot=toast]").getByText("Refund 4?").waitFor();
     await part.getByRole("button", { name: "Clear selection" }).click();
     expect(await all.getAttribute("aria-checked")).toBe("false");
 
@@ -744,6 +744,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   test.concurrent("pins and use outlive a reload, a reset clears them, and a command is copied", async () => {
     const page = await open("desktop");
     const palette = page.getByRole("dialog", { name: "Command palette" });
+    const specimen = page.locator("[data-specimen=command-palette]");
     const groups = async () => {
       await page.keyboard.press("ControlOrMeta+k");
       await palette.waitFor();
@@ -758,7 +759,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await page.keyboard.press("Enter");
     await palette.getByText("Working…").waitFor();
     await palette.waitFor({ state: "hidden" });
-    await page.getByText("No delays").waitFor();
+    await specimen.getByText("No delays").waitFor();
 
     await page.reload({ waitUntil: "networkidle" });
     await waitForHydration(page);
@@ -783,20 +784,21 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   test.concurrent("what is in focus comes first, Shift+Enter does the other thing, and a failure keeps the palette open", async () => {
     const page = await open("desktop");
     const palette = page.getByRole("dialog", { name: "Command palette" });
+    const specimen = page.locator("[data-specimen=command-palette]");
     const look = page.getByRole("switch", { name: "Look at a booking" });
     await look.click();
     await page.keyboard.press("ControlOrMeta+k");
     expect((await palette.getByRole("group").first().innerText()).split("\n").slice(0, 2)).toEqual(["Focused: Edinburgh to York", "Refund this booking"]);
     expect(await palette.getByText("Edinburgh to York", { exact: true }).isVisible()).toBe(true);
     await page.keyboard.press("Shift+Enter");
-    await page.getByText("Refunded, and kept the seat").waitFor();
+    await specimen.getByText("Refunded, and kept the seat").waitFor();
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.press("Enter");
-    await page.getByText("Refunded Edinburgh to York").waitFor();
+    await specimen.getByText("Refunded Edinburgh to York").waitFor();
     for (const [name, outcome] of [["send", "Sent the receipt"], ["keep the seat", "Refunded, and kept the seat"], ["run", "Refunded Edinburgh to York"]] as const) {
       await page.keyboard.press("ControlOrMeta+k");
       await act(page, name);
-      await page.getByText(outcome).waitFor();
+      await specimen.getByText(outcome).waitFor();
       await palette.waitFor({ state: "hidden" });
     }
     await look.click();
@@ -817,7 +819,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await palette.getByText("Working…").waitFor();
     await page.keyboard.press("Escape");
     await page.keyboard.type("skin");
-    await page.getByText("No delays").waitFor();
+    await specimen.getByText("No delays").waitFor();
     expect(await palette.getByRole("combobox").inputValue()).toBe("skin");
     await close(page);
   }, SLOW);
@@ -897,7 +899,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await from.press("Enter");
     expect(await from.inputValue()).toBe("London Euston (EUS)");
     await from.fill("zzz");
-    await page.getByText("No station matches").waitFor();
+    await page.locator('[data-slot="combobox-empty"]', { hasText: "No station matches" }).waitFor();
     await from.press("Escape");
     await from.blur();
     expect(await from.inputValue()).toBe("London Euston (EUS)");
@@ -1244,8 +1246,8 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await settle(page);
 
     // Header total reconciles with per-estate counts + boundary nodes (storefront 6 + platform 18 + 6 boundary = 30).
-    await page.getByText(/30 nodes \(6 boundary\)/).waitFor({ state: "visible" });
-    await page.getByText("+6 boundary nodes").waitFor({ state: "visible" });
+    await page.locator("[data-slot=lab-telemetry]").getByText(/30 nodes \(6 boundary\)/).waitFor({ state: "visible" });
+    await page.locator("li", { hasText: "+6 boundary nodes" }).waitFor({ state: "visible" });
 
     // Opening zoom stays legible (>= 65%) rather than shrinking to ~48%.
     const zoomText = await page.locator("button[aria-label='Zoom out'] + span").innerText();

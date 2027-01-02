@@ -414,7 +414,7 @@ describe.skipIf(browser === undefined)("Button pending and RadioGroup in Chrome"
     await settle(page);
     expect(await planGroup.getAttribute("aria-invalid")).toBe("true");
     expect(await planGroup.getAttribute("data-invalid")).toBe("");
-    expect(await page.getByText("Choose a pass before continuing.").isVisible()).toBe(true);
+    expect(await page.locator('[data-slot="field-error"]', { hasText: "Choose a pass before continuing." }).isVisible()).toBe(true);
     expect(await auditAllSkins(page)).toEqual({});
 
     // Clicking the description text of a row selects that radio and clears the error on submit.

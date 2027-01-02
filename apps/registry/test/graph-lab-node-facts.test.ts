@@ -286,7 +286,7 @@ describe.skipIf(browser === undefined)("GraphLab NodeFacts <dl> HTML5 compliance
     await page.getByRole("button", { name: "Close the inspector (Esc)" }).click();
     await inspector.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Keyboard shortcuts" }).click();
-    await page.getByText("Jump to node or root").waitFor({ state: "visible" });
+    await page.locator("dl dt", { hasText: "Jump to node or root" }).waitFor({ state: "visible" });
     await settle(page);
     expect(await readDefinitionListViolations(page)).toEqual({ dlCount: 1, violations: [] });
     expect(await checkPage(page, CORNERS)).toEqual([]);
