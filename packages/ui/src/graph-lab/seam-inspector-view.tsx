@@ -16,19 +16,30 @@ import { cn } from "../cn.ts";
 import { Button } from "../components/button.tsx";
 import { buildPragmaFixPrompt, buildSeamAgentPrompt } from "./agent-prompt.ts";
 import { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx";
-import type { LabEdge, LabNode } from "./model.ts";
+import type { LabEdge, LabNode, LabOpenReason } from "./model.ts";
 import { KIND_ICON, KIND_TEXT, TYPE_TEXT } from "./palette.ts";
 import { CopyId, GraphChip, useClipboardCopy } from "./primitives.tsx";
 import { asLabel, type GraphIndex, KIND_WORD, TYPE_WORD } from "./scene.ts";
 import { declarationsOf, ownerOf, pragmaGap, resolveGuards, resolveWireEnvelope } from "./seam-inspector.ts";
 import { plural } from "./text.ts";
-import { evaluateTrustPosture, seamCustodyReads, type SeamCustodyReadRow } from "./trust.ts";
+import {
+  evaluateTrustPosture,
+  resolveEffectiveOpen,
+  seamCustodyReads,
+  type SeamCustodyReadRow,
+  type TrustPostureResult,
+} from "./trust.ts";
 import { OpenBecauseBadge, PrincipalChips, TrustFormulaTree, TrustPostureBadge } from "./trust-posture.tsx";
 
 export function formatCustodyReadsHeader(totalCount: number, secretCount: number): string {
   return secretCount > 0
     ? `Reads custody & config · ${totalCount} (${plural(secretCount, "secret")})`
     : `Reads custody & config · ${totalCount}`;
+}
+
+/** Suppresses the plain-text summary when `OpenBecauseBadge` already renders the same `open.because` copy. */
+export function shouldShowPostureSummary(posture: TrustPostureResult, effectiveOpen: LabOpenReason | undefined): boolean {
+  return !(posture.status === "open-justified" && effectiveOpen !== undefined);
 }
 
 export type SeamInspectorViewProps = {
@@ -196,7 +207,7 @@ export function SeamInspectorView({ idx, seam, githubOwner, onSelect, onFocusNod
   const agentPrompt = useMemo(() => buildSeamAgentPrompt({ edge: seam, idx, githubOwner }), [githubOwner, idx, seam]);
   const pragmaFixPrompt = useMemo(() => (missing.length > 0 ? buildPragmaFixPrompt(seam, idx, githubOwner) : null), [githubOwner, idx, missing.length, seam]);
 
-  const effectiveOpen = seam.open ?? (fromNode?.kind === "door" ? fromNode.open : undefined);
+  const effectiveOpen = resolveEffectiveOpen(seam, fromNode);
 
   return (
     <div className="px-4 pt-3 pb-6">
@@ -248,7 +259,7 @@ export function SeamInspectorView({ idx, seam, githubOwner, onSelect, onFocusNod
           <Heading>Trust posture & anchors</Heading>
           <div className="space-y-2">
             <TrustPostureBadge posture={posture} />
-            <p className="text-micro text-ink-2">{posture.summary}</p>
+            {shouldShowPostureSummary(posture, effectiveOpen) && <p className="text-micro text-ink-2">{posture.summary}</p>}
             {effectiveOpen && <OpenBecauseBadge open={effectiveOpen} />}
             {seam.trustAnchors && (
               <TrustFormulaTree
