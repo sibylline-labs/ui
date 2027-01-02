@@ -272,7 +272,7 @@ function RowItem({
           }
         }}
         className={cn(
-          "group/row flex items-stretch rounded-md transition-colors duration-150",
+          "grid grid-cols-[minmax(0,1fr)_auto] rounded-md transition-colors duration-150",
           on ? "bg-ink/6 ring-1 ring-accent/50" : "hover:bg-ink/4 focus-within:bg-ink/4",
         )}
       >
@@ -280,8 +280,9 @@ function RowItem({
           type="button"
           onClick={() => onRow(row)}
           className={cn(
-            "min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left",
-            hasNodes && (on ? "rounded-r-none" : "group-hover/row:rounded-r-none group-focus-within/row:rounded-r-none"),
+            "peer/trigger col-start-1 row-start-1 min-w-0 cursor-pointer rounded-md px-2 text-left",
+            row.action ? "pt-1.5 pb-1" : "py-1.5",
+            hasNodes && (on ? "rounded-r-none" : "hover:rounded-r-none focus:rounded-r-none focus-visible:rounded-r-none"),
           )}
         >
           <div className="flex items-baseline gap-2 text-ui">
@@ -305,26 +306,30 @@ function RowItem({
             title="Frame on canvas"
             onClick={() => onFrame(row)}
             className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-r-md text-ink-3 transition-colors duration-150 hover:bg-ink/6 hover:text-accent",
+              "col-start-2 row-start-1 flex shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-r-md text-ink-3 transition-colors duration-150 hover:bg-ink/6 hover:text-accent",
+              row.action && "row-span-2",
               on
                 ? "w-7 border-l border-accent/25 opacity-100"
-                : "w-0 border-l-0 border-transparent opacity-0 group-hover/row:w-7 group-hover/row:border-l group-hover/row:border-hairline group-hover/row:opacity-100 group-focus-within/row:w-7 group-focus-within/row:border-l group-focus-within/row:border-hairline group-focus-within/row:opacity-100 focus-visible:w-7 focus-visible:border-l focus-visible:border-hairline focus-visible:opacity-100",
+                : "w-0 border-l-0 border-transparent opacity-0 peer-hover/trigger:w-7 peer-hover/trigger:border-l peer-hover/trigger:border-hairline peer-hover/trigger:opacity-100 peer-focus/trigger:w-7 peer-focus/trigger:border-l peer-focus/trigger:border-hairline peer-focus/trigger:opacity-100 hover:w-7 hover:border-l hover:border-hairline hover:opacity-100 focus:w-7 focus:border-l focus:border-hairline focus:opacity-100 focus-visible:w-7 focus-visible:border-l focus-visible:border-hairline focus-visible:opacity-100",
             )}
           >
             <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
           </button>
         )}
+        {row.action && (
+          <div className="col-start-1 row-start-2 pt-0.5 pr-2 pb-1.5 pl-6">
+            <button
+              type="button"
+              data-slot="ask-action"
+              onClick={() => copy(row.action?.text ?? "")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-hairline-strong bg-panel px-2 py-0.5 text-micro text-ink-2 transition-colors hover:border-accent/60 hover:text-ink"
+            >
+              {copied ? <Check className="size-3 text-ok" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
+              {copied ? "Copied" : row.action.label}
+            </button>
+          </div>
+        )}
       </div>
-      {row.action && (
-        <button
-          type="button"
-          onClick={() => copy(row.action?.text ?? "")}
-          className="mt-0.5 mb-1 ml-6 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-hairline-strong bg-panel px-2 py-0.5 text-micro text-ink-2 transition-colors hover:border-accent/60 hover:text-ink"
-        >
-          {copied ? <Check className="size-3 text-ok" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
-          {copied ? "Copied" : row.action.label}
-        </button>
-      )}
     </li>
   );
 }
