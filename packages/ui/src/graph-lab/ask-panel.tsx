@@ -152,7 +152,7 @@ export function AskPanel(props: AskPanelProps) {
         )}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3" onMouseLeave={() => props.onHover(null)}>
+      <div key={props.question} data-slot="ask-list" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3" onMouseLeave={() => props.onHover(null)}>
         {props.sections.map((s) => {
           const sectionKey = s.heading ?? s.rows[0]?.id ?? s.note ?? "section";
           return (
