@@ -55,7 +55,11 @@ function buildCounts(idx: GraphIndex, wide: Reach | null) {
   return { node, seam };
 }
 
-function computeHighlight(scene: Scene | null, active: Row | null, hoverEdge: string | null): Highlight {
+export function hoverEdgeScopeKey(askScopeKey: string, selNode: string | null, selEdge: string | null, folding: boolean): string {
+  return `${askScopeKey}|${selNode ?? ""}|${selEdge ?? ""}|${folding ? "1" : "0"}`;
+}
+
+export function computeHighlight(scene: Scene | null, active: Row | null, hoverEdge: string | null): Highlight {
   if (!scene) return null;
   if (active && active.nodes.length + active.edges.length + (active.lost?.length ?? 0) > 0) {
     const nodes = project(scene, [...active.nodes, ...(active.lost ?? [])]);
@@ -300,8 +304,9 @@ export function useGraphLab(
   const g = useGraphScene(graph, search);
   const reachScopeKey = `${search.source ?? ""}|${g.root ?? ""}|${g.dir}|${g.depth}|${search.kinds ?? ""}|${search.seams ?? ""}`;
   const askScopeKey = `${g.ask}|${reachScopeKey}`;
+  const hoverScopeKey = hoverEdgeScopeKey(askScopeKey, g.selNode, g.selEdge, g.folding);
 
-  const [hoverEdge, setHoverEdge] = useState<string | null>(null);
+  const [hoverEdge, setHoverEdge] = useScopedState<string | null>(hoverScopeKey, null);
   const [hoverRow, setHoverRow] = useScopedState<Row | null>(askScopeKey, null);
   const [pinned, setPinned] = useScopedState<string | null>(askScopeKey, null);
   const [offFlags, setOffFlags] = useScopedState<ReadonlySet<string>>(reachScopeKey, EMPTY_FLAG_SET);
@@ -335,19 +340,33 @@ export function useGraphLab(
   }, []);
   const reRoot = useCallback(
     (id: string | null, d?: Direction) => {
+      setHoverEdge(null);
       onSearch({ root: id ?? undefined, dir: d ?? (id === null ? undefined : search.dir), depth: id === null ? undefined : search.depth, sel: id ?? undefined, open: undefined });
     },
-    [onSearch, search.dir, search.depth],
+    [onSearch, search.dir, search.depth, setHoverEdge],
   );
-  const selectNode = useCallback((id: string | null) => onSearch({ sel: id ?? undefined }), [onSearch]);
+  const selectNode = useCallback(
+    (id: string | null) => {
+      setHoverEdge(null);
+      onSearch({ sel: id ?? undefined });
+    },
+    [onSearch, setHoverEdge],
+  );
   const revealNode = useCallback(
     (id: string) => {
+      setHoverEdge(null);
       onSearch(computeRevealPatch(g, graph.nodes.length, id));
       focusNodes([id]);
     },
-    [focusNodes, g, graph.nodes.length, onSearch],
+    [focusNodes, g, graph.nodes.length, onSearch, setHoverEdge],
   );
-  const selectEdge = useCallback((id: string) => onSearch({ sel: id }), [onSearch]);
+  const selectEdge = useCallback(
+    (id: string) => {
+      setHoverEdge(null);
+      onSearch({ sel: id });
+    },
+    [onSearch, setHoverEdge],
+  );
   const openNode = useCallback(
     (id: string) => {
       if (g.scene?.nodes.get(id)?.fold) onSearch({ open: [...g.open, id] });
@@ -361,13 +380,14 @@ export function useGraphLab(
   const pickerRef = useRef<HTMLInputElement | null>(null);
   const triggerFit = useCallback(() => setFitSignal((n) => n + 1), []);
   const clearFocus = useCallback(() => {
+    setHoverEdge(null);
     setPinned(null);
     setHoverRow(null);
     setOffFlags(EMPTY_FLAG_SET);
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement && document.activeElement.closest("aside[aria-label='Ask the graph']")) {
       document.activeElement.blur();
     }
-  }, [setHoverRow, setOffFlags, setPinned]);
+  }, [setHoverEdge, setHoverRow, setOffFlags, setPinned]);
   const handleSlash = useCallback(() => {
     if (opts?.onOpenPalette) {
       opts.onOpenPalette();

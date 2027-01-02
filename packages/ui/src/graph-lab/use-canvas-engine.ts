@@ -114,13 +114,16 @@ function localNodeHighlight(scene: Scene, prepared: PreparedScene, focus: string
   return { nodes, edges };
 }
 
-function resolveLitSets(snap: EngineSnapshot, rt: EngineRuntime): { nodes: ReadonlySet<string> | null; edges: ReadonlySet<string> | null } {
+export function resolveLitSets(
+  snap: { readonly scene: Scene; readonly prepared: PreparedScene; readonly highlight: Highlight },
+  rt: { readonly hoverNode: string | null; readonly hoverEdge: string | null },
+): { nodes: ReadonlySet<string> | null; edges: ReadonlySet<string> | null } {
   if (snap.highlight !== null) return { nodes: snap.highlight.nodes, edges: snap.highlight.edges };
   if (rt.hoverEdge !== null) {
     const e = snap.prepared.edgeById.get(rt.hoverEdge);
     if (e) return { nodes: new Set([e.from, e.to]), edges: new Set([e.id]) };
   }
-  if (rt.hoverNode !== null) return localNodeHighlight(snap.scene, snap.prepared, rt.hoverNode);
+  if (rt.hoverNode !== null && snap.scene.nodes.has(rt.hoverNode)) return localNodeHighlight(snap.scene, snap.prepared, rt.hoverNode);
   return { nodes: null, edges: null };
 }
 
