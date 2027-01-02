@@ -22,11 +22,12 @@ export const FieldTitle = createContext<string | undefined>(undefined);
 export const Field = ({ label, description, error, className, children, ...props }: FieldProps) => (
   <UiField {...props} {...(error ? { invalid: true } : {})} className={cn("grid min-w-0 grid-cols-1 content-start", className)}>
     <FieldLabel className={cn(LABEL, "row-start-1")}>{label}</FieldLabel>
-    {description !== undefined && <FieldDescription className={cn(DESCRIPTION, "row-start-2 mt-1.5")}>{description}</FieldDescription>}
-    <div className="row-start-3 mt-1.5 flex min-w-0 flex-col gap-1.5">
+    {description !== undefined && <FieldDescription className={cn(DESCRIPTION, "row-start-2 my-1")}>{description}</FieldDescription>}
+    {/* Row 2's bottom margin and row 3's top margin clear the outward focus ring while keeping FieldRow subgrid tracks level. */}
+    <div className="row-start-3 mt-2 flex min-w-0 flex-col gap-1.5">
       <FieldTitle.Provider value={label}>{children}</FieldTitle.Provider>
     </div>
-    <FieldError className={cn(ERROR, "row-start-4 mt-1.5")}>{(state) => error || state.message}</FieldError>
+    <FieldError className={cn(ERROR, "row-start-4 mt-2")}>{(state) => error || state.message}</FieldError>
   </UiField>
 );
 
@@ -41,6 +42,6 @@ export const FieldRow = ({ className, ...props }: Styled<ComponentProps<"div">>)
 /** What stands beside the controls of a `FieldRow` and has no label of its own: a button, or a box to tick. */
 export const FieldAction = ({ className, ...props }: Styled<ComponentProps<"div">>) => (
   <div className="min-w-0 grid-cols-1">
-    <div {...props} className={cn("row-start-3 mt-1.5 flex min-w-0 items-center gap-2", className)} />
+    <div {...props} className={cn("row-start-3 mt-2 flex min-w-0 items-center gap-2", className)} />
   </div>
 );
