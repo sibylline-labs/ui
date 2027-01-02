@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { buildSeamAgentPrompt } from "../src/graph-lab/agent-prompt.ts";
 import { computeMenuScrollState, formatAskMenuScrollHint, formatAskMenuVisibleRange, type AskMenuItemMetric } from "../src/graph-lab/ask-lens-menu.tsx";
 import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveSectionNote } from "../src/graph-lab/ask-panel.tsx";
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
 import { formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
+import { formatDoorPostureSummary } from "../src/graph-lab/doors.ts";
 import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
 import { formatMenuVisibleRange } from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
@@ -11,6 +13,8 @@ import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
 import {
   answer,
   EDGE_TYPES,
+  evaluateTrustPosture,
+  formatTrustFormula,
   indexGraph,
   NODE_KINDS,
   QUESTION_IDS,
@@ -23,6 +27,8 @@ import {
   type NodeKind,
   type QuestionId,
   type Row,
+  type TrustPostureResult,
+  type TrustPostureStatus,
 } from "../src/graph-lab/index.ts";
 
 function mkNode(id: string, kind: NodeKind, name: string): LabNode {
@@ -1017,5 +1023,244 @@ describe("graph-lab door owner prefix formatting", () => {
       "auth-broker/jwks",
       "webhook-ingest/billing-hook",
     ]);
+  });
+});
+
+function syntheticPosture(formula: string): TrustPostureResult {
+  return {
+    status: "anchored",
+    label: "Anchored",
+    summary: "summary",
+    formula,
+    leaves: [],
+    selfForgeableSecrets: [],
+    unprobedAnchors: [],
+    unobservedAnchors: [],
+    touchesIndependentState: false,
+  };
+}
+
+describe("graph-lab surface door posture subtitle formatting", () => {
+  // admits: algorithmic: runtime recursive empty-combinator detection in formatTrustFormula and status/sentinel branching in formatDoorPostureSummary across all 6 TrustPostureStatus values and null/open states cannot be proven by TypeScript types or ast-grep.
+  test("formatTrustFormula and formatDoorPostureSummary omit empty/unanchored formula suffixes without double parentheses across all 6 TrustPostureStatus states", () => {
+    const graph = mkGraph(
+      [
+        mkNode("srn:svc:caller", "svc", "caller"),
+        mkNode("srn:svc:callee", "svc", "callee"),
+        {
+          ...mkNode("srn:door:edge/open", "door", "open"),
+          owner: "edge",
+          exposure: "public",
+          open: { because: "Public health endpoint" },
+        },
+        mkNode("srn:secret:vendor/EXT_SIGNING_KEY", "secret", "EXT_SIGNING_KEY"),
+        mkNode("srn:secret:core/ESTATE_SECRET", "secret", "ESTATE_SECRET"),
+        mkNode("srn:res:vendor/jwks-unprobed", "res", "jwks-unprobed"),
+        { ...mkNode("srn:res:vendor/jwks-unobserved", "res", "jwks-unobserved"), probe: "jwks", observed: false },
+        { ...mkNode("srn:res:vendor/jwks-ok", "res", "jwks-ok"), probe: "jwks", observed: true },
+        {
+          ...mkNode("srn:obj:core/Order", "obj", "Order"),
+          states: { verified: { kind: "minted", independent: true } },
+        },
+      ],
+      [
+        mkEdge("e-reads-estate", "srn:svc:caller", "srn:secret:core/ESTATE_SECRET", "reads"),
+        {
+          ...mkEdge("e-anchored", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: { srn: "srn:secret:vendor/EXT_SIGNING_KEY" },
+        },
+        {
+          ...mkEdge("e-compound", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: {
+            allOf: [{ srn: "srn:secret:vendor/EXT_SIGNING_KEY" }, { srn: "srn:res:vendor/jwks-ok" }],
+          },
+        },
+        mkEdge("e-open", "srn:door:edge/open", "srn:svc:callee", "calls", "https"),
+        mkEdge("e-unanchored", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+        {
+          ...mkEdge("e-unanchored-null", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: null,
+        },
+        {
+          ...mkEdge("e-unanchored-empty-all", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: { allOf: [] },
+        },
+        {
+          ...mkEdge("e-unanchored-empty-any", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: { anyOf: [] },
+        },
+        {
+          ...mkEdge("e-unanchored-nested-empty", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: { allOf: [{ anyOf: [] }] },
+        },
+        {
+          ...mkEdge("e-unprobed", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: { srn: "srn:res:vendor/jwks-unprobed" },
+        },
+        {
+          ...mkEdge("e-unobserved", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          trustAnchors: { srn: "srn:res:vendor/jwks-unobserved" },
+        },
+        {
+          ...mkEdge("e-self-forgeable", "srn:svc:caller", "srn:svc:callee", "calls", "https"),
+          out: ["srn:obj:core/Order#verified"],
+          trustAnchors: { srn: "srn:secret:core/ESTATE_SECRET" },
+        },
+      ],
+    );
+    const idx = indexGraph(graph);
+
+    // formatTrustFormula aligns missing and structurally empty combinators on "(none)".
+    expect(formatTrustFormula(undefined, idx)).toBe("(none)");
+    expect(formatTrustFormula(null, idx)).toBe("(none)");
+    expect(formatTrustFormula({ allOf: [] }, idx)).toBe("(none)");
+    expect(formatTrustFormula({ anyOf: [] }, idx)).toBe("(none)");
+    expect(formatTrustFormula({ allOf: [{ anyOf: [] }] }, idx)).toBe("(none)");
+    expect(formatTrustFormula({ srn: "srn:secret:vendor/EXT_SIGNING_KEY" }, idx)).toBe("vendor/EXT_SIGNING_KEY");
+    expect(
+      formatTrustFormula(
+        { anyOf: [{ srn: "srn:secret:vendor/EXT_SIGNING_KEY" }, { srn: "srn:res:vendor/jwks-ok" }] },
+        idx,
+      ),
+    ).toBe("anyOf(vendor/EXT_SIGNING_KEY, vendor/jwks-ok)");
+
+    // formatDoorPostureSummary handles null posture (with/without open) and every TrustPostureStatus branch.
+    expect(formatDoorPostureSummary(null)).toBe("no outbound calls seam");
+    expect(formatDoorPostureSummary(null, { because: "Static status page" })).toBe("Open: Static status page");
+
+    const cases: readonly (readonly [string, TrustPostureStatus, string])[] = [
+      ["e-anchored", "anchored", "Anchored (vendor/EXT_SIGNING_KEY)"],
+      ["e-compound", "anchored", "Anchored (allOf(vendor/EXT_SIGNING_KEY, vendor/jwks-ok))"],
+      ["e-open", "open-justified", "Open: Public health endpoint"],
+      ["e-unanchored", "alarm-unanchored", "Unanchored"],
+      ["e-unanchored-null", "alarm-unanchored", "Unanchored"],
+      ["e-unanchored-empty-all", "alarm-unanchored", "Unanchored"],
+      ["e-unanchored-empty-any", "alarm-unanchored", "Unanchored"],
+      ["e-unanchored-nested-empty", "alarm-unanchored", "Unanchored"],
+      ["e-unprobed", "alarm-unprobed", "Unprobed (vendor/jwks-unprobed)"],
+      ["e-unobserved", "alarm-unobserved", "Unobserved (vendor/jwks-unobserved)"],
+      ["e-self-forgeable", "alarm-self-forgeable", "Self-forgeable (core/ESTATE_SECRET)"],
+    ];
+    const coveredStatuses = new Set<TrustPostureStatus>();
+    for (const [edgeId, expectedStatus, expectedSummary] of cases) {
+      const edge = idx.edges.get(edgeId);
+      if (!edge) throw new Error(`Missing edge ${edgeId}`);
+      const posture = evaluateTrustPosture(edge, idx);
+      expect(posture.status).toBe(expectedStatus);
+      coveredStatuses.add(posture.status);
+      const formatted = formatDoorPostureSummary(posture);
+      expect(formatted).toBe(expectedSummary);
+      expect(formatted).not.toContain("((");
+    }
+    expect(coveredStatuses).toEqual(
+      new Set<TrustPostureStatus>([
+        "anchored",
+        "open-justified",
+        "alarm-unanchored",
+        "alarm-unprobed",
+        "alarm-unobserved",
+        "alarm-self-forgeable",
+      ]),
+    );
+
+    // Defensive guard against synthetic "(none)" or blank formulas regardless of status.
+    expect(formatDoorPostureSummary(syntheticPosture("(none)"))).toBe("Anchored");
+    expect(formatDoorPostureSummary(syntheticPosture(""))).toBe("Anchored");
+    expect(formatDoorPostureSummary(syntheticPosture("   "))).toBe("Anchored");
+  });
+
+  // admits: integration: real indexGraph + walk + sceneOf + answer("surface") / answer("trust") / buildSeamAgentPrompt pipeline across missing and empty-combinator trustAnchors verifies end-to-end posture formatting and sibling caller closure.
+  test("surface, trustLens, and buildSeamAgentPrompt format unanchored, open, anchored, alarm, and outbound-less doors without double parentheses", () => {
+    const graph = mkGraph(
+      [
+        {
+          ...mkNode("srn:door:edge-gateway/public", "door", "edge-gateway/public"),
+          owner: "edge-gateway",
+          exposure: "public",
+          open: { because: "Public browser storefront ingress" },
+        },
+        { ...mkNode("srn:door:auth-broker/jwks", "door", "jwks"), owner: "auth-broker", exposure: "public" },
+        { ...mkNode("srn:door:webhook-ingest/billing", "door", "billing-hook"), owner: "webhook-ingest", exposure: "webhook" },
+        { ...mkNode("srn:door:webhook-ingest/events", "door", "webhook-events"), owner: "webhook-ingest", exposure: "webhook" },
+        { ...mkNode("srn:door:partner/anchored", "door", "anchored"), owner: "partner", exposure: "webhook" },
+        { ...mkNode("srn:door:partner/unprobed", "door", "unprobed"), owner: "partner", exposure: "webhook" },
+        { ...mkNode("srn:door:checkout-api/orders", "door", "checkout-api/orders"), owner: "checkout-api", exposure: "binding" },
+        {
+          ...mkNode("srn:door:health/ping", "door", "ping"),
+          owner: "health",
+          exposure: "public",
+          open: { because: "Read-only liveness check" },
+        },
+        mkNode("srn:svc:edge-gateway", "svc", "edge-gateway"),
+        mkNode("srn:svc:auth-broker", "svc", "auth-broker"),
+        mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"),
+        mkNode("srn:svc:partner-api", "svc", "partner-api"),
+        mkNode("srn:secret:partner/HMAC_KEY", "secret", "HMAC_KEY"),
+        mkNode("srn:res:partner/jwks", "res", "jwks"),
+      ],
+      [
+        mkEdge("e-pub-gw", "srn:door:edge-gateway/public", "srn:svc:edge-gateway", "calls", "https"),
+        mkEdge("e-jwks-auth", "srn:door:auth-broker/jwks", "srn:svc:auth-broker", "calls", "https"),
+        {
+          ...mkEdge("e-bill-ing", "srn:door:webhook-ingest/billing", "srn:svc:webhook-ingest", "calls", "https"),
+          trustAnchors: null,
+        },
+        {
+          ...mkEdge("e-ev-ing", "srn:door:webhook-ingest/events", "srn:svc:webhook-ingest", "calls", "https"),
+          trustAnchors: { allOf: [] },
+        },
+        {
+          ...mkEdge("e-partner-anchored", "srn:door:partner/anchored", "srn:svc:partner-api", "calls", "https"),
+          trustAnchors: { srn: "srn:secret:partner/HMAC_KEY" },
+        },
+        {
+          ...mkEdge("e-partner-unprobed", "srn:door:partner/unprobed", "srn:svc:partner-api", "calls", "https"),
+          trustAnchors: { srn: "srn:res:partner/jwks" },
+        },
+      ],
+    );
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set<NodeKind>(["svc", "door", "secret", "res"]),
+      types: new Set<EdgeType>(["calls"]),
+    })!;
+    const scene = sceneOf(idx, reach, false, new Set());
+
+    const surfaceByText = new Map(
+      answer("surface", { idx, scene, target: null })
+        .flatMap((s) => s.rows)
+        .map((r) => [r.text, r]),
+    );
+    expect(surfaceByText.get("auth-broker/jwks")?.detail).toBe("no accepted object · Unanchored · into auth-broker");
+    expect(surfaceByText.get("webhook-ingest/billing-hook")?.detail).toBe("no accepted object · Unanchored · into webhook-ingest");
+    expect(surfaceByText.get("webhook-ingest/webhook-events")?.detail).toBe("no accepted object · Unanchored · into webhook-ingest");
+    expect(surfaceByText.get("edge-gateway/public")?.detail).toBe(
+      "Anonymous · Open: Public browser storefront ingress · into edge-gateway",
+    );
+    expect(surfaceByText.get("partner/anchored")?.detail).toBe("no accepted object · Anchored (partner/HMAC_KEY) · into partner-api");
+    expect(surfaceByText.get("partner/unprobed")?.detail).toBe("no accepted object · Unprobed (partner/jwks) · into partner-api");
+    expect(surfaceByText.get("checkout-api/orders")?.detail).toBe("no accepted object · no outbound calls seam");
+    expect(surfaceByText.get("health/ping")?.detail).toBe("Anonymous · Open: Read-only liveness check");
+
+    for (const row of surfaceByText.values()) {
+      expect(row.detail).not.toContain("((");
+      expect(row.detail).not.toContain("(none)");
+    }
+
+    // Sibling callers: trustLens and buildSeamAgentPrompt emit zero double parentheses.
+    for (const row of answer("trust", { idx, scene, target: null }).flatMap((s) => s.rows)) {
+      expect(row.text).not.toContain("((");
+      if (row.detail !== undefined) expect(row.detail).not.toContain("((");
+    }
+    for (const edge of graph.edges) {
+      const prompt = buildSeamAgentPrompt({ edge, idx, githubOwner: null }).text;
+      expect(prompt).not.toContain("((");
+    }
+    expect(buildSeamAgentPrompt({ edge: idx.edges.get("e-ev-ing")!, idx, githubOwner: null }).text).toContain(
+      '    formula: "(none)"',
+    );
   });
 });
