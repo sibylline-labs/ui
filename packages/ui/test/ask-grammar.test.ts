@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { formatAskLensHeader, formatWhatIfOutcome } from "../src/graph-lab/ask-panel.tsx";
+import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
 import {
   answer,
   EDGE_TYPES,
   indexGraph,
+  NODE_KINDS,
   sceneOf,
   walk,
   type EdgeType,
@@ -315,5 +317,45 @@ describe("graph-lab singular noun pluralization", () => {
     expect(formatAskLensHeader("relies", 1)).toBe("Ask · Overview (1 lens)");
     expect(formatAskLensHeader("govern", 2)).toBe("Ask · Unstated (2 lenses)");
     expect(formatAskLensHeader("relies", 13)).toBe("Ask · Overview (13 lenses)");
+  });
+
+  // admits: algorithmic: runtime singular-vs-plural count-noun branching in formatContextTrayShown and formatContextTrayAllNodes for 0, 1, and N > 1 across seam-map, mixed, and all-shown modes cannot be proven by types or lint.
+  test("ContextTray shown and all-nodes summaries inflect singular vs plural counts across seam-map, mixed, and all-shown modes", () => {
+    expect(formatContextTrayShown(0, true)).toBe("0 services");
+    expect(formatContextTrayShown(1, true)).toBe("1 service");
+    expect(formatContextTrayShown(2, true)).toBe("2 services");
+    expect(formatContextTrayShown(7, true)).toBe("7 services");
+
+    expect(formatContextTrayShown(0, false)).toBe("0 shown");
+    expect(formatContextTrayShown(1, false)).toBe("1 shown");
+    expect(formatContextTrayShown(29, false)).toBe("29 shown");
+
+    expect(formatContextTrayAllNodes(0)).toBe("All 0 nodes");
+    expect(formatContextTrayAllNodes(1)).toBe("1 node");
+    expect(formatContextTrayAllNodes(2)).toBe("All 2 nodes");
+    expect(formatContextTrayAllNodes(45)).toBe("All 45 nodes");
+  });
+
+  // admits: algorithmic: runtime singular-vs-plural noun inflection across all 8 NODE_KINDS (including flag -> gate/gates) for 0, 1, and N > 1 in formatWithheldKindTitle cannot be proven by types or lint.
+  test("formatWithheldKindTitle inflects singular KIND_WORD vs plural KIND_PLURAL across all NODE_KINDS", () => {
+    const cases: Readonly<Record<NodeKind, readonly [string, string]>> = {
+      svc: ["service", "services"],
+      door: ["door", "doors"],
+      res: ["resource", "resources"],
+      obj: ["object", "objects"],
+      wire: ["wire", "wires"],
+      secret: ["secret", "secrets"],
+      flag: ["gate", "gates"],
+      config: ["config", "configs"],
+    };
+
+    expect(new Set(Object.keys(cases))).toEqual(new Set(NODE_KINDS));
+
+    for (const kind of NODE_KINDS) {
+      const [one, many] = cases[kind];
+      expect(formatWithheldKindTitle(kind, 0)).toBe(`Show 0 ${many}`);
+      expect(formatWithheldKindTitle(kind, 1)).toBe(`Show 1 ${one}`);
+      expect(formatWithheldKindTitle(kind, 2)).toBe(`Show 2 ${many}`);
+    }
   });
 });

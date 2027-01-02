@@ -8,9 +8,22 @@ import { Layers, Plus } from "lucide-react";
 
 import { cn } from "../cn.ts";
 import type { NodeKind } from "./model.ts";
-import { asLabel, KIND_PLURAL } from "./scene.ts";
-import type { WithheldKindItem } from "./view-mode.ts";
 import { KIND_ICON, KIND_TEXT } from "./palette.ts";
+import { asLabel, KIND_PLURAL, KIND_WORD } from "./scene.ts";
+import { plural } from "./text.ts";
+import type { WithheldKindItem } from "./view-mode.ts";
+
+export function formatContextTrayShown(shownCount: number, isSeamMap: boolean): string {
+  return isSeamMap ? plural(shownCount, "service") : `${shownCount} shown`;
+}
+
+export function formatWithheldKindTitle(kind: NodeKind, count: number): string {
+  return `Show ${plural(count, KIND_WORD[kind], KIND_PLURAL[kind])}`;
+}
+
+export function formatContextTrayAllNodes(shownCount: number): string {
+  return shownCount === 1 ? "1 node" : `All ${plural(shownCount, "node")}`;
+}
 
 export type ContextTrayProps = {
   readonly shownCount: number;
@@ -56,7 +69,7 @@ export function ContextTray({
         {withheldTotal > 0 ? (
           <>
             <span className="shrink-0 font-mono text-ink-2 tabular-nums">
-              {shownCount} {isSeamMap ? "services" : "shown"} · <span className="text-ink-3">{withheldTotal} withheld</span>
+              {formatContextTrayShown(shownCount, isSeamMap)} · <span className="text-ink-3">{withheldTotal} withheld</span>
             </span>
             <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-hairline" />
             {visibleChips.map(({ kind, count }) => {
@@ -66,7 +79,7 @@ export function ContextTray({
                   key={kind}
                   type="button"
                   onClick={() => onAddKind(kind)}
-                  title={`Show ${count} ${KIND_PLURAL[kind]}`}
+                  title={formatWithheldKindTitle(kind, count)}
                   className="hidden h-6 shrink-0 cursor-pointer items-center gap-1 rounded-xs border border-hairline bg-panel px-2 text-micro whitespace-nowrap text-ink-2 transition-colors duration-150 hover:border-hairline-strong hover:text-ink @5xl:inline-flex"
                 >
                   <Plus className="size-2.5 text-ink-3" aria-hidden="true" />
@@ -89,7 +102,7 @@ export function ContextTray({
           </>
         ) : (
           <>
-            <span className="shrink-0 font-mono text-ink-3 tabular-nums">All {shownCount} nodes</span>
+            <span className="shrink-0 font-mono text-ink-3 tabular-nums">{formatContextTrayAllNodes(shownCount)}</span>
             <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-hairline" />
             <button
               type="button"
