@@ -362,6 +362,34 @@ function boxesFitHorizontally(view: View, boxes: readonly Box[], canvasW: number
   return boxes.every((b) => view.x + (b.x - b.w / 2) * view.k >= 12 && view.x + (b.x + b.w / 2) * view.k <= rightLimit);
 }
 
+/**
+ * Return true when a selected seam's endpoints sit below readable zoom (`k < 0.48`) or extend
+ * outside the clear canvas region left of a floating desktop Inspector and between top/bottom HUDs.
+ */
+export function seamNeedsFraming(
+  view: View,
+  boxes: readonly Box[],
+  canvasW: number,
+  canvasH: number,
+  inset: number,
+  bottomInset = 0,
+  topInset = 0,
+): boolean {
+  if (boxes.length === 0 || canvasW <= 0 || canvasH <= 0) return false;
+  if (view.k < 0.48) return true;
+  const room = Math.max(240, canvasW - inset);
+  const marginX = 28;
+  const topMargin = Math.max(28, topInset);
+  const bottomMargin = Math.max(28, bottomInset);
+  return boxes.some((b) => {
+    const left = view.x + (b.x - b.w / 2) * view.k;
+    const right = view.x + (b.x + b.w / 2) * view.k;
+    const top = view.y + (b.y - b.h / 2) * view.k;
+    const bottom = view.y + (b.y + b.h / 2) * view.k;
+    return left < marginX || right > room - marginX || top < topMargin || bottom > canvasH - bottomMargin;
+  });
+}
+
 function useCanvasLifecycle(
   input: CanvasEngineInput,
   prepared: PreparedScene,
@@ -647,7 +675,10 @@ function useCanvasLifecycle(
     const req = input.focusRequest;
     if (!req || size.w <= 0 || size.h <= 0) return;
     const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
-    if (input.inspectorOpen && viewportW > 0 && viewportW < 1024) return;
+    if (input.inspectorOpen && viewportW > 0 && viewportW < 1024) {
+      prevFocusIdRef.current = req.id;
+      return;
+    }
     const now = performance.now();
     const isNew = req.id !== prevFocusIdRef.current;
     const prevFocus = recentFocusRef.current;
@@ -672,6 +703,37 @@ function useCanvasLifecycle(
       scheduleFrame();
     }
   }, [getRt, hasFocusBanner, input.focusRequest, input.hasContextTray, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+
+  // Keep both endpoints of a selected seam legible and clear of any floating desktop inspector panel.
+  useEffect(() => {
+    if (!input.selectedEdge || !input.inspectorOpen || size.w <= 0 || size.h <= 0) return;
+    const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
+    if (viewportW > 0 && viewportW < 1024) return;
+    const edge = prepared.edgeById.get(input.selectedEdge);
+    if (!edge) return;
+    const endpointIds = edge.from === edge.to ? [edge.from] : [edge.from, edge.to];
+    const boxes = focusBoxesFor(input.layout, endpointIds);
+    if (boxes.length === 0) return;
+    const rt = getRt();
+    const inset = floatingInspectorInset(true);
+    const bottomInset = resolveBottomInset(input.hasContextTray, true, size.w);
+    const topInset = resolveTopInset(hasFocusBanner, input.layout, true, size.w, size.h);
+    const effectiveView = rt.cam.anim?.to ?? rt.cam.view;
+    if (!seamNeedsFraming(effectiveView, boxes, size.w, size.h, inset, bottomInset, topInset)) return;
+    const target = frameFocusedTarget(input.layout, endpointIds, size.w, size.h, viewportW, inset, bottomInset, topInset);
+    if (!target) return;
+    const alreadyTargeting =
+      Math.abs(effectiveView.x - target.x) < 0.5 &&
+      Math.abs(effectiveView.y - target.y) < 0.5 &&
+      Math.abs(effectiveView.k - target.k) < 0.002;
+    if (alreadyTargeting) return;
+    rt.inspectorCloseRefit = null;
+    rt.pendingAutoFit = null;
+    rt.lastBottomInset = bottomInset;
+    rt.lastTopInset = topInset;
+    startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion, 280);
+    scheduleFrame();
+  }, [getRt, hasFocusBanner, input.hasContextTray, input.inspectorOpen, input.layout, input.selectedEdge, prepared, scheduleFrame, size.h, size.w]);
 }
 
 function applyTwoFingerPinch(rt: EngineRuntime, e: ReactPointerEvent<HTMLCanvasElement>, rect: DOMRect, prev: Point): void {

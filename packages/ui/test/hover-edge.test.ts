@@ -21,8 +21,9 @@ import {
   dimmedAlpha,
   drawGraphFrame,
   prepareScene,
+  selectedEdgeDash,
 } from "../src/graph-lab/renderer.ts";
-import { frameFocusedTarget, resolveLitSets } from "../src/graph-lab/use-canvas-engine.ts";
+import { frameFocusedTarget, resolveLitSets, seamNeedsFraming } from "../src/graph-lab/use-canvas-engine.ts";
 import {
   computeFocusBanner,
   computeHighlight,
@@ -30,6 +31,7 @@ import {
   nextSavedReachTarget,
   reachTargetScopeKey,
   resolveReachTarget,
+  seamEndpointIds,
   shouldClearPinnedOnSelection,
 } from "../src/graph-lab/use-graph-lab.ts";
 
@@ -95,26 +97,50 @@ function makePalette(isDark: boolean): CanvasPalette {
   };
 }
 
-type RecordedOp = { readonly kind: "fill" | "stroke" | "fillRect" | "fillText"; readonly alpha: number; readonly text?: string };
+type RecordedOp = {
+  readonly kind: "fill" | "stroke" | "fillRect" | "fillText";
+  readonly alpha: number;
+  readonly text?: string;
+  readonly strokeStyle?: string;
+  readonly lineWidth?: number;
+  readonly dash?: readonly number[];
+};
 
 function createRecordingContext(): { readonly ctx: CanvasRenderingContext2D; readonly ops: RecordedOp[] } {
   const ops: RecordedOp[] = [];
   let curAlpha = 1;
-  const alphaStack: number[] = [];
+  let curStrokeStyle = "";
+  let curLineWidth = 1;
+  let curDash: readonly number[] = [];
+  const stateStack: { readonly alpha: number; readonly strokeStyle: string; readonly lineWidth: number; readonly dash: readonly number[] }[] = [];
   const ctx = new Proxy({} as CanvasRenderingContext2D, {
     get(_target, prop) {
       if (prop === "globalAlpha") return curAlpha;
-      if (prop === "save") return () => alphaStack.push(curAlpha);
-      if (prop === "restore") return () => { curAlpha = alphaStack.pop() ?? 1; };
+      if (prop === "strokeStyle") return curStrokeStyle;
+      if (prop === "lineWidth") return curLineWidth;
+      if (prop === "save") return () => stateStack.push({ alpha: curAlpha, strokeStyle: curStrokeStyle, lineWidth: curLineWidth, dash: curDash });
+      if (prop === "restore") {
+        return () => {
+          const prev = stateStack.pop();
+          curAlpha = prev?.alpha ?? 1;
+          curStrokeStyle = prev?.strokeStyle ?? "";
+          curLineWidth = prev?.lineWidth ?? 1;
+          curDash = prev?.dash ?? [];
+        };
+      }
+      if (prop === "setLineDash") return (next: readonly number[]) => { curDash = [...next]; };
+      if (prop === "getLineDash") return () => [...curDash];
       if (prop === "measureText") return (text: string) => ({ width: text.length * 6.5 });
       if (prop === "fill") return () => ops.push({ kind: "fill", alpha: curAlpha });
-      if (prop === "stroke") return () => ops.push({ kind: "stroke", alpha: curAlpha });
+      if (prop === "stroke") return () => ops.push({ kind: "stroke", alpha: curAlpha, strokeStyle: curStrokeStyle, lineWidth: curLineWidth, dash: [...curDash] });
       if (prop === "fillRect") return () => ops.push({ kind: "fillRect", alpha: curAlpha });
       if (prop === "fillText") return (text: string) => ops.push({ kind: "fillText", alpha: curAlpha, text: String(text) });
       return () => {};
     },
     set(_target, prop, value) {
       if (prop === "globalAlpha") curAlpha = Number(value);
+      else if (prop === "strokeStyle") curStrokeStyle = String(value);
+      else if (prop === "lineWidth") curLineWidth = Number(value);
       return true;
     },
   });
@@ -635,5 +661,165 @@ describe("graph-lab hoverEdge scoping and dimmed legibility", () => {
     expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", null)).toBe("srn:svc:ledger-api");
     expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", "srn:svc:auth-broker")).toBe("srn:svc:auth-broker");
     expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", "srn:svc:missing")).toBe("srn:svc:ledger-api");
+  });
+
+  // admits: algorithmic: multi-branch endpoint resolution across normal drawn seams, folded fan leaves, services-only projected seams, self-loops, and unknown ids cannot be enforced by types or ast-grep.
+  test("seamEndpointIds resolves drawn normal seams, folded fan seams, services-only projected seams, self-loops, and unknown ids", () => {
+    const base = sampleGraph();
+    const rich = labGraphFromPragma({
+      ...base,
+      nodes: [
+        ...base.nodes,
+        { id: "srn:svc:audit-sink", kind: "svc", name: "audit-sink", owner: "security", provenance: "authored" },
+        { id: "srn:config:A", kind: "config", name: "A", owner: "finance", provenance: "authored" },
+        { id: "srn:config:B", kind: "config", name: "B", owner: "finance", provenance: "authored" },
+        { id: "srn:config:C", kind: "config", name: "C", owner: "finance", provenance: "authored" },
+      ],
+      edges: [
+        ...base.edges,
+        { id: "e-door-audit-svc", from: "srn:door:audit-sink/ingest", to: "srn:svc:audit-sink", type: "calls", via: "queue", provenance: "authored" },
+        { id: "e-cfg-a", from: "srn:svc:ledger-api", to: "srn:config:A", type: "reads", provenance: "authored" },
+        { id: "e-cfg-b", from: "srn:svc:ledger-api", to: "srn:config:B", type: "reads", provenance: "authored" },
+        { id: "e-cfg-c", from: "srn:svc:ledger-api", to: "srn:config:C", type: "reads", provenance: "authored" },
+        { id: "e-self", from: "srn:svc:ledger-api", to: "srn:svc:ledger-api", type: "calls", provenance: "authored" },
+      ],
+    });
+    const idx = indexGraph(rich);
+
+    // 1. Folded scene: normal seam, raw seam inside a folded fan, and folded edge id all return raw ids that project to both drawn endpoints.
+    const foldedReach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "secret", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const foldedScene = sceneOf(idx, foldedReach, true, new Set());
+    expect(seamEndpointIds(idx, foldedScene, "e-ledger-secret")).toEqual(["srn:svc:ledger-api", "srn:secret:LEDGER_SIGNING_KEY"]);
+
+    const foldEdge = foldedScene.edges.find((e) => e.id.startsWith("fold:config:"));
+    expect(foldEdge).toBeDefined();
+    const fromFoldRaw = seamEndpointIds(idx, foldedScene, "e-cfg-a");
+    expect(fromFoldRaw[0]).toBe("srn:svc:ledger-api");
+    expect(foldedScene.memberOf.get(fromFoldRaw[1]!)).toBe(foldEdge!.id);
+    const fromFoldId = seamEndpointIds(idx, foldedScene, foldEdge!.id);
+    expect(fromFoldId).toEqual(fromFoldRaw);
+
+    // 2. Services-only seam-map projection: raw door edge resolves onto the drawn owning services instead of filtered-out door.
+    const seamMapReach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc"]),
+      types: new Set(["calls"]),
+    })!;
+    const seamMapScene = sceneOf(idx, seamMapReach, false, new Set());
+    expect(seamEndpointIds(idx, seamMapScene, "e-ledger-audit")).toEqual(["srn:svc:ledger-api", "srn:svc:audit-sink"]);
+
+    // 3. Self-loop deduplicates and unknown edge returns empty; null scene falls back to raw graph index.
+    expect(seamEndpointIds(idx, foldedScene, "e-self")).toEqual(["srn:svc:ledger-api"]);
+    expect(seamEndpointIds(idx, null, "e-ledger-secret")).toEqual(["srn:svc:ledger-api", "srn:secret:LEDGER_SIGNING_KEY"]);
+    expect(seamEndpointIds(idx, foldedScene, "e-does-not-exist")).toEqual([]);
+  });
+
+  // admits: algorithmic: multi-axis screen-space boundary math against rightInset, topInset, bottomInset, and low-zoom threshold in seamNeedsFraming cannot be enforced by types or ast-grep.
+  test("seamNeedsFraming detects off-left, behind-inspector, vertical-clipped, and low-zoom endpoints while leaving clear seams untouched", () => {
+    const boxes = [
+      { x: 100, y: 200, w: 140, h: 36 },
+      { x: 420, y: 200, w: 140, h: 36 },
+    ];
+    // Canvas 960x732 with floating desktop Inspector inset=372 -> clear room is 588px (usable [28, 560]).
+    // Comfortably framed inside [28, 560] x [28, 704] at k=1 -> false.
+    expect(seamNeedsFraming({ x: 30, y: 160, k: 1 }, boxes, 960, 732, 372)).toBe(false);
+    // Destination box extends behind floating Inspector (right = 30 + 490*1.25 = 642.5 > 560) -> true.
+    expect(seamNeedsFraming({ x: 30, y: 160, k: 1.25 }, boxes, 960, 732, 372)).toBe(true);
+    // Source box extends off left edge (left = -40 + 30 = -10 < 28) -> true.
+    expect(seamNeedsFraming({ x: -40, y: 160, k: 1 }, boxes, 960, 732, 372)).toBe(true);
+    // Top HUD overlap (top = 182 - 140 = 42 < topInset 64) -> true.
+    expect(seamNeedsFraming({ x: 30, y: -140, k: 1 }, boxes, 960, 732, 372, 0, 64)).toBe(true);
+    // Bottom ContextTray overlap (bottom = 500 + 218 = 718 > 732 - 64) -> true.
+    expect(seamNeedsFraming({ x: 30, y: 500, k: 1 }, boxes, 960, 732, 372, 64, 0)).toBe(true);
+    // Zoom below readable 0.48 threshold -> true even when centered.
+    expect(seamNeedsFraming({ x: 200, y: 300, k: 0.4 }, boxes, 960, 732, 372)).toBe(true);
+    // Empty boxes or zero canvas size -> false.
+    expect(seamNeedsFraming({ x: 0, y: 0, k: 0.2 }, [], 960, 732, 372)).toBe(false);
+    expect(seamNeedsFraming({ x: 0, y: 0, k: 1 }, boxes, 0, 732, 372)).toBe(false);
+  });
+
+  // admits: algorithmic: numeric dash/gap scaling relative to lineWidth in selectedEdgeDash cannot be enforced by types or ast-grep.
+  test("selectedEdgeDash keeps solid seams solid and scales dashed reads/queue/https patterns to preserve open round-cap gaps", () => {
+    expect(selectedEdgeDash([], 3.6)).toEqual([]);
+    const readsDash = selectedEdgeDash([3, 3], 2.6);
+    expect(readsDash.length).toBe(2);
+    expect(readsDash[0]!).toBeGreaterThan(3);
+    expect(readsDash[1]!).toBeGreaterThanOrEqual(2.6 + 2.4);
+    const queueDash = selectedEdgeDash([1.5, 4], 3.6);
+    expect(queueDash[0]!).toBeGreaterThan(1.5);
+    expect(queueDash[1]!).toBeGreaterThanOrEqual(3.6 + 2.4);
+  });
+
+  // admits: algorithmic: Canvas 2D halo under-stroke, boosted foreground stroke, fallback type chip, and un-dimmed sibling label alpha on selected reads seams require runtime execution on light and dark palettes.
+  test("drawGraphFrame renders accent halo, boosted stroke, reads fallback chip, and un-dimmed sibling labels for selected reads seams", () => {
+    const { scene } = buildTestScene();
+    const layout = layoutScene(scene, "bands");
+    const spatial = buildSpatialIndex(layout, scene.nodes.keys(), scene.edges.map((e) => e.id));
+    const basePrepared = prepareScene(scene, layout, spatial);
+    const prepared = {
+      ...basePrepared,
+      edges: basePrepared.edges.map((pe) => ({ ...pe, path: {} as Path2D })),
+    };
+
+    for (const isDark of [false, true] as const) {
+      const palette = makePalette(isDark);
+      const { ctx, ops } = createRecordingContext();
+      drawGraphFrame({
+        ctx,
+        width: 1400,
+        height: 900,
+        dpr: 1,
+        view: { x: 700, y: 450, k: 1 },
+        palette,
+        prepared,
+        scene,
+        prevBoxes: null,
+        morphT: 1,
+        litNodes: null,
+        litEdges: null,
+        dimAlpha: 0,
+        cut: null,
+        lost: null,
+        selected: null,
+        selectedEdge: "e-ledger-secret",
+        hoverNode: null,
+        hoverEdge: null,
+        pulsePhase: 0,
+        pulseActive: false,
+      });
+
+      // Selected reads edge gets a solid translucent accent halo (>= 9px) beneath its boosted dashed foreground stroke (>= 2.4px).
+      const haloStrokes = ops.filter(
+        (op) => op.kind === "stroke" && op.strokeStyle === palette.accent && (op.lineWidth ?? 0) >= 9 && (op.dash?.length ?? 0) === 0,
+      );
+      expect(haloStrokes.length).toBeGreaterThanOrEqual(1);
+      expect(haloStrokes[0]!.alpha).toBeCloseTo(isDark ? 0.36 : 0.24, 2);
+
+      const fgReadsStrokes = ops.filter(
+        (op) => op.kind === "stroke" && op.strokeStyle === palette.type.reads && (op.lineWidth ?? 0) >= 2.4 && op.alpha === 1,
+      );
+      expect(fgReadsStrokes.length).toBe(1);
+      expect(fgReadsStrokes[0]!.dash?.[0]).toBeGreaterThan(3);
+
+      // Selected reads edge with no `via` emits a midpoint "reads" chip at full alpha.
+      const readsChips = ops.filter((op) => op.kind === "fillText" && op.text === "reads");
+      expect(readsChips.length).toBe(1);
+      expect(readsChips[0]!.alpha).toBe(1);
+
+      // Non-focused sibling node labels remain completely un-dimmed (alpha === 1) and zero low-alpha fills occur.
+      const lowFills = ops.filter((op) => op.kind === "fill" && op.alpha > 0.01 && op.alpha < 0.35);
+      expect(lowFills).toEqual([]);
+      const siblingTexts = ops.filter((op) => op.kind === "fillText" && op.text === "edge-gateway");
+      expect(siblingTexts.length).toBe(1);
+      expect(siblingTexts[0]!.alpha).toBe(1);
+    }
   });
 });
