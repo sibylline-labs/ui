@@ -173,7 +173,42 @@ describe.skipIf(browser === undefined)("GraphLab FilterBar mobile horizontal scr
     }
     await wear(page, "sibylline", "light");
 
-    // 3. Step right once to mid-scroll: both fades active, both buttons enabled, zero height jump.
+    // 3. Programmatic horizontal scroll synchronizes left edge fade and left step control in the same animation frame.
+    const sameFrameFilter = await page.evaluate(async () => {
+      const bar = document.querySelector<HTMLElement>("[data-slot='filter-bar']")!;
+      const track = bar.querySelector<HTMLElement>("[data-slot='filter-bar-track']")!;
+      return new Promise<{
+        readonly scrollLeft: number;
+        readonly hasFadeLeft: boolean;
+        readonly leftDisabled: boolean | null;
+      }>((resolve) => {
+        track.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              const fadeLeft = bar.querySelector<HTMLElement>("[data-slot='filter-bar-fade-left']");
+              const leftBtn = bar.querySelector<HTMLButtonElement>("button[aria-label='Scroll filters left']");
+              resolve({
+                scrollLeft: Math.round(track.scrollLeft),
+                hasFadeLeft: fadeLeft !== null && fadeLeft.getBoundingClientRect().width > 0,
+                leftDisabled: leftBtn?.disabled ?? null,
+              });
+            });
+          },
+          { once: true },
+        );
+        track.scrollLeft = 500;
+      });
+    });
+    expect(sameFrameFilter.scrollLeft).toBeGreaterThan(200);
+    expect(sameFrameFilter.hasFadeLeft).toBe(true);
+    expect(sameFrameFilter.leftDisabled).toBe(false);
+    await page.locator("[data-slot='filter-bar-track']").evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    await settle(page);
+
+    // 4. Step right once to mid-scroll: both fades active, both buttons enabled, zero height jump.
     const nextBtn = page.getByRole("button", { name: "Scroll filters right" });
     const prevBtn = page.getByRole("button", { name: "Scroll filters left" });
     await nextBtn.tap();

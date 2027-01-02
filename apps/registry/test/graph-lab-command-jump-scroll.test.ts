@@ -336,12 +336,15 @@ describe.skipIf(browser === undefined)("GraphLab CommandJump JumpResultsMenu scr
     expect(await checkPage(page, CORNERS)).toEqual([]);
     expect(await axeDefects(page)).toEqual([]);
 
-    // 2. Mid-scroll and scroll-end on mobile: fades toggle cleanly and popup height stays stable.
+    // 2. Mid-scroll and scroll-end on mobile: fades toggle cleanly, counter updates, and popup height stays stable.
     await scrollListTo(listbox, 60);
     await settle(page);
     const atMid = await readJumpAffordance(content);
     expect(atMid.hasFadeTop).toBe(true);
     expect(atMid.hasFadeBottom).toBe(true);
+    expect(atMid.hintText).toMatch(/^Scroll · \d+ more results? \d+\u2013\d+ of 15$/);
+    expect(atMid.hintText).not.toBe("Scroll · 4 more results 1\u201311 of 15");
+    expect(atMid.hintSingleLine).toBe(true);
     expect(Math.abs(atMid.contentHeight - atTop.contentHeight)).toBeLessThanOrEqual(1);
 
     await scrollListTo(listbox, 10_000);
@@ -382,5 +385,144 @@ describe.skipIf(browser === undefined)("GraphLab CommandJump JumpResultsMenu scr
     expect(await axeDefects(page)).toEqual([]);
 
     await close(page);
+  }, SLOW);
+
+  // admits: integration: live top-layer :popover-open ComboboxList same-frame scroll-to-rAF counter and fade sync on phone and desktop exists only in a real browser.
+  test("phone and desktop CommandJump JumpResultsMenu synchronize footer counter and edge fades in the same animation frame as scrollIntoView and programmatic scroll", async () => {
+    const phone = await open(PHONE, true);
+    const phoneErrors: string[] = [];
+    phone.on("console", (msg) => {
+      if (msg.type() === "error" || msg.type() === "warning") phoneErrors.push(`${msg.type()}: ${msg.text()}`);
+    });
+    phone.on("pageerror", (err) => phoneErrors.push(`pageerror: ${err.message}`));
+
+    await phone.getByRole("combobox", { name: "Jump to node or root" }).tap();
+    const listbox = phone.getByRole("listbox", { name: "Jump results" });
+    const content = phone.locator("[data-slot='combobox-content']");
+    await listbox.waitFor({ state: "visible" });
+    await settle(phone);
+
+    const sameFrameBottom = await content.evaluate(async (el) => {
+      const list = el.querySelector<HTMLElement>("[role='listbox']")!;
+      const jwtOption = [...list.querySelectorAll<HTMLElement>("[role='option']")].find((opt) =>
+        opt.textContent?.includes("JWT_SIGNING_PRIVATE_KEY"),
+      )!;
+      return new Promise<{
+        readonly scrollTop: number;
+        readonly hasFadeTop: boolean;
+        readonly hasFadeBottom: boolean;
+        readonly hintText: string | null;
+      }>((resolve) => {
+        list.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              const fadeTop = el.querySelector<HTMLElement>("[data-slot='jump-menu-fade-top']");
+              const fadeBottom = el.querySelector<HTMLElement>("[data-slot='jump-menu-fade-bottom']");
+              const hint = el.querySelector<HTMLElement>("[data-slot='jump-menu-scroll-hint']");
+              resolve({
+                scrollTop: Math.round(list.scrollTop),
+                hasFadeTop: fadeTop !== null && fadeTop.getBoundingClientRect().height > 0,
+                hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
+                hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
+              });
+            });
+          },
+          { once: true },
+        );
+        jwtOption.scrollIntoView({ block: "center" });
+      });
+    });
+    expect(sameFrameBottom.scrollTop).toBeGreaterThan(80);
+    expect(sameFrameBottom.hasFadeTop).toBe(true);
+    expect(sameFrameBottom.hasFadeBottom).toBe(false);
+    expect(sameFrameBottom.hintText).toMatch(/^Scroll up · \d+ results? \d+\u201315 of 15$/);
+
+    await scrollListTo(listbox, 0);
+    await settle(phone);
+    const sameFrameMid = await content.evaluate(async (el) => {
+      const list = el.querySelector<HTMLElement>("[role='listbox']")!;
+      return new Promise<{
+        readonly scrollTop: number;
+        readonly hasFadeTop: boolean;
+        readonly hasFadeBottom: boolean;
+        readonly hintText: string | null;
+      }>((resolve) => {
+        list.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              const fadeTop = el.querySelector<HTMLElement>("[data-slot='jump-menu-fade-top']");
+              const fadeBottom = el.querySelector<HTMLElement>("[data-slot='jump-menu-fade-bottom']");
+              const hint = el.querySelector<HTMLElement>("[data-slot='jump-menu-scroll-hint']");
+              resolve({
+                scrollTop: Math.round(list.scrollTop),
+                hasFadeTop: fadeTop !== null && fadeTop.getBoundingClientRect().height > 0,
+                hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
+                hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
+              });
+            });
+          },
+          { once: true },
+        );
+        list.scrollTop = 60;
+      });
+    });
+    expect(sameFrameMid.scrollTop).toBeGreaterThan(40);
+    expect(sameFrameMid.hasFadeTop).toBe(true);
+    expect(sameFrameMid.hasFadeBottom).toBe(true);
+    expect(sameFrameMid.hintText).toMatch(/^Scroll · \d+ more results? \d+\u2013\d+ of 15$/);
+    expect(sameFrameMid.hintText).not.toBe("Scroll · 4 more results 1\u201311 of 15");
+    expect(phoneErrors).toEqual([]);
+    await close(phone);
+
+    const desktop = await open(DESKTOP, true);
+    const desktopErrors: string[] = [];
+    desktop.on("console", (msg) => {
+      if (msg.type() === "error" || msg.type() === "warning") desktopErrors.push(`${msg.type()}: ${msg.text()}`);
+    });
+    desktop.on("pageerror", (err) => desktopErrors.push(`pageerror: ${err.message}`));
+
+    await desktop.getByRole("combobox", { name: "Jump to node or root" }).click();
+    const dList = desktop.getByRole("listbox", { name: "Jump results" });
+    const dContent = desktop.locator("[data-slot='combobox-content']");
+    await dList.waitFor({ state: "visible" });
+    await settle(desktop);
+
+    const sameFrameDesktop = await dContent.evaluate(async (el) => {
+      const list = el.querySelector<HTMLElement>("[role='listbox']")!;
+      return new Promise<{
+        readonly scrollTop: number;
+        readonly hasFadeTop: boolean;
+        readonly hasFadeBottom: boolean;
+        readonly hintText: string | null;
+      }>((resolve) => {
+        list.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              const fadeTop = el.querySelector<HTMLElement>("[data-slot='jump-menu-fade-top']");
+              const fadeBottom = el.querySelector<HTMLElement>("[data-slot='jump-menu-fade-bottom']");
+              const hint = el.querySelector<HTMLElement>("[data-slot='jump-menu-scroll-hint']");
+              resolve({
+                scrollTop: Math.round(list.scrollTop),
+                hasFadeTop: fadeTop !== null && fadeTop.getBoundingClientRect().height > 0,
+                hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
+                hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
+              });
+            });
+          },
+          { once: true },
+        );
+        list.scrollTop = 60;
+      });
+    });
+    expect(sameFrameDesktop.scrollTop).toBeGreaterThan(40);
+    expect(sameFrameDesktop.hasFadeTop).toBe(true);
+    expect(sameFrameDesktop.hasFadeBottom).toBe(true);
+    expect(sameFrameDesktop.hintText).toMatch(/^Scroll · \d+ more results? \d+\u2013\d+ of 15$/);
+    expect(sameFrameDesktop.hintText).not.toBe("Scroll · 4 more results 1\u201311 of 15");
+    expect(desktopErrors).toEqual([]);
+    await close(desktop);
   }, SLOW);
 });

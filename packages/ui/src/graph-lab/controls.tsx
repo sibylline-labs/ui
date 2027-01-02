@@ -33,6 +33,7 @@ import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
 import { asLabel, type GraphIndex, KIND_PLURAL, KIND_WORD, TYPE_WORD } from "./scene.ts";
 import { KIND_ICON, KIND_TEXT, TYPE_BG } from "./palette.ts";
 import { plural } from "./text.ts";
+import { useSyncedScrollState } from "./use-synced-scroll-state.ts";
 
 export function DepthStepper({
   depth,
@@ -139,6 +140,10 @@ function ChipGroup<K extends string>({
 
 const FILTER_BAR_UNIT = { one: "filter", many: "filters" } as const;
 
+function measureFilterTrack(el: HTMLDivElement): StripScrollState {
+  return measureStripScrollContainer(el, "[data-slot='filter-chip']");
+}
+
 export function formatFilterBarScrollHint(state: StripScrollState): string | null {
   return formatStripScrollHint(state, FILTER_BAR_UNIT);
 }
@@ -164,17 +169,32 @@ export function FilterBar({
   readonly onServicesOnly: () => void;
   readonly onResetAll: () => void;
 }) {
-  const [scrollState, setScrollState] = useState<StripScrollState>(EMPTY_STRIP_SCROLL_STATE);
+  const {
+    scrollState,
+    measure: measureTrack,
+    measureOnScroll: measureTrackOnScroll,
+    reset: resetTrack,
+  } = useSyncedScrollState(EMPTY_STRIP_SCROLL_STATE, measureFilterTrack, sameStripScrollState);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const leadingRef = useRef<HTMLDivElement | null>(null);
   const prevLeadingWidthRef = useRef<number | null>(null);
   const wasAtEndRef = useRef(false);
 
-  const measure = useCallback((el: HTMLDivElement) => {
-    const next = measureStripScrollContainer(el, "[data-slot='filter-chip']");
-    wasAtEndRef.current = next.overflows && !next.canScrollRight;
-    setScrollState((prev) => (sameStripScrollState(prev, next) ? prev : next));
-  }, []);
+  const measure = useCallback(
+    (el: HTMLDivElement) => {
+      const next = measureTrack(el);
+      wasAtEndRef.current = next.overflows && !next.canScrollRight;
+    },
+    [measureTrack],
+  );
+
+  const measureOnScroll = useCallback(
+    (el: HTMLDivElement) => {
+      const next = measureTrackOnScroll(el);
+      wasAtEndRef.current = next.overflows && !next.canScrollRight;
+    },
+    [measureTrackOnScroll],
+  );
 
   const bindTrack = useCallback(
     (node: HTMLDivElement | null) => {
@@ -190,10 +210,10 @@ export function FilterBar({
         if (trackRef.current === node) trackRef.current = null;
         prevLeadingWidthRef.current = null;
         wasAtEndRef.current = false;
-        setScrollState((prev) => (sameStripScrollState(prev, EMPTY_STRIP_SCROLL_STATE) ? prev : EMPTY_STRIP_SCROLL_STATE));
+        resetTrack();
       };
     },
-    [measure],
+    [measure, resetTrack],
   );
 
   useLayoutEffect(() => {
@@ -239,7 +259,7 @@ export function FilterBar({
         <div
           ref={bindTrack}
           data-slot="filter-bar-track"
-          onScroll={(event) => measure(event.currentTarget)}
+          onScroll={(event) => measureOnScroll(event.currentTarget)}
           onFocus={(event) => measure(event.currentTarget)}
           className="overflow-x-auto scroll-px-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:overflow-visible lg:scroll-px-0"
         >
@@ -343,6 +363,10 @@ export function FilterBar({
 const WHOLE_ESTATE = "__whole_estate__";
 const JUMP_MENU_UNIT = { one: "result", many: "results" } as const;
 
+function measureJumpMenu(el: HTMLDivElement): MenuScrollState {
+  return measureMenuScrollContainer(el, "[role='option']");
+}
+
 export function formatJumpMenuScrollHint(state: MenuScrollState): string | null {
   return formatMenuScrollHint(state, JUMP_MENU_UNIT);
 }
@@ -356,13 +380,12 @@ function JumpResultsMenu({
   readonly idx: GraphIndex;
   readonly results: readonly (LabGraph["nodes"][number] | null)[];
 }) {
-  const [scrollState, setScrollState] = useState<MenuScrollState>(EMPTY_MENU_SCROLL_STATE);
+  const { scrollState, measure, measureOnScroll, reset } = useSyncedScrollState(
+    EMPTY_MENU_SCROLL_STATE,
+    measureJumpMenu,
+    sameMenuScrollState,
+  );
   const listRef = useRef<HTMLDivElement | null>(null);
-
-  const measure = useCallback((el: HTMLDivElement) => {
-    const next = measureMenuScrollContainer(el, "[role='option']");
-    setScrollState((prev) => (sameMenuScrollState(prev, next) ? prev : next));
-  }, []);
 
   const bindList = useCallback(
     (node: HTMLDivElement | null) => {
@@ -374,20 +397,20 @@ function JumpResultsMenu({
       return () => {
         observer?.disconnect();
         if (listRef.current === node) listRef.current = null;
-        setScrollState((prev) => (sameMenuScrollState(prev, EMPTY_MENU_SCROLL_STATE) ? prev : EMPTY_MENU_SCROLL_STATE));
+        reset();
       };
     },
-    [measure],
+    [measure, reset],
   );
 
   useLayoutEffect(() => {
     const el = listRef.current;
     if (el === null || results.length === 0) {
-      setScrollState((prev) => (sameMenuScrollState(prev, EMPTY_MENU_SCROLL_STATE) ? prev : EMPTY_MENU_SCROLL_STATE));
+      reset();
       return;
     }
     measure(el);
-  }, [results, measure]);
+  }, [results, measure, reset]);
 
   const scrollHint = formatJumpMenuScrollHint(scrollState);
   const visibleRange = formatMenuVisibleRange(scrollState);
@@ -405,7 +428,7 @@ function JumpResultsMenu({
         <ComboboxList
           ref={bindList}
           aria-label="Jump results"
-          onScroll={(event) => measure(event.currentTarget)}
+          onScroll={(event) => measureOnScroll(event.currentTarget)}
           className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain scroll-pt-9 scroll-pb-6 p-1"
         >
           {results.map((n) => {

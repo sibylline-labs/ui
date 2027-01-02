@@ -8,7 +8,7 @@
  * lenses fit or as the user reaches either scroll boundary.
  */
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { cn } from "../cn.ts";
 import type { QuestionId } from "./ask.ts";
 import {
@@ -23,8 +23,13 @@ import {
   type MenuScrollState,
 } from "./menu-scroll.ts";
 import { BreakableText } from "./primitives.tsx";
+import { useSyncedScrollState } from "./use-synced-scroll-state.ts";
 
 const ASK_MENU_UNIT = { one: "lens", many: "lenses" } as const;
+
+function measureAskMenu(el: HTMLDivElement): AskMenuScrollState {
+  return measureMenuScrollContainer(el, "[data-slot='ask-menu-item']");
+}
 
 export type AskMenuQuestion = {
   readonly id: QuestionId;
@@ -59,26 +64,36 @@ export function AskLensMenu({
   readonly onQuestion: (q: QuestionId) => void;
   readonly onClose: () => void;
 }) {
-  const [scrollState, setScrollState] = useState<AskMenuScrollState>(EMPTY_MENU_SCROLL_STATE);
-
-  const measure = useCallback((el: HTMLDivElement) => {
-    const next = measureMenuScrollContainer(el, "[data-slot='ask-menu-item']");
-    setScrollState((prev) => (sameMenuScrollState(prev, next) ? prev : next));
-  }, []);
+  const { scrollState, measure, measureOnScroll, reset } = useSyncedScrollState(
+    EMPTY_MENU_SCROLL_STATE,
+    measureAskMenu,
+    sameMenuScrollState,
+  );
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const bindList = useCallback(
     (node: HTMLDivElement | null) => {
       if (node === null) return;
+      listRef.current = node;
       measure(node);
-      if (typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(() => measure(node));
-      observer.observe(node);
+      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure(node));
+      observer?.observe(node);
       const inner = node.firstElementChild;
-      if (inner instanceof HTMLElement) observer.observe(inner);
-      return () => observer.disconnect();
+      if (inner instanceof HTMLElement) observer?.observe(inner);
+      return () => {
+        observer?.disconnect();
+        if (listRef.current === node) listRef.current = null;
+        reset();
+      };
     },
-    [measure],
+    [measure, reset],
   );
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el === null) return;
+    measure(el);
+  }, [questions, measure]);
 
   const scrollHint = formatAskMenuScrollHint(scrollState);
   const visibleRange = formatAskMenuVisibleRange(scrollState);
@@ -93,7 +108,7 @@ export function AskLensMenu({
         <div
           ref={bindList}
           data-slot="ask-menu-list"
-          onScroll={(event) => measure(event.currentTarget)}
+          onScroll={(event) => measureOnScroll(event.currentTarget)}
           onFocus={(event) => measure(event.currentTarget)}
           className="max-h-60 overflow-y-auto overscroll-contain scroll-pt-6 scroll-pb-8 p-1.5"
         >

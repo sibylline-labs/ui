@@ -76,6 +76,36 @@ async function scrollMenuTo(list: Locator, top: number): Promise<{ readonly scro
   }, top);
 }
 
+async function captureSameFrameOnScroll(nav: Locator) {
+  return nav.evaluate(async (el) => {
+    const list = el.querySelector<HTMLElement>("[data-slot='ask-menu-list']")!;
+    return new Promise<{
+      readonly scrollTop: number;
+      readonly hasFadeTop: boolean;
+      readonly hasFadeBottom: boolean;
+      readonly hintText: string | null;
+    }>((resolve) => {
+      list.addEventListener(
+        "scroll",
+        () => {
+          requestAnimationFrame(() => {
+            const fadeTop = el.querySelector<HTMLElement>("[data-slot='ask-menu-fade-top']");
+            const fadeBottom = el.querySelector<HTMLElement>("[data-slot='ask-menu-fade-bottom']");
+            const hint = el.querySelector<HTMLElement>("[data-slot='ask-menu-scroll-hint']");
+            resolve({
+              scrollTop: Math.round(list.scrollTop),
+              hasFadeTop: fadeTop !== null && fadeTop.getBoundingClientRect().height > 0,
+              hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
+              hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
+            });
+          });
+        },
+        { once: true },
+      );
+    });
+  });
+}
+
 async function readDropdownAffordance(nav: Locator) {
   return nav.evaluate((el) => {
     const list = el.querySelector<HTMLElement>("[data-slot='ask-menu-list']");
@@ -274,12 +304,15 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel lens dropdown scroll a
     await settle(page);
     await nav.waitFor({ state: "visible" });
 
-    // 2. Scroll to mid-list and bottom on mobile: fades toggle cleanly and height stays stable.
+    // 2. Scroll to mid-list and bottom on mobile: fades toggle cleanly, counter updates, and height stays stable.
     await scrollMenuTo(list, 150);
     await settle(page);
     const atMid = await readDropdownAffordance(nav);
     expect(atMid.hasFadeTop).toBe(true);
     expect(atMid.hasFadeBottom).toBe(true);
+    expect(atMid.hintText).toMatch(/^Scroll · \d+ more lens(es)? \d+\u2013\d+ of 12$/);
+    expect(atMid.hintText).not.toBe("Scroll · 7 more lenses 1\u20135 of 12");
+    expect(atMid.hintSingleLine).toBe(true);
     expect(Math.abs(atMid.navHeight - atTop.navHeight)).toBeLessThanOrEqual(1);
 
     await scrollMenuTo(list, 10_000);
@@ -302,5 +335,157 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel lens dropdown scroll a
     expect(await axeDefects(page)).toEqual([]);
 
     await close(page);
+  }, SLOW);
+
+  // admits: integration: React flushSync ordering relative to Blink scroll-event-to-rAF paint, CDP touch drag, and zero-warning console lifecycle exist only in a real browser.
+  test("phone and desktop AskPanel lens dropdown synchronize footer counter and edge fades in the same animation frame as scrollIntoView, programmatic scroll, and touch drag", async () => {
+    // 1. Phone 375x812: scrollIntoView to Reach (lenses 4-8/4-9 Custody..Path) updates footer and fades in the same animation frame.
+    const phone = await open(PHONE, true);
+    const phoneErrors: string[] = [];
+    phone.on("console", (msg) => {
+      if (msg.type() === "error" || msg.type() === "warning") phoneErrors.push(`${msg.type()}: ${msg.text()}`);
+    });
+    phone.on("pageerror", (err) => phoneErrors.push(`pageerror: ${err.message}`));
+
+    await phone.getByRole("button", { name: /^Ask$/ }).tap();
+    await settle(phone);
+    const ask = phone.getByRole("complementary", { name: "Ask the graph" });
+    const trigger = ask.locator("button[aria-expanded]");
+    await trigger.tap();
+    await settle(phone);
+
+    const nav = ask.getByRole("navigation", { name: "All graph questions" });
+    const list = nav.locator("[data-slot='ask-menu-list']");
+    await nav.waitFor({ state: "visible" });
+    expect((await readDropdownAffordance(nav)).hintText).toBe("Scroll · 7 more lenses 1\u20135 of 12");
+
+    const sameFramePhone = await nav.evaluate(async (el) => {
+      const scroller = el.querySelector<HTMLElement>("[data-slot='ask-menu-list']")!;
+      const reachBtn = [...el.querySelectorAll<HTMLButtonElement>("[data-slot='ask-menu-item']")].find((b) =>
+        b.textContent?.includes("Reach"),
+      )!;
+      return new Promise<{
+        readonly scrollTop: number;
+        readonly hasFadeTop: boolean;
+        readonly hasFadeBottom: boolean;
+        readonly hintText: string | null;
+      }>((resolve) => {
+        scroller.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              const fadeTop = el.querySelector<HTMLElement>("[data-slot='ask-menu-fade-top']");
+              const fadeBottom = el.querySelector<HTMLElement>("[data-slot='ask-menu-fade-bottom']");
+              const hint = el.querySelector<HTMLElement>("[data-slot='ask-menu-scroll-hint']");
+              resolve({
+                scrollTop: Math.round(scroller.scrollTop),
+                hasFadeTop: fadeTop !== null && fadeTop.getBoundingClientRect().height > 0,
+                hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
+                hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
+              });
+            });
+          },
+          { once: true },
+        );
+        reachBtn.scrollIntoView({ block: "center" });
+      });
+    });
+    expect(sameFramePhone.scrollTop).toBeGreaterThan(100);
+    expect(sameFramePhone.hasFadeTop).toBe(true);
+    expect(sameFramePhone.hasFadeBottom).toBe(true);
+    expect(sameFramePhone.hintText).toMatch(/^Scroll · [34] more lenses 4\u2013[89] of 12$/);
+    expect(sameFramePhone.hintText).not.toBe("Scroll · 7 more lenses 1\u20135 of 12");
+
+    // 2. Real touch drag on phone synchronizes footer counter and top fade immediately.
+    await scrollMenuTo(list, 0);
+    await settle(phone);
+    const listBox = await list.boundingBox();
+    expect(listBox).not.toBeNull();
+    const cdp = await phone.context().newCDPSession(phone);
+    const cx = Math.round(listBox!.x + listBox!.width / 2);
+    const startY = Math.round(listBox!.y + listBox!.height - 30);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: cx, y: startY, id: 1 }] });
+    for (let step = 1; step <= 8; step += 1) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: cx, y: startY - step * 18, id: 1 }],
+      });
+      await phone.waitForTimeout(16);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const afterTouch = await readDropdownAffordance(nav);
+    expect(afterTouch.scrollTop).toBeGreaterThan(80);
+    expect(afterTouch.hasFadeTop).toBe(true);
+    expect(afterTouch.hintText).toMatch(/^Scroll · \d+ more lens(es)? \d+\u2013\d+ of 12$/);
+    expect(afterTouch.hintText).not.toBe("Scroll · 7 more lenses 1\u20135 of 12");
+    expect(afterTouch.hintSingleLine).toBe(true);
+    expect(await checkPage(phone, CORNERS)).toEqual([]);
+    expect(await axeDefects(phone)).toEqual([]);
+
+    // 3. Reopen and tap below-the-fold Reach immediately (matching automated/fast touch flow): same-frame scroll never paints 1-5 of 12.
+    await trigger.tap();
+    await nav.waitFor({ state: "hidden" });
+    await trigger.tap();
+    await nav.waitFor({ state: "visible" });
+    const tapScrollPromise = captureSameFrameOnScroll(nav);
+    await nav.getByRole("button", { name: /Reach/ }).tap();
+    const tapScrollState = await tapScrollPromise;
+    expect(tapScrollState.scrollTop).toBeGreaterThan(100);
+    expect(tapScrollState.hasFadeTop).toBe(true);
+    expect(tapScrollState.hintText).toMatch(/^Scroll · [34] more lenses 4\u2013[89] of 12$/);
+    await nav.waitFor({ state: "hidden" });
+    expect(await trigger.innerText()).toContain("Ask · Reach (12 lenses)");
+    expect(phoneErrors).toEqual([]);
+    await close(phone);
+
+    // 4. Desktop 1280x840: programmatic scroll updates footer counter and top fade in the same animation frame.
+    const desktop = await open(DESKTOP, true);
+    const desktopErrors: string[] = [];
+    desktop.on("console", (msg) => {
+      if (msg.type() === "error" || msg.type() === "warning") desktopErrors.push(`${msg.type()}: ${msg.text()}`);
+    });
+    desktop.on("pageerror", (err) => desktopErrors.push(`pageerror: ${err.message}`));
+
+    const dAsk = desktop.getByRole("complementary", { name: "Ask the graph" });
+    await dAsk.locator("button[aria-expanded]").click();
+    await settle(desktop);
+    const dNav = dAsk.getByRole("navigation", { name: "All graph questions" });
+    await dNav.waitFor({ state: "visible" });
+
+    const sameFrameDesktop = await dNav.evaluate(async (el) => {
+      const scroller = el.querySelector<HTMLElement>("[data-slot='ask-menu-list']")!;
+      return new Promise<{
+        readonly scrollTop: number;
+        readonly hasFadeTop: boolean;
+        readonly hasFadeBottom: boolean;
+        readonly hintText: string | null;
+      }>((resolve) => {
+        scroller.addEventListener(
+          "scroll",
+          () => {
+            requestAnimationFrame(() => {
+              const fadeTop = el.querySelector<HTMLElement>("[data-slot='ask-menu-fade-top']");
+              const fadeBottom = el.querySelector<HTMLElement>("[data-slot='ask-menu-fade-bottom']");
+              const hint = el.querySelector<HTMLElement>("[data-slot='ask-menu-scroll-hint']");
+              resolve({
+                scrollTop: Math.round(scroller.scrollTop),
+                hasFadeTop: fadeTop !== null && fadeTop.getBoundingClientRect().height > 0,
+                hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
+                hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
+              });
+            });
+          },
+          { once: true },
+        );
+        scroller.scrollTop = 150;
+      });
+    });
+    expect(sameFrameDesktop.scrollTop).toBeGreaterThan(100);
+    expect(sameFrameDesktop.hasFadeTop).toBe(true);
+    expect(sameFrameDesktop.hasFadeBottom).toBe(true);
+    expect(sameFrameDesktop.hintText).toMatch(/^Scroll · \d+ more lens(es)? \d+\u2013\d+ of 12$/);
+    expect(sameFrameDesktop.hintText).not.toBe("Scroll · 7 more lenses 1\u20135 of 12");
+    expect(desktopErrors).toEqual([]);
+    await close(desktop);
   }, SLOW);
 });
