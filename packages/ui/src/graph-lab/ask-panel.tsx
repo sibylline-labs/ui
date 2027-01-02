@@ -243,17 +243,27 @@ function RowItem({
   const { copied, copy } = useClipboardCopy(1500);
   const hasNodes = row.nodes.length + (row.lost?.length ?? 0) > 0;
   return (
-    <li className="group/row relative">
-      <div className="flex items-stretch">
+    <li className="relative">
+      <div
+        data-slot="ask-row"
+        onMouseEnter={() => onHover(row)}
+        onFocus={() => onHover(row)}
+        onBlur={(event) => {
+          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+            onHover(null);
+          }
+        }}
+        className={cn(
+          "group/row flex items-stretch rounded-md transition-colors duration-150",
+          on ? "bg-ink/6 ring-1 ring-accent/50" : "hover:bg-ink/4 focus-within:bg-ink/4",
+        )}
+      >
         <button
           type="button"
           onClick={() => onRow(row)}
-          onMouseEnter={() => onHover(row)}
-          onFocus={() => onHover(row)}
-          onBlur={() => onHover(null)}
           className={cn(
-            "min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-ink/4",
-            on && "bg-ink/6 ring-1 ring-accent/50",
+            "min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1.5 text-left",
+            hasNodes && (on ? "rounded-r-none" : "group-hover/row:rounded-r-none group-focus-within/row:rounded-r-none"),
           )}
         >
           <div className="flex items-baseline gap-2 text-ui">
@@ -276,7 +286,12 @@ function RowItem({
             aria-label={`Frame ${row.text} on canvas`}
             title="Frame on canvas"
             onClick={() => onFrame(row)}
-            className="flex w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md text-ink-3 opacity-0 group-hover/row:ml-0.5 group-hover/row:w-7 group-hover/row:opacity-100 group-focus-within/row:ml-0.5 group-focus-within/row:w-7 group-focus-within/row:opacity-100 hover:bg-ink/6 hover:text-accent focus-visible:ml-0.5 focus-visible:w-7 focus-visible:opacity-100"
+            className={cn(
+              "flex shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-r-md text-ink-3 transition-colors duration-150 hover:bg-ink/6 hover:text-accent",
+              on
+                ? "w-7 border-l border-accent/25 opacity-100"
+                : "w-0 border-l-0 border-transparent opacity-0 group-hover/row:w-7 group-hover/row:border-l group-hover/row:border-hairline group-hover/row:opacity-100 group-focus-within/row:w-7 group-focus-within/row:border-l group-focus-within/row:border-hairline group-focus-within/row:opacity-100 focus-visible:w-7 focus-visible:border-l focus-visible:border-hairline focus-visible:opacity-100",
+            )}
           >
             <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
           </button>
