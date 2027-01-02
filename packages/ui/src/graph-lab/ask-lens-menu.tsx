@@ -11,11 +11,20 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useState } from "react";
 import { cn } from "../cn.ts";
 import type { QuestionId } from "./ask.ts";
+import {
+  computeMenuScrollState,
+  EMPTY_MENU_SCROLL_STATE,
+  formatMenuScrollHint,
+  formatMenuVisibleRange,
+  measureMenuScrollContainer,
+  sameMenuScrollState,
+  type MenuItemMetric,
+  type MenuScrollMetrics,
+  type MenuScrollState,
+} from "./menu-scroll.ts";
 import { BreakableText } from "./primitives.tsx";
-import { plural } from "./text.ts";
 
-const SCROLL_EPS = 1;
-const MIN_READABLE_PX = 12;
+const ASK_MENU_UNIT = { one: "lens", many: "lenses" } as const;
 
 export type AskMenuQuestion = {
   readonly id: QuestionId;
@@ -23,124 +32,18 @@ export type AskMenuQuestion = {
   readonly available: boolean;
 };
 
-export type AskMenuItemMetric = {
-  readonly top: number;
-  readonly bottom: number;
-};
+export type AskMenuItemMetric = MenuItemMetric;
+export type AskMenuScrollMetrics = MenuScrollMetrics;
+export type AskMenuScrollState = MenuScrollState;
 
-export type AskMenuScrollMetrics = {
-  readonly scrollTop: number;
-  readonly clientHeight: number;
-  readonly scrollHeight: number;
-  readonly items: readonly AskMenuItemMetric[];
-};
-
-export type AskMenuScrollState = {
-  readonly overflows: boolean;
-  readonly canScrollUp: boolean;
-  readonly canScrollDown: boolean;
-  readonly aboveCount: number;
-  readonly visibleStart: number;
-  readonly visibleEnd: number;
-  readonly belowCount: number;
-  readonly total: number;
-};
-
-const EMPTY_SCROLL_STATE: AskMenuScrollState = {
-  overflows: false,
-  canScrollUp: false,
-  canScrollDown: false,
-  aboveCount: 0,
-  visibleStart: 0,
-  visibleEnd: 0,
-  belowCount: 0,
-  total: 0,
-};
-
-export function computeMenuScrollState(metrics: AskMenuScrollMetrics): AskMenuScrollState {
-  const total = metrics.items.length;
-  const overflows = metrics.clientHeight > 0 && metrics.scrollHeight > metrics.clientHeight + SCROLL_EPS;
-  const canScrollUp = overflows && metrics.scrollTop > SCROLL_EPS;
-  const canScrollDown = overflows && metrics.scrollTop + metrics.clientHeight < metrics.scrollHeight - SCROLL_EPS;
-
-  if (total === 0) {
-    return {
-      overflows,
-      canScrollUp,
-      canScrollDown,
-      aboveCount: 0,
-      visibleStart: 0,
-      visibleEnd: 0,
-      belowCount: 0,
-      total: 0,
-    };
-  }
-
-  if (!overflows) {
-    return {
-      overflows: false,
-      canScrollUp: false,
-      canScrollDown: false,
-      aboveCount: 0,
-      visibleStart: 1,
-      visibleEnd: total,
-      belowCount: 0,
-      total,
-    };
-  }
-
-  const edge = Math.min(MIN_READABLE_PX, Math.max(SCROLL_EPS, metrics.clientHeight / 3));
-  let aboveCount = 0;
-  let belowCount = 0;
-  for (const item of metrics.items) {
-    if (item.bottom <= edge) aboveCount += 1;
-    else if (item.top >= metrics.clientHeight - edge) belowCount += 1;
-  }
-  const visibleCount = Math.max(0, total - aboveCount - belowCount);
-  return {
-    overflows,
-    canScrollUp,
-    canScrollDown,
-    aboveCount,
-    visibleStart: visibleCount > 0 ? aboveCount + 1 : 0,
-    visibleEnd: visibleCount > 0 ? aboveCount + visibleCount : 0,
-    belowCount,
-    total,
-  };
-}
+export { computeMenuScrollState };
 
 export function formatAskMenuScrollHint(state: AskMenuScrollState): string | null {
-  if (!state.overflows) return null;
-  if (state.canScrollDown) {
-    return state.belowCount > 0
-      ? `Scroll · ${plural(state.belowCount, "more lens", "more lenses")}`
-      : "Scroll for more";
-  }
-  if (state.canScrollUp) {
-    return state.aboveCount > 0
-      ? `Scroll up · ${plural(state.aboveCount, "lens", "lenses")}`
-      : "Scroll up";
-  }
-  return null;
+  return formatMenuScrollHint(state, ASK_MENU_UNIT);
 }
 
 export function formatAskMenuVisibleRange(state: AskMenuScrollState): string {
-  if (state.total === 0 || state.visibleStart <= 0 || state.visibleEnd < state.visibleStart) return "";
-  if (state.visibleStart === state.visibleEnd) return `${state.visibleStart} of ${state.total}`;
-  return `${state.visibleStart}\u2013${state.visibleEnd} of ${state.total}`;
-}
-
-function sameScrollState(a: AskMenuScrollState, b: AskMenuScrollState): boolean {
-  return (
-    a.overflows === b.overflows &&
-    a.canScrollUp === b.canScrollUp &&
-    a.canScrollDown === b.canScrollDown &&
-    a.aboveCount === b.aboveCount &&
-    a.visibleStart === b.visibleStart &&
-    a.visibleEnd === b.visibleEnd &&
-    a.belowCount === b.belowCount &&
-    a.total === b.total
-  );
+  return formatMenuVisibleRange(state);
 }
 
 export function AskLensMenu({
@@ -156,21 +59,11 @@ export function AskLensMenu({
   readonly onQuestion: (q: QuestionId) => void;
   readonly onClose: () => void;
 }) {
-  const [scrollState, setScrollState] = useState<AskMenuScrollState>(EMPTY_SCROLL_STATE);
+  const [scrollState, setScrollState] = useState<AskMenuScrollState>(EMPTY_MENU_SCROLL_STATE);
 
   const measure = useCallback((el: HTMLDivElement) => {
-    const listRect = el.getBoundingClientRect();
-    const items = Array.from(el.querySelectorAll<HTMLButtonElement>("[data-slot='ask-menu-item']"), (button) => {
-      const rect = button.getBoundingClientRect();
-      return { top: rect.top - listRect.top, bottom: rect.bottom - listRect.top };
-    });
-    const next = computeMenuScrollState({
-      scrollTop: el.scrollTop,
-      clientHeight: el.clientHeight,
-      scrollHeight: el.scrollHeight,
-      items,
-    });
-    setScrollState((prev) => (sameScrollState(prev, next) ? prev : next));
+    const next = measureMenuScrollContainer(el, "[data-slot='ask-menu-item']");
+    setScrollState((prev) => (sameMenuScrollState(prev, next) ? prev : next));
   }, []);
 
   const bindList = useCallback(

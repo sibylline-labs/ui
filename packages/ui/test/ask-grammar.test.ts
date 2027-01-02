@@ -3,7 +3,9 @@ import { computeMenuScrollState, formatAskMenuScrollHint, formatAskMenuVisibleRa
 import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveSectionNote } from "../src/graph-lab/ask-panel.tsx";
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
+import { formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
 import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
+import { formatMenuVisibleRange } from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
 import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
 import {
@@ -801,6 +803,118 @@ describe("graph-lab AskLensMenu scroll affordance state and grammar", () => {
     expect(singleVisible.visibleStart).toBe(1);
     expect(singleVisible.visibleEnd).toBe(1);
     expect(formatAskMenuVisibleRange(singleVisible)).toBe("1 of 2");
+  });
+});
+
+function packedJumpItems(count: number, rowHeight: number, scrollTop: number, pad = 4): readonly AskMenuItemMetric[] {
+  return Array.from({ length: count }, (_, i) => {
+    const start = pad + i * rowHeight;
+    return { top: start - scrollTop, bottom: start + rowHeight - scrollTop };
+  });
+}
+
+describe("graph-lab JumpResultsMenu scroll affordance state and grammar", () => {
+  // admits: algorithmic: viewport-relative item partition arithmetic, edge clamping, and singular-vs-plural result/results scroll-hint formatting across overflow boundaries cannot be proven by TypeScript types or ast-grep.
+  test("formatJumpMenuScrollHint and computeMenuScrollState cover 15-item CommandJump top, mid, singular, near-bottom, bottom, clipped-top, and filtered non-overflow partitions", () => {
+    const rowHeight = 29;
+    const totalHeight15 = 4 + 15 * rowHeight + 4;
+    const clientHeight = 320;
+
+    // 1. Filtered short list (3 items) fits without overflow and hides the scroll hint.
+    const filtered = computeMenuScrollState({
+      scrollTop: 0,
+      clientHeight: 95,
+      scrollHeight: 95,
+      items: packedJumpItems(3, rowHeight, 0),
+    });
+    expect(filtered.overflows).toBe(false);
+    expect(formatJumpMenuScrollHint(filtered)).toBeNull();
+    expect(formatMenuVisibleRange(filtered)).toBe("1\u20133 of 3");
+
+    // 2. Top of 15-item list: 11 visible, 4 below.
+    const atTop = computeMenuScrollState({
+      scrollTop: 0,
+      clientHeight,
+      scrollHeight: totalHeight15,
+      items: packedJumpItems(15, rowHeight, 0),
+    });
+    expect(atTop.overflows).toBe(true);
+    expect(atTop.canScrollUp).toBe(false);
+    expect(atTop.canScrollDown).toBe(true);
+    expect(atTop.aboveCount).toBe(0);
+    expect(atTop.belowCount).toBe(4);
+    expect(formatJumpMenuScrollHint(atTop)).toBe("Scroll · 4 more results");
+    expect(formatMenuVisibleRange(atTop)).toBe("1\u201311 of 15");
+
+    // 3. Mid-scroll: both fades active and partition sums to 15.
+    const mid = computeMenuScrollState({
+      scrollTop: 60,
+      clientHeight,
+      scrollHeight: totalHeight15,
+      items: packedJumpItems(15, rowHeight, 60),
+    });
+    expect(mid.canScrollUp).toBe(true);
+    expect(mid.canScrollDown).toBe(true);
+    expect(mid.aboveCount + (mid.visibleEnd - mid.visibleStart + 1) + mid.belowCount).toBe(15);
+    expect(formatJumpMenuScrollHint(mid)).toBe(`Scroll · ${mid.belowCount} more results`);
+
+    // 4. Singular 1 result below and near-bottom clipped tail fallback.
+    const oneBelow = computeMenuScrollState({
+      scrollTop: totalHeight15 - clientHeight - 25,
+      clientHeight,
+      scrollHeight: totalHeight15,
+      items: packedJumpItems(15, rowHeight, totalHeight15 - clientHeight - 25),
+    });
+    expect(oneBelow.canScrollDown).toBe(true);
+    expect(oneBelow.belowCount).toBe(1);
+    expect(formatJumpMenuScrollHint(oneBelow)).toBe("Scroll · 1 more result");
+
+    const nearBottom = computeMenuScrollState({
+      scrollTop: totalHeight15 - clientHeight - 10,
+      clientHeight,
+      scrollHeight: totalHeight15,
+      items: packedJumpItems(15, rowHeight, totalHeight15 - clientHeight - 10),
+    });
+    expect(nearBottom.canScrollDown).toBe(true);
+    expect(nearBottom.belowCount).toBe(0);
+    expect(formatJumpMenuScrollHint(nearBottom)).toBe("Scroll for more");
+
+    // 5. Scroll end: bottom fade clears, 4 results above.
+    const atBottom = computeMenuScrollState({
+      scrollTop: totalHeight15 - clientHeight,
+      clientHeight,
+      scrollHeight: totalHeight15,
+      items: packedJumpItems(15, rowHeight, totalHeight15 - clientHeight),
+    });
+    expect(atBottom.canScrollUp).toBe(true);
+    expect(atBottom.canScrollDown).toBe(false);
+    expect(atBottom.aboveCount).toBe(4);
+    expect(atBottom.belowCount).toBe(0);
+    expect(formatJumpMenuScrollHint(atBottom)).toBe("Scroll up · 4 results");
+    expect(formatMenuVisibleRange(atBottom)).toBe("5\u201315 of 15");
+
+    // 6. Singular 1 result above and clipped-top-only fallback.
+    const oneAbove = computeMenuScrollState({
+      scrollTop: 35,
+      clientHeight: 120,
+      scrollHeight: 155,
+      items: packedJumpItems(5, 29, 35),
+    });
+    expect(oneAbove.canScrollUp).toBe(true);
+    expect(oneAbove.canScrollDown).toBe(false);
+    expect(oneAbove.aboveCount).toBe(1);
+    expect(formatJumpMenuScrollHint(oneAbove)).toBe("Scroll up · 1 result");
+
+    const clippedTopOnly = computeMenuScrollState({
+      scrollTop: 10,
+      clientHeight: 120,
+      scrollHeight: 130,
+      items: packedJumpItems(4, 30, 10),
+    });
+    expect(clippedTopOnly.canScrollUp).toBe(true);
+    expect(clippedTopOnly.canScrollDown).toBe(false);
+    expect(clippedTopOnly.aboveCount).toBe(0);
+    expect(formatJumpMenuScrollHint(clippedTopOnly)).toBe("Scroll up");
   });
 });
 

@@ -11,10 +11,18 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@ui-sdk/react/combobox";
-import { Globe, Layers, Search, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Globe, Layers, Search, X } from "lucide-react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../cn.ts";
+import {
+  EMPTY_MENU_SCROLL_STATE,
+  formatMenuScrollHint,
+  formatMenuVisibleRange,
+  measureMenuScrollContainer,
+  sameMenuScrollState,
+  type MenuScrollState,
+} from "./menu-scroll.ts";
 import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
 import { asLabel, type GraphIndex, KIND_PLURAL, KIND_WORD, TYPE_WORD } from "./scene.ts";
 import { KIND_ICON, KIND_TEXT, TYPE_BG } from "./palette.ts";
@@ -189,6 +197,11 @@ export function FilterBar({
 }
 
 const WHOLE_ESTATE = "__whole_estate__";
+const JUMP_MENU_UNIT = { one: "result", many: "results" } as const;
+
+export function formatJumpMenuScrollHint(state: MenuScrollState): string | null {
+  return formatMenuScrollHint(state, JUMP_MENU_UNIT);
+}
 
 function JumpResultsMenu({
   anchor,
@@ -199,6 +212,42 @@ function JumpResultsMenu({
   readonly idx: GraphIndex;
   readonly results: readonly (LabGraph["nodes"][number] | null)[];
 }) {
+  const [scrollState, setScrollState] = useState<MenuScrollState>(EMPTY_MENU_SCROLL_STATE);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const measure = useCallback((el: HTMLDivElement) => {
+    const next = measureMenuScrollContainer(el, "[role='option']");
+    setScrollState((prev) => (sameMenuScrollState(prev, next) ? prev : next));
+  }, []);
+
+  const bindList = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (node === null) return;
+      listRef.current = node;
+      measure(node);
+      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure(node));
+      observer?.observe(node);
+      return () => {
+        observer?.disconnect();
+        if (listRef.current === node) listRef.current = null;
+        setScrollState((prev) => (sameMenuScrollState(prev, EMPTY_MENU_SCROLL_STATE) ? prev : EMPTY_MENU_SCROLL_STATE));
+      };
+    },
+    [measure],
+  );
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el === null || results.length === 0) {
+      setScrollState((prev) => (sameMenuScrollState(prev, EMPTY_MENU_SCROLL_STATE) ? prev : EMPTY_MENU_SCROLL_STATE));
+      return;
+    }
+    measure(el);
+  }, [results, measure]);
+
+  const scrollHint = formatJumpMenuScrollHint(scrollState);
+  const visibleRange = formatMenuVisibleRange(scrollState);
+
   return (
     <ComboboxContent
       anchor={anchor}
@@ -206,30 +255,72 @@ function JumpResultsMenu({
       align="start"
       sideOffset={4}
       collisionPadding={8}
-      className="z-50 m-0 flex max-h-[min(24rem,var(--available-height))] w-(--anchor-width) max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-hairline-strong bg-raised p-1 font-sans text-ink shadow-panel outline-none sm:w-96"
+      className="z-50 m-0 flex max-h-[min(24rem,var(--available-height))] w-(--anchor-width) max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-hairline-strong bg-raised font-sans text-ink shadow-panel outline-none sm:w-96"
     >
-      <ComboboxList aria-label="Jump results" className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain">
-        {results.map((n) => {
-          const Icon = n === null ? Globe : KIND_ICON[n.kind];
-          const deg = n === null ? null : (idx.out.get(n.id)?.length ?? 0) + (idx.in.get(n.id)?.length ?? 0);
-          const value = n?.id ?? WHOLE_ESTATE;
-          const label = n === null ? "Whole estate" : n.name;
-          return (
-            <ComboboxItem
-              key={value}
-              value={value}
-              label={label}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-micro text-ink-2 transition-colors outline-none data-highlighted:bg-ink/6 data-highlighted:text-ink"
-            >
-              <Icon className={cn("size-3.5 shrink-0", n === null ? "text-ink-3" : KIND_TEXT[n.kind])} aria-hidden="true" />
-              <span className="truncate font-medium">{label}</span>
-              {deg !== null && <span className="ml-auto shrink-0 font-mono text-ink-3 tabular-nums">{deg}</span>}
-              <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto")}>{n === null ? "E" : asLabel(KIND_WORD[n.kind])}</span>
-            </ComboboxItem>
-          );
-        })}
-      </ComboboxList>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline px-2 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ComboboxList
+          ref={bindList}
+          aria-label="Jump results"
+          onScroll={(event) => measure(event.currentTarget)}
+          className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain scroll-pt-9 scroll-pb-6 p-1"
+        >
+          {results.map((n) => {
+            const Icon = n === null ? Globe : KIND_ICON[n.kind];
+            const deg = n === null ? null : (idx.out.get(n.id)?.length ?? 0) + (idx.in.get(n.id)?.length ?? 0);
+            const value = n?.id ?? WHOLE_ESTATE;
+            const label = n === null ? "Whole estate" : n.name;
+            return (
+              <ComboboxItem
+                key={value}
+                value={value}
+                label={label}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-micro text-ink-2 transition-colors outline-none data-highlighted:bg-ink/6 data-highlighted:text-ink"
+              >
+                <Icon className={cn("size-3.5 shrink-0", n === null ? "text-ink-3" : KIND_TEXT[n.kind])} aria-hidden="true" />
+                <span className="truncate font-medium">{label}</span>
+                {deg !== null && <span className="ml-auto shrink-0 font-mono text-ink-3 tabular-nums">{deg}</span>}
+                <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto", n === null && "hidden sm:inline")}>
+                  {n === null ? "E" : asLabel(KIND_WORD[n.kind])}
+                </span>
+              </ComboboxItem>
+            );
+          })}
+        </ComboboxList>
+        {scrollState.canScrollUp && (
+          <div
+            aria-hidden="true"
+            data-slot="jump-menu-fade-top"
+            className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-linear-to-b from-raised via-raised/75 to-transparent"
+          />
+        )}
+        {scrollState.canScrollDown && (
+          <div
+            aria-hidden="true"
+            data-slot="jump-menu-fade-bottom"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-raised via-raised/70 to-transparent"
+          />
+        )}
+      </div>
+      {scrollState.overflows && scrollHint !== null && (
+        <div
+          data-slot="jump-menu-scroll-hint"
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline bg-sunken/40 px-2.5 py-1.5 font-mono text-micro text-ink-3"
+        >
+          <span className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap">
+            {scrollState.canScrollDown ? (
+              <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="size-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{scrollHint}</span>
+          </span>
+          {visibleRange !== "" && <span className="shrink-0 whitespace-nowrap tabular-nums">{visibleRange}</span>}
+        </div>
+      )}
+      <div
+        data-slot="jump-menu-footer"
+        className="hidden shrink-0 items-center justify-between gap-2 border-t border-hairline px-2.5 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3 sm:flex"
+      >
         <span>↵ walk</span>
         <span>⇧↵ inspect</span>
       </div>
