@@ -30,8 +30,10 @@ export {
 } from "./ask.ts";
 export { AskPanel, type AskPanelProps } from "./ask-panel.tsx";
 export {
+  CONTEXT_TRAY_BOTTOM_INSET,
   fitFullBounds,
   fitViewForBounds,
+  floatingContextTrayInset,
   frameBandStepView,
   frameBoxesView,
   inspectorCloseRefitView,

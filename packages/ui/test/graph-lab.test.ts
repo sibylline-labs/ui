@@ -7,9 +7,11 @@ import {
   CARD_HALO_OUTSET,
   columnBandRect,
   columnHeadingBox,
+  CONTEXT_TRAY_BOTTOM_INSET,
   estateStats,
   fitFullBounds,
   fitViewForBounds,
+  floatingContextTrayInset,
   frameBandStepView,
   frameBoxesView,
   indexGraph,
@@ -1157,5 +1159,97 @@ describe("graph-lab", () => {
       types: new Set(["calls", "reads"]),
     })!;
     assertAllBandsStrictlyEnclosed(layoutScene(sceneOf(dIdx, rooted, true, new Set()), "bands"));
+  });
+
+  // admits: algorithmic: ContextTray breakpoint thresholds (672px @2xl canvas, 1536px 2xl docked inspector), screen-space vertical clearance projection against kNoCropRight, and zero-inset backward compatibility across Bands/Rings/Web cannot be held by types or lint.
+  test("floatingContextTrayInset and camera framing reserve bottom clearance above ContextTray without overlapping LAYER 0 nodes or clipping off-screen columns", () => {
+    // 1. Breakpoint contract matches ContextTray visibility (@2xl canvas when inspector closed, 2xl viewport when inspector open).
+    expect(floatingContextTrayInset(false, false, 704, 1024)).toBe(0);
+    expect(floatingContextTrayInset(true, false, 0, 1024)).toBe(0);
+    expect(floatingContextTrayInset(true, false, 671, 1024)).toBe(0);
+    expect(floatingContextTrayInset(true, false, 672, 1024)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
+    expect(floatingContextTrayInset(true, false, 704, 1024)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
+    expect(floatingContextTrayInset(true, true, 1280, 1535)).toBe(0);
+    expect(floatingContextTrayInset(true, true, 928, 1536)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
+
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const bands = layoutScene(scene, "bands");
+    const cols = bands.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+    const colRect0 = columnBandRect(cols[0]!);
+    const sessionBox = bands.boxes.get("srn:config:session_ttl_days")!;
+    const trialBox = bands.boxes.get("srn:config:trial_days")!;
+
+    // 2. Bands framing at 1024x768 (704x559), 1024x768 Ask closed (1024x559), 1280x720 (960x541), 1024x640 (704x431), 1280x840 (960x661), and 1600x900 (1280x751).
+    for (const [w, h, minK] of [
+      [704, 559, 0.72],
+      [1024, 559, 0.72],
+      [960, 541, 0.72],
+      [704, 431, 0.55],
+      [960, 661, 0.72],
+      [1280, 751, 0.72],
+    ] as const) {
+      const trayTop = h - (w >= 1024 ? 46 : 39);
+      const view = fitViewForBounds(bands.bounds, w, h, "bands", 28, 0, bands.guides, CONTEXT_TRAY_BOTTOM_INSET);
+      expect(view.k).toBeGreaterThanOrEqual(minK);
+
+      // LAYER 0 column bottom and bottom-most pills clear ContextTray with generous vertical headroom.
+      const colBottomY = view.y + (colRect0.y + colRect0.h) * view.k;
+      const sessionBottomY = view.y + (sessionBox.y + sessionBox.h / 2) * view.k;
+      const trialBottomY = view.y + (trialBox.y + trialBox.h / 2) * view.k;
+      const headingTopY = view.y + (cols[0]!.top - 34) * view.k;
+      expect(headingTopY).toBeGreaterThanOrEqual(50);
+      expect(colBottomY).toBeLessThanOrEqual(h - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
+      expect(trayTop - colBottomY).toBeGreaterThanOrEqual(16);
+      expect(trayTop - sessionBottomY).toBeGreaterThanOrEqual(36);
+      expect(trayTop - trialBottomY).toBeGreaterThanOrEqual(30);
+
+      // Off-screen right band (if any) starts strictly past the canvas edge (zero mid-column cropping).
+      const win = visibleBandWindow(view, w, bands.guides, 0)!;
+      if (win.offRight > 0) {
+        const nextCol = cols[win.lastVisible + 1]!;
+        expect(view.x + (nextCol.x - nextCol.width / 2) * view.k).toBeGreaterThanOrEqual(w);
+        const stepped = frameBandStepView(bands.bounds, w, h, bands.guides, win, 1, 28, 0, CONTEXT_TRAY_BOTTOM_INSET)!;
+        expect(stepped.y + (colRect0.y + colRect0.h) * stepped.k).toBeLessThanOrEqual(h - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
+      }
+    }
+
+    // 3. Explicit full fit, focus framing, inspector-close refit, Rings, and Web all honor bottomInset.
+    const full = fitFullBounds(bands.bounds, 704, 559, 28, 0, CONTEXT_TRAY_BOTTOM_INSET);
+    expect(full.y + bands.bounds.maxY * full.k).toBeLessThanOrEqual(559 - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
+
+    const focused = frameBoxesView([sessionBox, trialBox], 704, 559, 1.25, 0, CONTEXT_TRAY_BOTTOM_INSET)!;
+    expect(focused.y + (trialBox.y + trialBox.h / 2) * focused.k).toBeLessThanOrEqual(559 - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
+
+    const afterInspector = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1024,
+      canvasWidth: 704,
+      canvasHeight: 559,
+      layout: bands,
+      bottomInset: CONTEXT_TRAY_BOTTOM_INSET,
+    })!;
+    expect(afterInspector.y + (colRect0.y + colRect0.h) * afterInspector.k).toBeLessThanOrEqual(559 - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
+
+    for (const kind of ["radial", "web"] as const) {
+      const layout = layoutScene(scene, kind);
+      const view = fitViewForBounds(layout.bounds, 704, 559, kind, 28, 0, layout.guides, CONTEXT_TRAY_BOTTOM_INSET);
+      expect(view.y + layout.bounds.maxY * view.k).toBeLessThanOrEqual(559 - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
+    }
+
+    // 4. Zero bottomInset stays bit-for-bit identical to omitted parameter.
+    expect(fitViewForBounds(bands.bounds, 704, 629, "bands", 28, 0, bands.guides, 0)).toEqual(
+      fitViewForBounds(bands.bounds, 704, 629, "bands", 28, 0, bands.guides),
+    );
+    expect(fitFullBounds(bands.bounds, 704, 629, 28, 0, 0)).toEqual(fitFullBounds(bands.bounds, 704, 629, 28, 0));
   });
 });

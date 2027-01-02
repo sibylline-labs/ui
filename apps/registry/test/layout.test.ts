@@ -374,6 +374,44 @@ async function verifyGraphLabBandsFrame(page: Page, expectedLabels: readonly str
   }
 }
 
+async function inspectGraphLabContextTrayOverlap(page: Page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    const trayEl = document.querySelector<HTMLElement>("[role=region][aria-label='Withheld graph layers']");
+    const zoomRaw = document.querySelector("button[aria-label='Zoom out'] + span")?.textContent?.trim() ?? "";
+    const cr = canvas?.getBoundingClientRect();
+    const tr = trayEl?.getBoundingClientRect();
+    const tray =
+      cr && tr && tr.width > 0 && tr.height > 0
+        ? {
+            minX: tr.left - cr.left,
+            maxX: tr.right - cr.left,
+            minY: tr.top - cr.top,
+            maxY: tr.bottom - cr.top,
+          }
+        : null;
+    const frame = (window as unknown as BandsRecorderHost).flushGraphLabBandsFrame?.() ?? { rects: [], labels: [] };
+    const columns = frame.rects.filter((r) => r.maxY - r.minY > 120);
+    const pills = frame.rects.filter((r) => r.maxY - r.minY <= 48 && r.maxX - r.minX >= 40);
+    const pillHits = tray ? pills.filter((p) => p.minX < tray.maxX && p.maxX > tray.minX && p.minY < tray.maxY && p.maxY > tray.minY).length : 0;
+    const columnHits = tray ? columns.filter((c) => c.minX < tray.maxX && c.maxX > tray.minX && c.minY < tray.maxY && c.maxY > tray.minY).length : 0;
+    const maxPillY = pills.reduce((m, p) => Math.max(m, p.maxY), Number.NEGATIVE_INFINITY);
+    const maxColY = columns.reduce((m, c) => Math.max(m, c.maxY), Number.NEGATIVE_INFINITY);
+    return {
+      zoom: Number.parseInt(zoomRaw, 10),
+      trayVisible: tray !== null,
+      trayText: trayEl?.textContent?.trim() ?? "",
+      pillCount: pills.length,
+      columnCount: columns.length,
+      labels: frame.labels,
+      pillHits,
+      columnHits,
+      gapPillToTray: tray && Number.isFinite(maxPillY) ? Math.round((tray.minY - maxPillY) * 10) / 10 : null,
+      gapColToTray: tray && Number.isFinite(maxColY) ? Math.round((tray.minY - maxColY) * 10) / 10 : null,
+    };
+  });
+}
+
 describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
   beforeAll(async () => {
     server = await serve();
@@ -1766,6 +1804,116 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
       await verifyGraphLabBandsFrame(phone, ["WEBHOOK_HMAC_KEY", "JWT_SIGNING_PRIVATE_KEY", "auth-broker"]);
     } finally {
       await phoneCtx.close();
+    }
+  }, SLOW);
+
+  // admits: integration: FilterBar multi-row flex reflow, synchronous ResizeObserver canvas height reduction, @2xl/@5xl ContextTray container-query geometry across all 4 skins, and Canvas 2D painted node/band overlap exist only in a real browser.
+  test.concurrent("graph-lab keeps floating ContextTray clear of bottom LAYER 0 nodes when FilterBar is open and a node kind is withheld at 1024px", async () => {
+    if (!browser) throw new Error("no browser");
+
+    // 1. Laptop 1024x768 with FilterBar expanded and Secrets withheld across all 4 skins, Rings, Web, Next layer, and Show all.
+    const laptopCtx = await browser.newContext({ ...LAPTOP, reducedMotion: "reduce" });
+    const laptop = await laptopCtx.newPage();
+    try {
+      const watched = await watch(laptop, { ...CORNERS, ...(SHOTS ? { frames: join(SHOTS, `journey-${crypto.randomUUID().slice(0, 8)}`) } : {}) });
+      await installGraphLabBandsRecorder(laptop);
+      await laptop.goto(`${home()}graph-lab`, { waitUntil: "networkidle" });
+      await laptop.evaluate(() => document.fonts.ready);
+      await laptop.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(laptop);
+
+      await laptop.getByRole("button", { name: /^Filters/ }).click();
+      await settle(laptop);
+      await laptop.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+      await laptop.locator("header").getByRole("button", { name: /^Secrets/ }).click();
+      await laptop.getByRole("region", { name: "Withheld graph layers" }).waitFor({ state: "visible" });
+      await settle(laptop);
+
+      for (const skin of SKIN_NAMES) {
+        await laptop.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+        await wear(laptop, skin);
+        const state = await inspectGraphLabContextTrayOverlap(laptop);
+        expect({ skin, trayVisible: state.trayVisible, pillHits: state.pillHits, columnHits: state.columnHits }).toEqual({
+          skin,
+          trayVisible: true,
+          pillHits: 0,
+          columnHits: 0,
+        });
+        expect(state.trayText).toContain("27 shown");
+        expect(state.trayText).toContain("3 withheld");
+        expect(state.trayText).toContain("Show all");
+        expect(state.zoom).toBeGreaterThanOrEqual(72);
+        expect(state.labels).toContain("session_ttl_days");
+        expect(state.labels).toContain("trial_days");
+        expect(state.gapPillToTray).toBeGreaterThanOrEqual(20);
+        expect(state.gapColToTray).toBeGreaterThanOrEqual(14);
+        expect(await checkPage(laptop, CORNERS)).toEqual([]);
+        expect(await axeDefects(laptop)).toEqual([]);
+      }
+      await wear(laptop, "sibylline");
+
+      // Stepping to off-screen layers keeps ContextTray unobstructed.
+      await laptop.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+      await laptop.getByRole("button", { name: "Next layer" }).click();
+      await settle(laptop);
+      const stepped = await inspectGraphLabContextTrayOverlap(laptop);
+      expect(stepped.trayVisible).toBe(true);
+      expect(stepped.pillHits).toBe(0);
+      expect(stepped.columnHits).toBe(0);
+      expect(stepped.gapColToTray).toBeGreaterThanOrEqual(14);
+
+      // Rings and Web layouts also keep bottom labels and cards clear of ContextTray while Secrets stay withheld.
+      for (const mode of ["Rings", "Web"] as const) {
+        await laptop.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+        await laptop.getByRole("radio", { name: mode }).click();
+        await settle(laptop);
+        const modeState = await inspectGraphLabContextTrayOverlap(laptop);
+        expect({ mode, trayVisible: modeState.trayVisible, pillHits: modeState.pillHits }).toEqual({
+          mode,
+          trayVisible: true,
+          pillHits: 0,
+        });
+        expect(modeState.pillCount).toBeGreaterThanOrEqual(5);
+        expect(modeState.gapPillToTray).toBeGreaterThanOrEqual(14);
+      }
+
+      // Returning to Bands and clicking Show all dismisses ContextTray cleanly.
+      await laptop.getByRole("radio", { name: "Bands" }).click();
+      await settle(laptop);
+      await laptop.getByRole("region", { name: "Withheld graph layers" }).getByRole("button", { name: "Show all" }).click();
+      await laptop.getByRole("region", { name: "Withheld graph layers" }).waitFor({ state: "hidden" });
+      await settle(laptop);
+      expect(await watched.found()).toEqual([]);
+    } finally {
+      await laptopCtx.close();
+    }
+
+    // 2. Short desktop 1280x720 with FilterBar open and Secrets withheld keeps LAYER 0 pills and band borders clear of ContextTray.
+    const shortCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" });
+    const shortDesktop = await shortCtx.newPage();
+    try {
+      await installGraphLabBandsRecorder(shortDesktop);
+      await shortDesktop.goto(`${home()}graph-lab`, { waitUntil: "networkidle" });
+      await shortDesktop.evaluate(() => document.fonts.ready);
+      await shortDesktop.locator("canvas").first().waitFor({ state: "visible" });
+      await settle(shortDesktop);
+      await shortDesktop.getByRole("button", { name: /^Filters/ }).click();
+      await settle(shortDesktop);
+      await shortDesktop.evaluate(() => (window as unknown as BandsRecorderHost).resetGraphLabBandsFrames?.());
+      await shortDesktop.locator("header").getByRole("button", { name: /^Secrets/ }).click();
+      await shortDesktop.getByRole("region", { name: "Withheld graph layers" }).waitFor({ state: "visible" });
+      await settle(shortDesktop);
+      const shortState = await inspectGraphLabContextTrayOverlap(shortDesktop);
+      expect(shortState.trayVisible).toBe(true);
+      expect(shortState.pillHits).toBe(0);
+      expect(shortState.columnHits).toBe(0);
+      expect(shortState.zoom).toBeGreaterThanOrEqual(72);
+      expect(shortState.labels).toContain("session_ttl_days");
+      expect(shortState.labels).toContain("trial_days");
+      expect(shortState.gapPillToTray).toBeGreaterThanOrEqual(20);
+      expect(shortState.gapColToTray).toBeGreaterThanOrEqual(14);
+    } finally {
+      await shortCtx.close();
     }
   }, SLOW);
 });
