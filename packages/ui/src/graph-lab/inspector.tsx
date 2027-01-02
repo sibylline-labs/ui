@@ -5,12 +5,17 @@
  * objects with state machines, wires with refusals, secrets/resources with root-of-trust
  * blast radius), agent handoff prompts, searchable seams, and host-extensible slots.
  */
-import { ArrowLeft, ArrowRight, ArrowUpRight, Focus, GitFork, Route as RouteIcon, Search, X } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Focus, GitFork, Route as RouteIcon, Search, X } from "lucide-react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../cn.ts";
 import { Button, buttonVariants } from "../components/button.tsx";
 import { FRESHNESS_TONE, anchorFreshness, formatFreshnessChip } from "./anchor-freshness.ts";
 import { DeclarationsList, Fact, Heading, MetaValue } from "./inspector-meta.tsx";
+import {
+  EMPTY_VERTICAL_SCROLL_STATE,
+  measureVerticalScrollContainer,
+  sameVerticalScrollState,
+} from "./menu-scroll.ts";
 import { type LabEdge, type LabNode, resolveSiteHref } from "./model.ts";
 import { NodeAgentPromptCard } from "./node-prompt-card.tsx";
 import { KIND_ICON, KIND_TEXT, SECRET_ICON, TYPE_BG, TYPE_TEXT } from "./palette.ts";
@@ -26,6 +31,7 @@ import {
   isTrustRootNode,
 } from "./trust.ts";
 import { OpenBecauseBadge, PrincipalChips } from "./trust-posture.tsx";
+import { useSyncedScrollState } from "./use-synced-scroll-state.ts";
 
 export type AnchorBlastPresentation = {
   readonly heading: "Root-of-trust blast radius" | "Resource blast radius";
@@ -91,6 +97,11 @@ export type InspectorProps = {
 export function Inspector(props: InspectorProps) {
   const { idx, scene } = props;
   const asideRef = useRef<HTMLElement | null>(null);
+  const { scrollState, measure, measureOnScroll, reset } = useSyncedScrollState(
+    EMPTY_VERTICAL_SCROLL_STATE,
+    measureVerticalScrollContainer,
+    sameVerticalScrollState,
+  );
   const sceneNode = props.node === null ? undefined : scene.nodes.get(props.node);
   const edge = props.edge === null ? undefined : idx.edges.get(props.edge);
   const targetKey = edge
@@ -101,17 +112,43 @@ export function Inspector(props: InspectorProps) {
         ? `node:${props.node}`
         : null;
 
+  const bindAside = useCallback(
+    (node: HTMLElement | null) => {
+      if (node === null) return;
+      asideRef.current = node;
+      measure(node);
+      const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure(node));
+      observer?.observe(node);
+      return () => {
+        observer?.disconnect();
+        if (asideRef.current === node) asideRef.current = null;
+        reset();
+      };
+    },
+    [measure, reset],
+  );
+
   useLayoutEffect(() => {
     if (targetKey === null) return;
-    if (asideRef.current) asideRef.current.scrollTop = 0;
-  }, [targetKey]);
+    const el = asideRef.current;
+    if (el === null) return;
+    el.scrollTop = 0;
+    measure(el);
+    const body = el.children[1];
+    if (typeof ResizeObserver === "undefined" || !(body instanceof HTMLElement)) return;
+    const observer = new ResizeObserver(() => measure(el));
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [targetKey, measure]);
 
   if (!sceneNode && !edge && !props.node) return null;
   return (
     <aside
-      ref={asideRef}
+      ref={bindAside}
       aria-label="Inspector"
-      className="flex min-h-0 w-full flex-col overflow-y-auto bg-panel max-lg:absolute max-lg:inset-0 max-lg:z-20 lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-20 lg:w-88 lg:rounded-lg lg:border lg:border-hairline-strong lg:shadow-panel 2xl:static 2xl:shrink-0 2xl:rounded-none 2xl:border-0 2xl:border-l 2xl:border-hairline 2xl:bg-ground 2xl:shadow-none"
+      onScroll={(event) => measureOnScroll(event.currentTarget)}
+      onFocus={(event) => measure(event.currentTarget)}
+      className="flex min-h-0 w-full flex-col overflow-y-auto scroll-pt-12 scroll-pb-14 bg-panel max-lg:absolute max-lg:inset-0 max-lg:z-20 lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-20 lg:w-88 lg:rounded-lg lg:border lg:border-hairline-strong lg:shadow-panel 2xl:static 2xl:shrink-0 2xl:rounded-none 2xl:border-0 2xl:border-l 2xl:border-hairline 2xl:bg-ground 2xl:shadow-none"
     >
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline bg-inherit px-4 py-2">
         <span className="font-mono text-micro text-ink-3">{edge ? "Seam" : sceneNode?.fold ? "Folded fan" : "Node"}</span>
@@ -144,6 +181,27 @@ export function Inspector(props: InspectorProps) {
       ) : props.node ? (
         <NodeView key={props.node} {...props} id={props.node} />
       ) : null}
+      {scrollState.canScrollDown && (
+        <div
+          data-slot="inspector-scroll-cue"
+          className="pointer-events-none sticky bottom-0 z-10 h-0 shrink-0 overflow-visible"
+        >
+          <div className="absolute inset-x-0 bottom-0 flex flex-col">
+            <div
+              aria-hidden="true"
+              data-slot="inspector-fade-bottom"
+              className="h-6 bg-linear-to-t from-panel via-panel/80 to-transparent 2xl:from-ground 2xl:via-ground/80"
+            />
+            <div
+              data-slot="inspector-scroll-hint"
+              className="flex items-center gap-1.5 border-t border-hairline bg-sunken px-4 py-1.5 font-mono text-micro text-ink-3"
+            >
+              <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+              <span>Scroll for more</span>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

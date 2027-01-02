@@ -15,8 +15,11 @@ import {
 import {
   computeStripScrollState,
   computeStripScrollStep,
+  computeVerticalScrollState,
+  EMPTY_VERTICAL_SCROLL_STATE,
   formatMenuVisibleRange,
   formatStripVisibleRange,
+  sameVerticalScrollState,
   type StripItemMetric,
 } from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
@@ -1849,5 +1852,44 @@ describe("graph-lab resource blast-radius heading and reader attribution", () =>
     }).text;
     expect(isolatedPrompt).not.toContain("resource_blast_radius:");
     expect(isolatedPrompt).not.toContain("trust_root_blast_radius:");
+  });
+});
+
+describe("graph-lab vertical scroll-bounds state", () => {
+  // admits: algorithmic: numeric overflow threshold (SCROLL_EPS = 1), zero-height guard, boundary clamping for canScrollUp/canScrollDown, and field-wise equality branching in computeVerticalScrollState/sameVerticalScrollState cannot be proven by TypeScript types or ast-grep.
+  test("computeVerticalScrollState and sameVerticalScrollState handle pre-layout, fit, epsilon boundary, top, mid, and scroll-end states", () => {
+    expect(computeVerticalScrollState({ scrollTop: 0, clientHeight: 0, scrollHeight: 400 })).toEqual(EMPTY_VERTICAL_SCROLL_STATE);
+    expect(computeVerticalScrollState({ scrollTop: 0, clientHeight: 706, scrollHeight: 706 })).toEqual(EMPTY_VERTICAL_SCROLL_STATE);
+    // Within 1px epsilon does not claim overflow.
+    expect(computeVerticalScrollState({ scrollTop: 0, clientHeight: 706, scrollHeight: 707 })).toEqual(EMPTY_VERTICAL_SCROLL_STATE);
+
+    // Just past epsilon overflows with canScrollDown only at top.
+    const atTop = computeVerticalScrollState({ scrollTop: 0, clientHeight: 634, scrollHeight: 733 });
+    expect(atTop).toEqual({ overflows: true, canScrollUp: false, canScrollDown: true });
+
+    // 1px scrollTop stays within top epsilon; 2px enables canScrollUp.
+    expect(computeVerticalScrollState({ scrollTop: 1, clientHeight: 634, scrollHeight: 733 })).toEqual({
+      overflows: true,
+      canScrollUp: false,
+      canScrollDown: true,
+    });
+    const atMid = computeVerticalScrollState({ scrollTop: 40, clientHeight: 634, scrollHeight: 733 });
+    expect(atMid).toEqual({ overflows: true, canScrollUp: true, canScrollDown: true });
+
+    // 2px remaining still allows scrolling down; <= 1px remaining clears canScrollDown.
+    expect(computeVerticalScrollState({ scrollTop: 97, clientHeight: 634, scrollHeight: 733 })).toEqual({
+      overflows: true,
+      canScrollUp: true,
+      canScrollDown: true,
+    });
+    const nearEnd = computeVerticalScrollState({ scrollTop: 98, clientHeight: 634, scrollHeight: 733 });
+    expect(nearEnd).toEqual({ overflows: true, canScrollUp: true, canScrollDown: false });
+    const atEnd = computeVerticalScrollState({ scrollTop: 99, clientHeight: 634, scrollHeight: 733 });
+    expect(atEnd).toEqual({ overflows: true, canScrollUp: true, canScrollDown: false });
+
+    expect(sameVerticalScrollState(nearEnd, atEnd)).toBe(true);
+    expect(sameVerticalScrollState(EMPTY_VERTICAL_SCROLL_STATE, atTop)).toBe(false);
+    expect(sameVerticalScrollState(atTop, atMid)).toBe(false);
+    expect(sameVerticalScrollState(atMid, atEnd)).toBe(false);
   });
 });
