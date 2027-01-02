@@ -6,7 +6,7 @@
  * blast radius), agent handoff prompts, searchable seams, and host-extensible slots.
  */
 import { ArrowLeft, ArrowRight, ArrowUpRight, Focus, GitFork, Route as RouteIcon, Search, X } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../cn.ts";
 import { Button, buttonVariants } from "../components/button.tsx";
 import { FRESHNESS_TONE, anchorFreshness } from "./anchor-freshness.ts";
@@ -55,11 +55,26 @@ export type InspectorProps = {
 
 export function Inspector(props: InspectorProps) {
   const { idx, scene } = props;
+  const asideRef = useRef<HTMLElement | null>(null);
   const sceneNode = props.node === null ? undefined : scene.nodes.get(props.node);
   const edge = props.edge === null ? undefined : idx.edges.get(props.edge);
+  const targetKey = edge
+    ? `edge:${edge.id}`
+    : sceneNode?.fold
+      ? `fold:${sceneNode.id}`
+      : props.node
+        ? `node:${props.node}`
+        : null;
+
+  useLayoutEffect(() => {
+    if (targetKey === null) return;
+    if (asideRef.current) asideRef.current.scrollTop = 0;
+  }, [targetKey]);
+
   if (!sceneNode && !edge && !props.node) return null;
   return (
     <aside
+      ref={asideRef}
       aria-label="Inspector"
       className="flex min-h-0 w-full flex-col overflow-y-auto bg-panel max-lg:absolute max-lg:inset-0 max-lg:z-20 lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-20 lg:w-88 lg:rounded-lg lg:border lg:border-hairline-strong lg:shadow-panel 2xl:static 2xl:shrink-0 2xl:rounded-none 2xl:border-0 2xl:border-l 2xl:border-hairline 2xl:bg-ground 2xl:shadow-none"
     >
