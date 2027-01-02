@@ -19,11 +19,20 @@ import { asLabel, type GraphIndex, KIND_WORD, type Scene, type SceneNode, TYPE_W
 import { declarationsOf } from "./seam-inspector.ts";
 import { SeamInspectorView } from "./seam-inspector-view.tsx";
 import { plural } from "./text.ts";
-import { auditAnchorBlastRadius } from "./trust.ts";
+import { auditAnchorBlastRadius, blastRadiusNodeCount } from "./trust.ts";
 import { OpenBecauseBadge, PrincipalChips } from "./trust-posture.tsx";
 
 export function formatForwardReachSummary(serviceCount: number, doorCount: number): string {
   return `Forward reach · ${plural(serviceCount, "service")} · ${plural(doorCount, "door")}`;
+}
+
+export function formatFrameBlastRadiusLabel(impactedCount: number): string {
+  return `Frame blast radius (${impactedCount})`;
+}
+
+export function formatFrameBlastRadiusTitle(kind: "secret" | "res", impactedCount: number): string {
+  const anchorWord = kind === "secret" ? "secret" : "resource";
+  return `Frame this ${anchorWord} and its ${plural(impactedCount, "impacted node")} on the canvas`;
 }
 
 export type NodeInspectorSlotContext = {
@@ -240,6 +249,7 @@ function AnchorBlastSection({
 }) {
   const blast = useMemo(() => auditAnchorBlastRadius(n.id, idx), [idx, n.id]);
   if (n.kind !== "secret" && n.kind !== "res") return null;
+  const blastCount = blastRadiusNodeCount(blast);
   const freshness = anchorFreshness(n, Date.parse(idx.graph.generatedAt));
   return (
     <section>
@@ -289,8 +299,15 @@ function AnchorBlastSection({
                 </button>
               ))}
             </div>
-            <Button type="button" variant="secondary" size="sm" className="mt-2 h-7 min-h-0 px-2.5 text-micro" onClick={() => onFocusNodes(blast.allNodeIds)}>
-              <Focus className="size-3" /> Frame blast radius ({blast.allNodeIds.length})
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="mt-2 h-7 min-h-0 px-2.5 text-micro"
+              title={formatFrameBlastRadiusTitle(n.kind, blastCount)}
+              onClick={() => onFocusNodes(blast.allNodeIds)}
+            >
+              <Focus className="size-3" /> {formatFrameBlastRadiusLabel(blastCount)}
             </Button>
           </div>
         )}
