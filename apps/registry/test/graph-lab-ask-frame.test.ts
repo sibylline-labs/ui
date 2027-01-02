@@ -289,8 +289,8 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel row frame alignment in
     expect(trustActionHover.frameButton.width).toBe(0);
     expect(trustActionHover.frameButton.opacity).toBe("0");
 
-    // Selecting that Trust row encloses ask-frame inside the selected ask-row while keeping Copy pragma fix below it.
-    await copyButton.locator("xpath=..").locator("[data-slot=ask-row] button").first().click();
+    // Selecting that Trust row encloses ask-frame and Copy pragma fix inside the selected ask-row card.
+    await copyButton.locator("xpath=ancestor::li[1]").locator("[data-slot=ask-row] button").first().click();
     await inspector.waitFor({ state: "visible" });
     await settle(page);
     const trustSelected = await measureRowByTitle(ask, trustTitle);
