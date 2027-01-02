@@ -23,6 +23,10 @@ export function formatWhatIfOutcome(outcome: WhatIf): string {
   return `${cut}; ${lost}`;
 }
 
+export function formatAskLensHeader(question: QuestionId, lensCount: number): string {
+  return `Ask · ${SHORT_LABEL[question]} (${plural(lensCount, "lens", "lenses")})`;
+}
+
 const TONE: Readonly<Record<Tone, string>> = {
   neutral: "bg-ink-3",
   risk: "bg-danger",
@@ -82,7 +86,7 @@ export function AskPanel(props: AskPanelProps) {
         >
           <span className="min-w-0">
             <span className="block font-mono text-micro text-ink-3">
-              Ask · {SHORT_LABEL[props.question]} ({props.questions.length} lenses)
+              {formatAskLensHeader(props.question, props.questions.length)}
             </span>
             <span className="mt-0.5 block text-ui font-medium text-ink">{current?.text ?? props.question}</span>
           </span>

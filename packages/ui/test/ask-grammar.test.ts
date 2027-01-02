@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatWhatIfOutcome } from "../src/graph-lab/ask-panel.tsx";
+import { formatAskLensHeader, formatWhatIfOutcome } from "../src/graph-lab/ask-panel.tsx";
 import {
   answer,
   EDGE_TYPES,
@@ -99,6 +99,22 @@ function runTriage(edges: readonly LabEdge[]) {
   if (reach === null) throw new Error("Whole-estate walk returned null");
   const scene = sceneOf(idx, reach, false, new Set());
   return answer("triage", { idx, scene, target: null });
+}
+
+function runGovern(nodes: readonly LabNode[], edges: readonly LabEdge[]) {
+  const graph = mkGraph(nodes, edges);
+  const idx = indexGraph(graph);
+  const reach = walk(idx, {
+    root: null,
+    dir: "out",
+    depth: 0,
+    kinds: new Set<NodeKind>(["svc"]),
+    types: new Set<EdgeType>(["calls"]),
+  });
+  if (reach === null) throw new Error("Whole-estate walk returned null");
+  const scene = sceneOf(idx, reach, false, new Set());
+  const rows = answer("govern", { idx, scene, target: null }).flatMap((section) => section.rows);
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
 describe("graph-lab ask incoming-hop verb conjugation", () => {
@@ -262,5 +278,42 @@ describe("graph-lab singular subject-verb agreement", () => {
     ]);
     expect(three[0]?.rows[0]?.id).toBe("triage:ok");
     expect(three[0]?.rows[0]?.text).toBe("All 3 calls seams pass trust-anchor checks");
+  });
+});
+
+describe("graph-lab singular noun pluralization", () => {
+  // admits: algorithmic: runtime singular-vs-plural noun inflection on calls.length === 1 vs > 1 and nodes.length === 1 vs > 1 in govern() cannot be proven by types or lint.
+  test("govern lens pluralizes total calls seam and node counts for singular and plural views", () => {
+    const a = mkNode("srn:svc:edge-a", "svc", "edge-a");
+    const b = mkNode("srn:svc:edge-b", "svc", "edge-b");
+    const c = mkNode("srn:svc:edge-c", "svc", "edge-c");
+
+    const oneNodeNoCalls = runGovern([a], []);
+    expect(oneNodeNoCalls.has("unanchored")).toBe(false);
+    expect(oneNodeNoCalls.get("site")?.detail).toBe("1 node in view; derived or scrubbed nodes omit source paths.");
+
+    const twoNodesOneCall = runGovern([a, b], [mkEdge("e-1", a.id, b.id, "calls", "https")]);
+    expect(twoNodesOneCall.get("unanchored")?.detail).toBe("1 total calls seam in view.");
+    expect(twoNodesOneCall.get("site")?.detail).toBe("2 nodes in view; derived or scrubbed nodes omit source paths.");
+
+    const oneNodeOneCall = runGovern([a], [mkEdge("e-self", a.id, a.id, "calls", "https")]);
+    expect(oneNodeOneCall.get("unanchored")?.detail).toBe("1 total calls seam in view.");
+    expect(oneNodeOneCall.get("site")?.detail).toBe("1 node in view; derived or scrubbed nodes omit source paths.");
+
+    const threeNodesTwoCalls = runGovern(
+      [a, b, c],
+      [mkEdge("e-1", a.id, b.id, "calls", "https"), mkEdge("e-2", b.id, c.id, "calls", "https")],
+    );
+    expect(threeNodesTwoCalls.get("unanchored")?.detail).toBe("2 total calls seams in view.");
+    expect(threeNodesTwoCalls.get("site")?.detail).toBe("3 nodes in view; derived or scrubbed nodes omit source paths.");
+  });
+
+  // admits: algorithmic: runtime irregular singular-vs-plural inflection (1 lens vs 0/N lenses) in formatAskLensHeader cannot be proven by types or lint.
+  test("formatAskLensHeader pluralizes lens count for zero, singular, and plural lens lists", () => {
+    expect(formatAskLensHeader("govern", 0)).toBe("Ask · Unstated (0 lenses)");
+    expect(formatAskLensHeader("govern", 1)).toBe("Ask · Unstated (1 lens)");
+    expect(formatAskLensHeader("relies", 1)).toBe("Ask · Overview (1 lens)");
+    expect(formatAskLensHeader("govern", 2)).toBe("Ask · Unstated (2 lenses)");
+    expect(formatAskLensHeader("relies", 13)).toBe("Ask · Overview (13 lenses)");
   });
 });
