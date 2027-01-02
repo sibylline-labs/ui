@@ -115,6 +115,23 @@ export function Inspector(props: InspectorProps) {
 
 const UNSTATED = "not stated";
 
+function StackedFact({
+  term,
+  srOnlyTerm = false,
+  children,
+}: {
+  readonly term: string;
+  readonly srOnlyTerm?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="py-2">
+      <dt className={srOnlyTerm ? "sr-only" : "mb-1 text-micro text-ink-3"}>{term}</dt>
+      <dd className="m-0">{children}</dd>
+    </div>
+  );
+}
+
 function DoorFacts({ n, idx, onSelect }: { readonly n: LabNode; readonly idx: GraphIndex; readonly onSelect: (id: string) => void }) {
   const envelopeId = n.envelope;
   return (
@@ -138,15 +155,14 @@ function DoorFacts({ n, idx, onSelect }: { readonly n: LabNode; readonly idx: Gr
         </Fact>
       )}
       {n.accepts && n.accepts.length > 0 && (
-        <div className="py-2">
-          <div className="mb-1 text-micro text-ink-3">Accepted principals</div>
+        <StackedFact term="Accepted principals">
           <PrincipalChips srns={n.accepts} idx={idx} onSelect={onSelect} />
-        </div>
+        </StackedFact>
       )}
       {n.open && (
-        <div className="py-2">
+        <StackedFact term="Trust posture" srOnlyTerm>
           <OpenBecauseBadge open={n.open} />
-        </div>
+        </StackedFact>
       )}
     </>
   );
@@ -159,8 +175,7 @@ function ObjectFacts({ n, idx, onSelect }: { readonly n: LabNode; readonly idx: 
       {n.alias && <Fact term="Alias">{n.alias}</Fact>}
       {n.version && <Fact term="Version">{n.version}</Fact>}
       {states.length > 0 && (
-        <div className="py-2">
-          <div className="mb-1 text-micro text-ink-3">States · {states.length}</div>
+        <StackedFact term={`States · ${states.length}`}>
           <div className="flex flex-wrap gap-1.5">
             {states.map(([name, def]) => (
               <GraphChip key={name} tone={def.independent ? "warn" : def.kind === "minted" ? "ok" : "scope"}>
@@ -170,11 +185,10 @@ function ObjectFacts({ n, idx, onSelect }: { readonly n: LabNode; readonly idx: 
               </GraphChip>
             ))}
           </div>
-        </div>
+        </StackedFact>
       )}
       {n.derivedFrom && n.derivedFrom.length > 0 && (
-        <div className="py-2">
-          <div className="mb-1 text-micro text-ink-3">Derived from</div>
+        <StackedFact term="Derived from">
           <div className="flex flex-wrap gap-1">
             {n.derivedFrom.map((src) => (
               <button
@@ -187,7 +201,7 @@ function ObjectFacts({ n, idx, onSelect }: { readonly n: LabNode; readonly idx: 
               </button>
             ))}
           </div>
-        </div>
+        </StackedFact>
       )}
     </>
   );
@@ -198,8 +212,7 @@ function WireFacts({ n }: { readonly n: LabNode }) {
     <>
       {n.version && <Fact term="Version">{n.version}</Fact>}
       {n.refusals && n.refusals.length > 0 && (
-        <div className="py-2">
-          <div className="mb-1 text-micro text-ink-3">Refusals · {n.refusals.length}</div>
+        <StackedFact term={`Refusals · ${n.refusals.length}`}>
           <div className="flex flex-wrap gap-1">
             {n.refusals.map((r) => (
               <GraphChip key={r.code} tone={r.retryable ? "warn" : "quiet"}>
@@ -208,7 +221,7 @@ function WireFacts({ n }: { readonly n: LabNode }) {
               </GraphChip>
             ))}
           </div>
-        </div>
+        </StackedFact>
       )}
     </>
   );
