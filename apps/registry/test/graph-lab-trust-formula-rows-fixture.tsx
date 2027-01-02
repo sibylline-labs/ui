@@ -42,10 +42,10 @@ const GRAPH: LabGraph = {
       states: { verified: { kind: "minted", independent: true } },
     }),
     node(
-      "srn:secret:identity-platform/JWT_SIGNING_PRIVATE_KEY",
+      "srn:secret:identity-platform-eu-west/JWT_SIGNING_PRIVATE_KEY",
       "secret",
       "JWT_SIGNING_PRIVATE_KEY",
-      "identity-platform",
+      "identity-platform-eu-west",
     ),
     node("srn:secret:vendor/EXT_PARTNER_SIGNING_KEY", "secret", "EXT_PARTNER_SIGNING_KEY", "vendor"),
     node("srn:res:vendor/jwks", "res", "jwks", "identity", {
@@ -78,7 +78,7 @@ const GRAPH: LabGraph = {
     {
       id: "e-auth-estate-secret",
       from: "srn:svc:auth-broker",
-      to: "srn:secret:identity-platform/JWT_SIGNING_PRIVATE_KEY",
+      to: "srn:secret:identity-platform-eu-west/JWT_SIGNING_PRIVATE_KEY",
       type: "reads",
       provenance: "authored",
       drift: null,
@@ -145,7 +145,7 @@ const GRAPH: LabGraph = {
       out: ["srn:obj:core/Order#verified"],
       trustAnchors: {
         anyOf: [
-          { srn: "srn:secret:identity-platform/JWT_SIGNING_PRIVATE_KEY" },
+          { srn: "srn:secret:identity-platform-eu-west/JWT_SIGNING_PRIVATE_KEY" },
           {
             allOf: [
               { srn: "srn:res:vendor/partner-jwks-observed" },

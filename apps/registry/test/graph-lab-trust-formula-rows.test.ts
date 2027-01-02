@@ -369,7 +369,7 @@ describe.skipIf(browser === undefined)("GraphLab TrustFormulaTree anchor rows in
   // admits: integration: Range.getClientRects() delimiter-boundary line wrapping, flex-wrap chip drop to aligned trailing rail, icon top-line alignment, clickable button vs non-clickable div AnchorLeafRow geometry, depth-2 nesting, watch/checkPage, and axeDefects across desktop, laptop, phone, and all four skins exist only in a real browser.
   test("long identifiers, medium labels with long freshness chips, non-clickable missing-node rows, and depth-2 nesting wrap cleanly at delimiters with flush-right chips", async () => {
     const expected = [
-      { tagName: "BUTTON", label: "identity-platform/JWT_SIGNING_PRIVATE_KEY", chipText: "self-forges" },
+      { tagName: "BUTTON", label: "identity-platform-eu-west/JWT_SIGNING_PRIVATE_KEY", chipText: "self-forges" },
       { tagName: "BUTTON", label: "vendor/partner-jwks-observed", chipText: "Observed · 5m · prod" },
       { tagName: "DIV", label: "vendor/unprobed-missing-node", chipText: "unprobed" },
       { tagName: "BUTTON", label: "vendor/EXT_PARTNER_SIGNING_KEY", chipText: "external" },
