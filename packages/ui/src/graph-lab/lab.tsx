@@ -205,7 +205,12 @@ function InspectorPane({
       onHoverEdge={lab.setHoverEdge}
       onFocusNodes={lab.focusNodes}
       onRoot={(id, d) => lab.reRoot(id, d)}
-      onTrace={(id) => onSearch({ ask: "path", sel: id })}
+      onTrace={(id) => {
+        lab.setHoverEdge(null);
+        lab.setPinned(null);
+        lab.setHoverRow(null);
+        onSearch({ ask: "path", sel: id });
+      }}
       onUnfold={(id) => onSearch({ open: [...lab.open, id], sel: undefined })}
       onFold={(id) => onSearch({ open: [...lab.open].filter((o) => o !== id), sel: undefined })}
       foldOfMember={lab.foldOfMember}
