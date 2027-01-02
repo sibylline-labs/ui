@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Row } from "../src/graph-lab/ask.ts";
 import type { CanvasPalette } from "../src/graph-lab/canvas-theme.ts";
 import {
   buildSpatialIndex,
@@ -22,7 +23,7 @@ import {
   prepareScene,
 } from "../src/graph-lab/renderer.ts";
 import { frameFocusedTarget, resolveLitSets } from "../src/graph-lab/use-canvas-engine.ts";
-import { computeHighlight, hoverEdgeScopeKey, shouldClearPinnedOnSelection } from "../src/graph-lab/use-graph-lab.ts";
+import { computeFocusBanner, computeHighlight, hoverEdgeScopeKey, shouldClearPinnedOnSelection } from "../src/graph-lab/use-graph-lab.ts";
 
 function sampleGraph(): PragmaGraphJson {
   return {
@@ -443,5 +444,160 @@ describe("graph-lab hoverEdge scoping and dimmed legibility", () => {
       const planned = planRadialLabels(items, layout, 1, vp);
       expect(planned[0]?.id).toBe("lit-door");
     }
+  });
+
+  // admits: algorithmic: 10-branch precedence matrix across scene, outcome, offFlags cardinality, pinnedRow.id equality, hoverRow.flag vs non-flag, 0-node hoverRow, and projected scene node counts cannot be enforced by TypeScript types or ast-grep.
+  test("computeFocusBanner aligns previewed hoverRow with pinnedRow and offFlags across all branches", () => {
+    const graph = labGraphFromPragma({
+      ...sampleGraph(),
+      nodes: [
+        ...sampleGraph().nodes,
+        { id: "srn:flag:checkout-v2", kind: "flag", name: "checkout-v2", owner: "finance", provenance: "authored" },
+        { id: "srn:flag:audit-strict", kind: "flag", name: "audit-strict", owner: "security", provenance: "authored" },
+      ],
+    });
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "secret", "flag"]),
+      types: new Set(["calls", "reads"]),
+    });
+    if (!reach) throw new Error("expected whole-estate reach");
+    const scene = sceneOf(idx, reach, false, new Set());
+    const nameOf = (id: string) => idx.nodes.get(id)?.name ?? id;
+    const emptyFlags = new Set<string>();
+
+    const auditRow: Row = {
+      id: "called:srn:door:audit-sink/ingest",
+      text: "audit-sink/ingest",
+      tone: "neutral",
+      nodes: ["srn:door:audit-sink/ingest", "srn:svc:ledger-api"],
+      edges: ["e-ledger-audit"],
+      select: "srn:door:audit-sink/ingest",
+    };
+    const authRow: Row = {
+      id: "called:srn:svc:auth-broker",
+      text: "auth-broker",
+      tone: "neutral",
+      nodes: ["srn:svc:auth-broker", "srn:svc:edge-gateway", "srn:svc:ledger-api"],
+      edges: ["e-gw-auth", "e-auth-ledger"],
+      select: "srn:svc:auth-broker",
+    };
+    const spofRow: Row = {
+      id: "spof:srn:svc:auth-broker",
+      text: "auth-broker (spof)",
+      tone: "warn",
+      nodes: ["srn:svc:edge-gateway", "srn:svc:auth-broker"],
+      edges: [],
+      lost: ["srn:svc:ledger-api", "srn:door:audit-sink/ingest"],
+    };
+    const zeroRow: Row = {
+      id: "unanchored",
+      text: "Calls without trust_anchors or open.because",
+      tone: "ok",
+      nodes: [],
+      edges: [],
+    };
+    const flagARow: Row = {
+      id: "flag:srn:flag:checkout-v2",
+      text: "checkout-v2",
+      tone: "warn",
+      nodes: ["srn:flag:checkout-v2"],
+      edges: [],
+      cut: ["e-auth-ledger"],
+      lost: ["srn:svc:ledger-api"],
+      flag: "srn:flag:checkout-v2",
+    };
+    const flagBRow: Row = {
+      id: "flag:srn:flag:audit-strict",
+      text: "audit-strict",
+      tone: "warn",
+      nodes: ["srn:flag:audit-strict"],
+      edges: [],
+      cut: ["e-ledger-audit", "e-ledger-secret"],
+      lost: [],
+      flag: "srn:flag:audit-strict",
+    };
+
+    // 1. Null scene or unpinned hover keeps FocusBanner absent (no hover pop-in).
+    expect(computeFocusBanner(null, null, emptyFlags, auditRow, authRow, nameOf)).toBeNull();
+    expect(computeFocusBanner(scene, null, emptyFlags, null, null, nameOf)).toBeNull();
+    expect(computeFocusBanner(scene, null, emptyFlags, null, authRow, nameOf)).toBeNull();
+    expect(computeFocusBanner(scene, null, emptyFlags, zeroRow, authRow, nameOf)).toBeNull();
+
+    // 2. Pinned row with no hover or hovering the same pinned row stays in committed pinned state.
+    const pinnedOnly = computeFocusBanner(scene, null, emptyFlags, auditRow, null, nameOf);
+    expect(pinnedOnly).toEqual({
+      label: "audit-sink/ingest",
+      detail: "2 lit",
+      nodeIds: ["srn:door:audit-sink/ingest", "srn:svc:ledger-api"],
+      preview: false,
+    });
+    expect(computeFocusBanner(scene, null, emptyFlags, auditRow, auditRow, nameOf)).toEqual(pinnedOnly);
+
+    // 3. Hovering or focusing a different AskPanel row updates FocusBanner to preview that row and its projected count.
+    expect(computeFocusBanner(scene, null, emptyFlags, auditRow, authRow, nameOf)).toEqual({
+      label: "auth-broker",
+      detail: "3 lit",
+      nodeIds: ["srn:svc:auth-broker", "srn:svc:edge-gateway", "srn:svc:ledger-api"],
+      preview: true,
+    });
+
+    // 4. Previewing a row with `lost` nodes counts both `nodes` and `lost` projected into scene.
+    const spofPreview = computeFocusBanner(scene, null, emptyFlags, auditRow, spofRow, nameOf);
+    expect(spofPreview).toEqual({
+      label: "auth-broker (spof)",
+      detail: "4 lit",
+      nodeIds: ["srn:svc:edge-gateway", "srn:svc:auth-broker", "srn:svc:ledger-api", "srn:door:audit-sink/ingest"],
+      preview: true,
+    });
+
+    // 5. Previewing a zero-node row while pinned shows `0 lit` preview rather than stale pinned label.
+    expect(computeFocusBanner(scene, null, emptyFlags, auditRow, zeroRow, nameOf)).toEqual({
+      label: "Calls without trust_anchors or open.because",
+      detail: "0 lit",
+      nodeIds: [],
+      preview: true,
+    });
+
+    // 6. Active offFlags: no hover or hovering the exact single active flag stays committed (preview: false).
+    const oneFlag = new Set(["srn:flag:checkout-v2"]);
+    const oneOutcome = { cut: ["e-auth-ledger"], lost: ["srn:svc:ledger-api"] };
+    const committedFlag = computeFocusBanner(scene, oneOutcome, oneFlag, null, null, nameOf);
+    expect(committedFlag).toEqual({
+      label: "checkout-v2 off",
+      detail: "1 cut · 1 stranded",
+      nodeIds: ["srn:flag:checkout-v2", "srn:svc:ledger-api"],
+      preview: false,
+    });
+    expect(computeFocusBanner(scene, oneOutcome, oneFlag, null, flagARow, nameOf)).toEqual(committedFlag);
+
+    // 7. Active offFlags: hovering a different flag row previews that flag's cut/stranded counts.
+    expect(computeFocusBanner(scene, oneOutcome, oneFlag, null, flagBRow, nameOf)).toEqual({
+      label: "audit-strict off",
+      detail: "2 cut · 0 stranded",
+      nodeIds: ["srn:flag:audit-strict"],
+      preview: true,
+    });
+
+    // 8. Multiple active offFlags: hovering one of those flags previews that single flag (matching canvas `active = hoverRow`).
+    const twoFlags = new Set(["srn:flag:checkout-v2", "srn:flag:audit-strict"]);
+    const twoOutcome = { cut: ["e-auth-ledger", "e-ledger-audit"], lost: ["srn:svc:ledger-api"] };
+    expect(computeFocusBanner(scene, twoOutcome, twoFlags, null, flagARow, nameOf)).toEqual({
+      label: "checkout-v2 off",
+      detail: "1 cut · 1 stranded",
+      nodeIds: ["srn:flag:checkout-v2", "srn:svc:ledger-api"],
+      preview: true,
+    });
+
+    // 9. Active offFlags + cross-lens non-flag row hover previews the hovered row's lit nodes.
+    expect(computeFocusBanner(scene, oneOutcome, oneFlag, null, authRow, nameOf)).toEqual({
+      label: "auth-broker",
+      detail: "3 lit",
+      nodeIds: ["srn:svc:auth-broker", "srn:svc:edge-gateway", "srn:svc:ledger-api"],
+      preview: true,
+    });
   });
 });
