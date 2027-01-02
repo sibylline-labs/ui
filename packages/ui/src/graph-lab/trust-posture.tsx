@@ -7,8 +7,9 @@
  */
 import { AlertTriangle, CheckCircle2, Database, Globe, LockKeyhole, ShieldAlert } from "lucide-react";
 import { cn } from "../cn.ts";
+import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from "../components/tooltip.tsx";
 import { FRESHNESS_TONE, anchorFreshness } from "./anchor-freshness.ts";
-import { MetaValue } from "./inspector-meta.tsx";
+import { explainMeta } from "./glossary.ts";
 import type { LabOpenReason, LabTrustAnchorExpr, LabTrustAnchorLeaf } from "./model.ts";
 import { GraphChip } from "./primitives.tsx";
 import type { GraphIndex } from "./scene.ts";
@@ -20,7 +21,15 @@ import {
   type TrustPostureStatus,
 } from "./trust.ts";
 
-function chipToneFor(status: TrustPostureStatus): "ok" | "warn" | "danger" | "scope" | "quiet" {
+export type TrustPostureTone = "ok" | "warn" | "danger" | "scope" | "quiet";
+
+export type TrustPostureDisplay = {
+  readonly tone: TrustPostureTone;
+  readonly label: string;
+  readonly tooltip: string | undefined;
+};
+
+function chipToneFor(status: TrustPostureStatus): TrustPostureTone {
   switch (status) {
     case "anchored":
       return "ok";
@@ -35,6 +44,26 @@ function chipToneFor(status: TrustPostureStatus): "ok" | "warn" | "danger" | "sc
   }
 }
 
+export function trustPostureDisplay(posture: TrustPostureResult): TrustPostureDisplay {
+  return {
+    tone: chipToneFor(posture.status),
+    label: posture.label,
+    tooltip: explainMeta("posture", posture.status),
+  };
+}
+
+function formatGlossaryText(text: string) {
+  return text.split(/(`[^`]+`)/g).map((part, i) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+      <code key={i} className="font-mono">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
 export function TrustPostureBadge({ posture }: { readonly posture: TrustPostureResult }) {
   const Icon =
     posture.status === "anchored"
@@ -44,13 +73,26 @@ export function TrustPostureBadge({ posture }: { readonly posture: TrustPostureR
         : posture.status === "alarm-self-forgeable"
           ? ShieldAlert
           : AlertTriangle;
+  const { tone, label, tooltip } = trustPostureDisplay(posture);
+  const chip = (
+    <GraphChip tone={tone}>
+      <Icon className="size-3 shrink-0" aria-hidden="true" />
+      <span className={tooltip ? "underline decoration-current/45 decoration-dotted underline-offset-2" : undefined}>{label}</span>
+    </GraphChip>
+  );
   return (
-    <div className="flex flex-wrap items-center gap-2 text-micro">
-      <GraphChip tone={chipToneFor(posture.status)}>
-        <Icon className="mr-1 inline size-3" aria-hidden="true" />
-        {posture.label}
-      </GraphChip>
-      <MetaValue category="posture" value={posture.status} label={posture.status.replace(/^alarm-/, "")} />
+    <div data-slot="trust-posture-badge" className="flex flex-wrap items-center gap-2 text-micro">
+      {tooltip ? (
+        <Tooltip toggleable type="description">
+          <TooltipTrigger className="inline-flex cursor-help items-center rounded-xs">{chip}</TooltipTrigger>
+          <TooltipContent side="top" align="start">
+            <TooltipArrow />
+            <span>{formatGlossaryText(tooltip)}</span>
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        chip
+      )}
     </div>
   );
 }
