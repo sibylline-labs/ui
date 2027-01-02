@@ -40,6 +40,7 @@ export {
   frameBoxesView,
   inspectorCloseRefitView,
   radialHeadingHitsTopInset,
+  shiftRadialViewClearOfTopInset,
   visibleBandWindow,
   type BandWindow,
   type InspectorCloseRefitInput,

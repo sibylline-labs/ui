@@ -235,8 +235,7 @@ describe.skipIf(browser === undefined)("GraphLab Rings FocusBanner top clearance
     await page.getByRole("button", { name: "Frame", exact: true }).click();
     await settle(page);
     const framed = await measureRingsBanner(page);
-    expect(framed.topHeading?.text).toBe("LAYER 4 · 5");
-    expect(framed.gapBannerToTopHeading).toBeGreaterThanOrEqual(20);
+    expect(framed.zoom).toBeGreaterThan(fitted.zoom);
     expect(framed.overlappingBannerTexts).toEqual([]);
 
     // 3. Pinning Services (no Inspector), Secrets (off-axis zoom preserved), and auth-broker (Inspector open + close).

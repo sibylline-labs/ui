@@ -26,6 +26,7 @@ import {
   ringHeadingBox,
   sceneOf,
   scopeToSource,
+  shiftRadialViewClearOfTopInset,
   visibleBandWindow,
   walk,
   type Box,
@@ -1338,8 +1339,15 @@ describe("graph-lab", () => {
       expect(radialHeadingHitsTopInset(closed, radial.guides, cw, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
     }
 
-    // 4. frameFocusedTarget in Rings falls back to top-cleared full Rings when framing wide subgraphs
-    // would push a ring heading behind FocusBanner, while preserving tight zoom for off-axis clusters.
+    // 4. frameFocusedTarget in Rings shifts horizontally to keep off-center subgraphs (audit-sink/ingest)
+    // zoomed in with zero ring-heading collision, falls back to top-cleared full Rings for wide spanning
+    // subgraphs (Services / auth-broker), and preserves tight zoom for off-axis clusters (Secrets).
+    const auditFramed = frameFocusedTarget(radial, focusIds, 960, 732, 1280, 0, 0, FOCUS_BANNER_TOP_INSET)!;
+    const ringsFit = fitViewForBounds(radial.bounds, 960, 732, "radial", 28, 0, radial.guides, 0, FOCUS_BANNER_TOP_INSET);
+    expect(auditFramed.k).toBeGreaterThan(ringsFit.k);
+    expect(radialHeadingHitsTopInset(auditFramed, radial.guides, 960, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+    expect(shiftRadialViewClearOfTopInset(auditFramed, focusIds.map((id) => radial.boxes.get(id)!), radial.guides, 960, 0, FOCUS_BANNER_TOP_INSET)).not.toBeNull();
+
     const allServiceIds = [...scene.nodes.values()].filter((n) => n.kind === "svc").map((n) => n.id);
     const servicesView = frameFocusedTarget(radial, allServiceIds, 960, 732, 1280, 0, 0, FOCUS_BANNER_TOP_INSET)!;
     expect(radialHeadingHitsTopInset(servicesView, radial.guides, 960, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);

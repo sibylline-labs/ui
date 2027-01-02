@@ -541,6 +541,63 @@ export function radialHeadingHitsTopInset(
 }
 
 /**
+ * Try shifting a radial focused view horizontally so no 12 o'clock ring heading intersects the
+ * centered `FocusBanner` clearance strip `[0, topInset]`, while keeping all focused boxes inside
+ * `[edgeMargin, effectiveW - edgeMargin]`. Returns `null` when no horizontal shift keeps every
+ * focused box comfortably in view.
+ */
+export function shiftRadialViewClearOfTopInset(
+  view: View,
+  boxes: readonly Box[],
+  guides: readonly Guide[],
+  canvasWidth: number,
+  rightInset = 0,
+  topInset = 0,
+): View | null {
+  if (topInset <= 0 || canvasWidth <= 0 || boxes.length === 0) return null;
+  const effectiveW = Math.max(240, canvasWidth - rightInset);
+  const bannerHalfW = Math.min(224, Math.max(80, (effectiveW - 24) / 2));
+  const bannerLeft = effectiveW / 2 - bannerHalfW;
+  const bannerRight = effectiveW / 2 + bannerHalfW;
+  const k = Math.max(view.k, MIN_K);
+
+  let maxHeadingHalfW = 0;
+  for (const g of guides) {
+    if (g.kind !== "ring" || g.r < 1) continue;
+    const hb = ringHeadingBox(g as RingGuide);
+    const cy = view.y + hb.y * k;
+    const fontPx = k < 0.3 ? Math.min(8.5 / Math.max(k, 0.2), 34) : Math.max(9.5, Math.min(10 / k, 22));
+    const halfH = (fontPx * k) / 2 + 4;
+    if (cy + halfH > 0 && cy - halfH < topInset) {
+      maxHeadingHalfW = Math.max(maxHeadingHalfW, (hb.w * k) / 2);
+    }
+  }
+  if (maxHeadingHalfW === 0) return view;
+
+  let minBoxX = Number.POSITIVE_INFINITY;
+  let maxBoxX = Number.NEGATIVE_INFINITY;
+  for (const b of boxes) {
+    minBoxX = Math.min(minBoxX, b.x - b.w / 2);
+    maxBoxX = Math.max(maxBoxX, b.x + b.w / 2);
+  }
+  const edgeMargin = Math.min(96, effectiveW * 0.14);
+  const minValidX = edgeMargin - minBoxX * k;
+  const maxValidX = effectiveW - edgeMargin - maxBoxX * k;
+  if (minValidX > maxValidX) return null;
+
+  const leftTargetX = bannerLeft - maxHeadingHalfW - 12;
+  const rightTargetX = bannerRight + maxHeadingHalfW + 12;
+  const candidates: number[] = [];
+  if (leftTargetX >= minValidX && leftTargetX <= maxValidX) candidates.push(leftTargetX);
+  if (rightTargetX >= minValidX && rightTargetX <= maxValidX) candidates.push(rightTargetX);
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => Math.abs(a - view.x) - Math.abs(b - view.x));
+  const nextView: View = { ...view, x: candidates[0]! };
+  return radialHeadingHitsTopInset(nextView, guides, canvasWidth, rightInset, topInset) ? null : nextView;
+}
+
+/**
  * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
  * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
  * When an explicit focus selection remains active and extends past the default full-width view,

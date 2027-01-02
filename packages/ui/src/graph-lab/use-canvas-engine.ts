@@ -23,6 +23,7 @@ import {
   positionTooltipEl,
   radialHeadingHitsTopInset,
   screenToWorld,
+  shiftRadialViewClearOfTopInset,
   startCameraGlide,
   stepCamera,
   type View,
@@ -307,7 +308,8 @@ export function frameFocusedTarget(
   const framed = frameBoxesView(boxes, canvasW, canvasH, 1.25, inset, bottomInset, topInset);
   if (!framed) return null;
   if (layout.kind === "radial" && topInset > 0 && radialHeadingHitsTopInset(framed, layout.guides, canvasW, inset, topInset)) {
-    return fitViewForBounds(layout.bounds, canvasW, canvasH, "radial", 28, inset, layout.guides, bottomInset, topInset);
+    const shifted = shiftRadialViewClearOfTopInset(framed, boxes, layout.guides, canvasW, inset, topInset);
+    return shifted ?? fitViewForBounds(layout.bounds, canvasW, canvasH, "radial", 28, inset, layout.guides, bottomInset, topInset);
   }
   if (viewportW >= 1024 || layout.kind !== "bands" || framed.k >= 0.55) return framed;
   const primary = boxes[0]!;
