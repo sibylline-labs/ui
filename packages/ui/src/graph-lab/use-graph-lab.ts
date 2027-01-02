@@ -59,6 +59,18 @@ export function hoverEdgeScopeKey(askScopeKey: string, selNode: string | null, s
   return `${askScopeKey}|${selNode ?? ""}|${selEdge ?? ""}|${folding ? "1" : "0"}`;
 }
 
+export function shouldClearPinnedOnSelection(
+  pinned: string | null,
+  pinnedRow: Pick<Row, "select" | "selectEdge"> | null,
+  nextKind: "node" | "edge",
+  nextId: string | null,
+): boolean {
+  if (pinned === null || nextId === null) return false;
+  if (pinnedRow === null) return true;
+  if (nextKind === "node") return pinnedRow.select !== nextId;
+  return pinnedRow.selectEdge !== nextId;
+}
+
 export function computeHighlight(scene: Scene | null, active: Row | null, hoverEdge: string | null): Highlight {
   if (!scene) return null;
   if (active && active.nodes.length + active.edges.length + (active.lost?.length ?? 0) > 0) {
@@ -365,34 +377,47 @@ export function useGraphLab(
     if (rawIds.length === 0) return;
     setRawFocus((prev) => ({ id: (prev?.id ?? 0) + 1, rawIds }));
   }, []);
+  const clearStalePin = useCallback(
+    (nextKind: "node" | "edge", nextId: string | null) => {
+      if (!shouldClearPinnedOnSelection(pinned, pinnedRow, nextKind, nextId)) return;
+      setPinned(null);
+      setHoverRow(null);
+    },
+    [pinned, pinnedRow, setHoverRow, setPinned],
+  );
   const reRoot = useCallback(
     (id: string | null, d?: Direction) => {
       setHoverEdge(null);
+      setPinned(null);
+      setHoverRow(null);
       onSearch({ root: id ?? undefined, dir: d ?? (id === null ? undefined : search.dir), depth: id === null ? undefined : search.depth, sel: id ?? undefined, open: undefined });
     },
-    [onSearch, search.dir, search.depth, setHoverEdge],
+    [onSearch, search.dir, search.depth, setHoverEdge, setHoverRow, setPinned],
   );
   const selectNode = useCallback(
     (id: string | null) => {
       setHoverEdge(null);
+      clearStalePin("node", id);
       onSearch({ sel: id ?? undefined });
     },
-    [onSearch, setHoverEdge],
+    [clearStalePin, onSearch, setHoverEdge],
   );
   const revealNode = useCallback(
     (id: string) => {
       setHoverEdge(null);
+      clearStalePin("node", id);
       onSearch(computeRevealPatch(g, graph.nodes.length, id));
       focusNodes([id]);
     },
-    [focusNodes, g, graph.nodes.length, onSearch, setHoverEdge],
+    [clearStalePin, focusNodes, g, graph.nodes.length, onSearch, setHoverEdge],
   );
   const selectEdge = useCallback(
     (id: string) => {
       setHoverEdge(null);
+      clearStalePin("edge", id);
       onSearch({ sel: id });
     },
-    [onSearch, setHoverEdge],
+    [clearStalePin, onSearch, setHoverEdge],
   );
   const openNode = useCallback(
     (id: string) => {
