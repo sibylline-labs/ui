@@ -245,7 +245,11 @@ export function triageLens(ctx: AskContext): Section[] {
     .toSorted((a, b) => b.score - a.score || a.edge.id.localeCompare(b.edge.id));
 
   if (scored.length === 0) {
-    return [{ heading: "Trust & seam posture", rows: [{ id: "triage:ok", text: `All ${plural(calls.length, "calls seam")} pass trust-anchor checks`, tone: "ok", nodes: [], edges: [] }] }];
+    const text =
+      calls.length === 1
+        ? "1 calls seam passes trust-anchor checks"
+        : `All ${plural(calls.length, "calls seam")} pass trust-anchor checks`;
+    return [{ heading: "Trust & seam posture", rows: [{ id: "triage:ok", text, tone: "ok", nodes: [], edges: [] }] }];
   }
 
   const top = scored.slice(0, 18);
