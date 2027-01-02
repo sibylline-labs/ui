@@ -40,6 +40,7 @@ export { AskPanel, type AskPanelProps } from "./ask-panel.tsx";
 export {
   CONTEXT_TRAY_BOTTOM_INSET,
   FOCUS_BANNER_TOP_INSET,
+  LAYER_CUE_TOP_INSET,
   STACKED_TOP_HUD_INSET,
   TOP_HUD_SIDE_BY_SIDE_MIN_W,
   fitFullBounds,

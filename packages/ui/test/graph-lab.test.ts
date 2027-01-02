@@ -9,6 +9,7 @@ import {
   columnHeadingBox,
   CONTEXT_TRAY_BOTTOM_INSET,
   FOCUS_BANNER_TOP_INSET,
+  LAYER_CUE_TOP_INSET,
   STACKED_TOP_HUD_INSET,
   TOP_HUD_SIDE_BY_SIDE_MIN_W,
   estateStats,
@@ -45,7 +46,7 @@ import {
   type View,
   type ViewportRect,
 } from "../src/graph-lab/index.ts";
-import { bandHeadingTopScreenY, clearBandsTopInset, createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
+import { bandHeadingTopScreenY, bandsTopClearanceInset, clearBandsHeadingTop, clearBandsTopInset, createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
 import { frameFocusedTarget } from "../src/graph-lab/use-canvas-engine.ts";
 
 function samplePragmaGraph(): PragmaGraphJson {
@@ -1784,5 +1785,153 @@ describe("graph-lab", () => {
     expect(asymL0Left).toBeLessThan(125);
     expect(asymL0Right).toBeLessThanOrEqual(375 - 16 + 0.5);
     expect(asymL1Left).toBeGreaterThanOrEqual(375);
+  });
+
+  // admits: algorithmic: 2D affine projection of Bands column eyebrow top/baseline against top canvas edge and standalone LayerCue visibility breakpoints, plus tall-column off-screen preservation and minReadable scroll-out branching, cannot be held by TypeScript types or ast-grep.
+  test("bandsTopClearanceInset, clearBandsHeadingTop, and frameFocusedTarget keep visible Bands eyebrow headings clear of y=0 and LayerCue when topInset=0", () => {
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const bands = layoutScene(scene, "bands");
+    const radial = layoutScene(scene, "radial");
+    const cols = bands.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+    const layerCueBottomPx = 46; // top-3 (12) + 34px LayerCue
+
+    // 1. bandsTopClearanceInset preserves explicit topInset, reserves LAYER_CUE_TOP_INSET when standalone LayerCue renders,
+    // and falls back to 12px canvas-edge pad when LayerCue is absent (all columns visible, single column, or narrow floating inspector).
+    const sampleSeamBoxes = [bands.boxes.get("srn:svc:webhook-ingest")!, bands.boxes.get("srn:res:queue/events")!];
+    const laptopRawSeam = frameBoxesView(sampleSeamBoxes, 1024, 660, 1.25, 372, 0, 0)!;
+    expect(bandsTopClearanceInset(laptopRawSeam, bands.guides, 1024, 372, FOCUS_BANNER_TOP_INSET)).toBe(FOCUS_BANNER_TOP_INSET);
+    expect(bandsTopClearanceInset(laptopRawSeam, bands.guides, 1024, 372, STACKED_TOP_HUD_INSET)).toBe(STACKED_TOP_HUD_INSET);
+    expect(bandsTopClearanceInset(laptopRawSeam, bands.guides, 0, 372, 0)).toBe(0);
+    expect(bandsTopClearanceInset(laptopRawSeam, radial.guides, 1024, 372, 0)).toBe(0);
+    expect(bandsTopClearanceInset(laptopRawSeam, bands.guides, 1024, 372, 0)).toBe(LAYER_CUE_TOP_INSET);
+    expect(bandsTopClearanceInset(laptopRawSeam, bands.guides, 928, 0, 0)).toBe(LAYER_CUE_TOP_INSET);
+    expect(bandsTopClearanceInset(laptopRawSeam, bands.guides, 640, 372, 0)).toBe(12);
+    expect(bandsTopClearanceInset(laptopRawSeam, [cols[0]!], 1024, 372, 0)).toBe(12);
+    const fullFit = fitFullBounds(bands.bounds, 1280, 792);
+    expect(bandsTopClearanceInset(fullFit, bands.guides, 1280, 0, 0)).toBe(12);
+
+    // 2. Across all 22 demo edges on 1024x768 (laptop), 1280x720 (short desktop), and 1600x900 (docked wide),
+    // frameFocusedTarget with topInset=0 keeps every visible LAYER eyebrow strictly clear of y=0 and LayerCue (>= 14px gap)
+    // while keeping both endpoints strictly clear of the floating Inspector.
+    for (const { vw, cw, ch, inset } of [
+      { vw: 1024, cw: 1024, ch: 660, inset: 372 },
+      { vw: 1280, cw: 960, ch: 612, inset: 372 },
+      { vw: 1600, cw: 928, ch: 792, inset: 0 },
+    ]) {
+      const clearRoom = cw - inset;
+      for (const e of graph.edges) {
+        const boxes = [bands.boxes.get(e.from)!, bands.boxes.get(e.to)!];
+        const framed = frameFocusedTarget(bands, [e.from, e.to], cw, ch, vw, inset, 0, 0)!;
+        expect(framed).not.toBeNull();
+        const win = visibleBandWindow(framed, cw, bands.guides, inset);
+        const hasCue = win !== null && (win.offLeft > 0 || win.offRight > 0);
+        for (const col of cols) {
+          const headTop = bandHeadingTopScreenY(framed, col);
+          const headBot = framed.y + (col.top - 20) * framed.k;
+          if (headBot > -4) {
+            expect(headTop).toBeGreaterThanOrEqual(hasCue ? layerCueBottomPx + 14 - 0.1 : 16 - 0.1);
+          }
+        }
+        for (const b of boxes) {
+          expect(framed.x + (b.x - b.w / 2) * framed.k).toBeGreaterThanOrEqual(20);
+          expect(framed.x + (b.x + b.w / 2) * framed.k).toBeLessThanOrEqual(clearRoom - 20);
+          expect(framed.y + (b.y - b.h / 2) * framed.k).toBeGreaterThanOrEqual(24);
+          expect(framed.y + (b.y + b.h / 2) * framed.k).toBeLessThanOrEqual(ch - 24);
+        }
+      }
+    }
+
+    // Adjacent-layer seams at 1024x768 keep readable >= 100% zoom and clear LayerCue by >= 14px.
+    for (const pair of [
+      ["srn:svc:webhook-ingest", "srn:res:queue/events"],
+      ["srn:svc:webhook-ingest", "srn:svc:auth-broker"],
+      ["srn:door:webhook-ingest/billing", "srn:svc:webhook-ingest"],
+      ["srn:svc:webhook-ingest", "srn:secret:WEBHOOK_HMAC_KEY"],
+    ] as const) {
+      const laptop = frameFocusedTarget(bands, pair, 1024, 660, 1024, 372, 0, 0)!;
+      expect(laptop.k).toBeGreaterThanOrEqual(1.0);
+      expect(bandHeadingTopScreenY(laptop, cols[0]!) - layerCueBottomPx).toBeGreaterThanOrEqual(14 - 0.1);
+    }
+
+    // Single-node focus on 1600x900 docked (webhook-ingest) keeps k=1.25 while clearing LayerCue.
+    const wideNode = frameFocusedTarget(bands, ["srn:svc:webhook-ingest"], 928, 792, 1600, 0, 0, 0)!;
+    expect(wideNode.k).toBeCloseTo(1.25, 2);
+    expect(bandHeadingTopScreenY(wideNode, cols[0]!) - layerCueBottomPx).toBeGreaterThanOrEqual(14 - 0.1);
+
+    // 3. Standard desktop 1280x840 seams whose headings already sit >= 60px remain bit-for-bit unchanged.
+    for (const pair of [
+      ["srn:svc:webhook-ingest", "srn:res:queue/events"],
+      ["srn:svc:webhook-ingest", "srn:svc:auth-broker"],
+      ["srn:door:webhook-ingest/billing", "srn:svc:webhook-ingest"],
+    ] as const) {
+      const boxes = pair.map((id) => bands.boxes.get(id)!);
+      const raw = frameBoxesView(boxes, 960, 732, 1.25, 372, 0, 0)!;
+      expect(frameFocusedTarget(bands, pair, 960, 732, 1280, 372, 0, 0)).toEqual(raw);
+    }
+
+    // 4. Two-column estate with no LayerCue (both columns visible) uses the lighter 16px canvas-edge margin instead of 60px.
+    const twoCols: ColumnGuide[] = [
+      { kind: "column", x: -120, top: -270, bottom: 250, width: 180, text: "layer 0 · 4" },
+      { kind: "column", x: 120, top: -270, bottom: 250, width: 180, text: "layer 1 · 2" },
+    ];
+    const twoColBoxes: Box[] = [
+      { x: -120, y: 0, w: 120, h: 34 },
+      { x: 120, y: 0, w: 120, h: 34 },
+    ];
+    const clippedTwoCol: View = { x: 480, y: 315, k: 1.06 }; // headTop ≈ -2.5px, both columns fully on-screen
+    expect(bandsTopClearanceInset(clippedTwoCol, twoCols, 960, 0, 0)).toBe(12);
+    const clearedTwoCol = clearBandsHeadingTop(clippedTwoCol, twoColBoxes, twoCols, 960, 620, 0, 0, 0);
+    expect(bandHeadingTopScreenY(clearedTwoCol, twoCols[0]!)).toBeGreaterThanOrEqual(16 - 0.1);
+    expect(bandHeadingTopScreenY(clearedTwoCol, twoCols[0]!)).toBeLessThan(56);
+
+    // 5. Tall wrapped column: deep off-screen heading stays unchanged; grazing heading that would crush k < 0.72 scrolls cleanly above y=-4px.
+    const tallCol: ColumnGuide = { kind: "column", x: 0, top: -600, bottom: 600, width: 220, text: "layer 0 · 34" };
+    const deepBox: Box = { x: 0, y: 520, w: 160, h: 26 };
+    const rawDeep = frameBoxesView([deepBox], 1024, 660, 1.25, 372, 0, 0)!;
+    expect(clearBandsHeadingTop(rawDeep, [deepBox], [tallCol], 1024, 660, 372, 0, 0)).toBe(rawDeep);
+
+    const tallCols: ColumnGuide[] = [
+      tallCol,
+      { kind: "column", x: 360, top: -600, bottom: 600, width: 220, text: "layer 1 · 6" },
+      { kind: "column", x: 720, top: -600, bottom: 600, width: 220, text: "layer 2 · 4" },
+    ];
+    const tallSpanBoxes: Box[] = [
+      { x: 0, y: -460, w: 160, h: 26 },
+      { x: 0, y: 180, w: 160, h: 26 },
+    ];
+    // At k=0.76, y=468 with off-screen Layer 2 (LayerCue active, targetTopPx=60): heading bottom = -3.2 (grazes >-4);
+    // pulling the heading down to 60px would drop k to ~0.67 (< 0.72), while shifting y up by 0.8px puts the heading
+    // cleanly off-screen at -4 and keeps both boxes comfortably inside [60, 628] at k=0.76.
+    const grazingTall: View = { x: 326, y: 468, k: 0.76 };
+    const scrolledTall = clearBandsHeadingTop(grazingTall, tallSpanBoxes, tallCols, 1024, 660, 372, 0, 0);
+    expect(scrolledTall.k).toBe(0.76);
+    expect(scrolledTall.y + (tallCol.top - 20) * scrolledTall.k).toBeLessThanOrEqual(-4 + 0.01);
+    for (const b of tallSpanBoxes) {
+      expect(scrolledTall.y + (b.y - b.h / 2) * scrolledTall.k).toBeGreaterThanOrEqual(60);
+      expect(scrolledTall.y + (b.y + b.h / 2) * scrolledTall.k).toBeLessThanOrEqual(660 - 32);
+    }
+
+    // 6. inspectorCloseRefitView with topInset=0 also clears visible Bands eyebrow headings below LayerCue on short laptop canvases.
+    const closeNoBanner = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1024,
+      canvasWidth: 704,
+      canvasHeight: 620,
+      layout: bands,
+      focusNodeIds: ["srn:svc:catalog-api", "srn:secret:LEDGER_SIGNING_KEY"],
+      topInset: 0,
+    })!;
+    expect(closeNoBanner).not.toBeNull();
+    expect(bandHeadingTopScreenY(closeNoBanner, cols[0]!) - layerCueBottomPx).toBeGreaterThanOrEqual(14 - 0.1);
   });
 });
