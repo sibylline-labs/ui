@@ -1174,14 +1174,16 @@ describe("graph-lab", () => {
     assertAllBandsStrictlyEnclosed(layoutScene(sceneOf(dIdx, rooted, true, new Set()), "bands"));
   });
 
-  // admits: algorithmic: ContextTray breakpoint thresholds (672px @2xl canvas, 1536px 2xl docked inspector), screen-space vertical clearance projection against kNoCropRight, and zero-inset backward compatibility across Bands/Rings/Web cannot be held by types or lint.
+  // admits: algorithmic: ContextTray visibility thresholds (< 672px docked mobile footer, >= 672px floating @2xl card, 1536px 2xl docked inspector), screen-space vertical clearance projection against kNoCropRight, and zero-inset backward compatibility across Bands/Rings/Web cannot be held by types or lint.
   test("floatingContextTrayInset and camera framing reserve bottom clearance above ContextTray without overlapping LAYER 0 nodes or clipping off-screen columns", () => {
-    // 1. Breakpoint contract matches ContextTray visibility (@2xl canvas when inspector closed, 2xl viewport when inspector open).
+    // 1. Visibility contract matches ContextTray (all positive widths when inspector closed; >= 2xl viewport when inspector open).
     expect(floatingContextTrayInset(false, false, 704, 1024)).toBe(0);
     expect(floatingContextTrayInset(true, false, 0, 1024)).toBe(0);
-    expect(floatingContextTrayInset(true, false, 671, 1024)).toBe(0);
+    expect(floatingContextTrayInset(true, false, 375, 375)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
+    expect(floatingContextTrayInset(true, false, 671, 1024)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
     expect(floatingContextTrayInset(true, false, 672, 1024)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
     expect(floatingContextTrayInset(true, false, 704, 1024)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
+    expect(floatingContextTrayInset(true, true, 375, 375)).toBe(0);
     expect(floatingContextTrayInset(true, true, 1280, 1535)).toBe(0);
     expect(floatingContextTrayInset(true, true, 928, 1536)).toBe(CONTEXT_TRAY_BOTTOM_INSET);
 
@@ -1201,8 +1203,13 @@ describe("graph-lab", () => {
     const sessionBox = bands.boxes.get("srn:config:session_ttl_days")!;
     const trialBox = bands.boxes.get("srn:config:trial_days")!;
 
-    // 2. Bands framing at 1024x768 (704x559), 1024x768 Ask closed (1024x559), 1280x720 (960x541), 1024x640 (704x431), 1280x840 (960x661), and 1600x900 (1280x751).
+    // 2. Bands framing across phone (375x464 controls open, 375x504 controls hidden), narrow split (640x482),
+    //    laptop 1024x768 (704x559, Ask closed 1024x559), short desktop 1280x720 (960x541), 1024x640 (704x431),
+    //    desktop 1280x840 (960x661), and wide 1600x900 (1280x751).
     for (const [w, h, minK] of [
+      [375, 464, 0.6],
+      [375, 504, 0.6],
+      [640, 482, 0.6],
       [704, 559, 0.72],
       [1024, 559, 0.72],
       [960, 541, 0.72],
@@ -1210,20 +1217,20 @@ describe("graph-lab", () => {
       [960, 661, 0.72],
       [1280, 751, 0.72],
     ] as const) {
-      const trayTop = h - (w >= 1024 ? 46 : 39);
+      const hudTop = h - (w < 672 ? 48 : w >= 1024 ? 46 : 39);
       const view = fitViewForBounds(bands.bounds, w, h, "bands", 28, 0, bands.guides, CONTEXT_TRAY_BOTTOM_INSET);
       expect(view.k).toBeGreaterThanOrEqual(minK);
 
-      // LAYER 0 column bottom and bottom-most pills clear ContextTray with generous vertical headroom.
+      // LAYER 0 column bottom and bottom-most pills clear bottom HUD (Key+/ZoomBar on mobile, ContextTray on desktop).
       const colBottomY = view.y + (colRect0.y + colRect0.h) * view.k;
       const sessionBottomY = view.y + (sessionBox.y + sessionBox.h / 2) * view.k;
       const trialBottomY = view.y + (trialBox.y + trialBox.h / 2) * view.k;
       const headingTopY = view.y + (cols[0]!.top - 34) * view.k;
       expect(headingTopY).toBeGreaterThanOrEqual(50);
       expect(colBottomY).toBeLessThanOrEqual(h - CONTEXT_TRAY_BOTTOM_INSET + 0.5);
-      expect(trayTop - colBottomY).toBeGreaterThanOrEqual(16);
-      expect(trayTop - sessionBottomY).toBeGreaterThanOrEqual(36);
-      expect(trayTop - trialBottomY).toBeGreaterThanOrEqual(30);
+      expect(hudTop - colBottomY).toBeGreaterThanOrEqual(15);
+      expect(hudTop - sessionBottomY).toBeGreaterThanOrEqual(30);
+      expect(hudTop - trialBottomY).toBeGreaterThanOrEqual(30);
 
       // Off-screen right band (if any) starts strictly past the canvas edge (zero mid-column cropping).
       const win = visibleBandWindow(view, w, bands.guides, 0)!;

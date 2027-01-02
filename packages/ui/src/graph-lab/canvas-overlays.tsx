@@ -321,7 +321,7 @@ export function Legend({ scene, className }: { readonly scene: Scene; readonly c
   return (
     <div ref={boxRef} className={cn("absolute bottom-3 left-3 z-10", className)} onPointerDown={(e) => e.stopPropagation()}>
       {open && (
-        <div className="absolute bottom-full left-0 mb-2 w-64 max-w-[calc(100vw-1.5rem)] space-y-2.5 rounded-lg border border-hairline-strong bg-panel p-3 text-micro text-ink-3 shadow-panel">
+        <div className="absolute bottom-full left-0 z-20 mb-2 w-64 max-w-[calc(100vw-1.5rem)] space-y-2.5 rounded-lg border border-hairline-strong bg-panel p-3 text-micro text-ink-3 shadow-panel">
           <div className="space-y-1">
             <div className="font-mono text-ink-3">Nodes</div>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1">

@@ -11,11 +11,10 @@ export const MIN_K = 0.08;
 export const MAX_K = 3.8;
 const DESKTOP_READABLE_K = 0.72;
 const MOBILE_READABLE_K = 0.6;
-const CONTEXT_TRAY_MIN_CANVAS_W = 672;
 const CONTEXT_TRAY_MIN_READABLE_K = 0.55;
 const COLUMN_TOP_PAD_WITH_TRAY = 54;
 
-/** Bottom clearance (px) reserved above the floating ContextTray HUD strip. */
+/** Bottom clearance (px) reserved above the bottom HUD when ContextTray is active. */
 export const CONTEXT_TRAY_BOTTOM_INSET = 64;
 
 /** Minimum available canvas width (px) where FocusBanner and LayerCue share the top row without stacking. */
@@ -496,7 +495,7 @@ export function floatingInspectorInset(inspectorOpen: boolean): number {
   return inspectorOpen && typeof window !== "undefined" && window.innerWidth >= DESKTOP_INSPECTOR_MIN_W && window.innerWidth < DOCKED_INSPECTOR_MIN_W ? 372 : 0;
 }
 
-/** Return the bottom clearance (px) needed when the floating ContextTray is rendered on screen. */
+/** Return the bottom clearance (px) needed when ContextTray is rendered on screen (docked on < 672px or floating on >= 672px). */
 export function floatingContextTrayInset(
   hasContextTray: boolean,
   inspectorOpen: boolean,
@@ -505,7 +504,7 @@ export function floatingContextTrayInset(
 ): number {
   if (!hasContextTray || canvasWidth <= 0) return 0;
   if (inspectorOpen) return viewportWidth >= DOCKED_INSPECTOR_MIN_W ? CONTEXT_TRAY_BOTTOM_INSET : 0;
-  return canvasWidth >= CONTEXT_TRAY_MIN_CANVAS_W ? CONTEXT_TRAY_BOTTOM_INSET : 0;
+  return CONTEXT_TRAY_BOTTOM_INSET;
 }
 
 /**
