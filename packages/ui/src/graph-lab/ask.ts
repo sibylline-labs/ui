@@ -32,7 +32,12 @@ export type Row = {
   readonly action?: { readonly label: string; readonly text: string } | undefined;
 };
 
-export type Section = { readonly heading?: string | undefined; readonly rows: readonly Row[]; readonly note?: string | undefined };
+export type Section = {
+  readonly heading?: string | undefined;
+  readonly rows: readonly Row[];
+  readonly note?: string | undefined;
+  readonly touchNote?: string | undefined;
+};
 
 /** Questions that read doors; offered when the estate holds at least one `door` node. */
 export const DOOR_QUESTIONS: ReadonlySet<QuestionId> = new Set<QuestionId>(["surface", "reach"]);
@@ -298,8 +303,24 @@ function routes(reach: Reach, target: string): { nodes: string[]; edges: LabEdge
 
 function path(ctx: AskContext): Section[] {
   const { idx, scene, target } = ctx;
-  if (scene.root === null) return [{ rows: [], note: "Pick a root first: double-click a node, or choose one above." }];
-  if (target === null || target === scene.root) return [{ rows: [], note: "Click a node on the canvas to trace the way to it." }];
+  if (scene.root === null) {
+    return [
+      {
+        rows: [],
+        note: "Pick a root first: double-click a node, or choose one above.",
+        touchNote: "Pick a root first: choose one above.",
+      },
+    ];
+  }
+  if (target === null || target === scene.root) {
+    return [
+      {
+        rows: [],
+        note: "Click a node on the canvas to trace the way to it.",
+        touchNote: "Select a node on the graph to trace the way to it.",
+      },
+    ];
+  }
   const rs = routes(scene.reach, target);
   if (rs.length === 0) return [{ rows: [], note: `No route from ${nameOf(idx, scene.root)} to ${nameOf(idx, target)} through the seams in view.` }];
   return [
@@ -337,8 +358,24 @@ function closure(idx: GraphIndex, reach: Reach, from: string): Map<string, strin
 
 function share(ctx: AskContext): Section[] {
   const { idx, scene, target } = ctx;
-  if (scene.root === null) return [{ rows: [], note: "Pick a root first: double-click a node, or choose one above." }];
-  if (target === null || target === scene.root) return [{ rows: [], note: "Click a second node on the canvas to compare it with the root." }];
+  if (scene.root === null) {
+    return [
+      {
+        rows: [],
+        note: "Pick a root first: double-click a node, or choose one above.",
+        touchNote: "Pick a root first: choose one above.",
+      },
+    ];
+  }
+  if (target === null || target === scene.root) {
+    return [
+      {
+        rows: [],
+        note: "Click a second node on the canvas to compare it with the root.",
+        touchNote: "Select a second node on the graph to compare it with the root.",
+      },
+    ];
+  }
   const a = closure(idx, scene.reach, scene.root);
   const b = closure(idx, scene.reach, target);
   const both = [...a.keys()].filter((id) => b.has(id) && id !== scene.root && id !== target);
@@ -410,7 +447,12 @@ function spof(ctx: AskContext): Section[] {
   seamRows.sort((a, b) => Number(b.figure) - Number(a.figure));
   return [
     { heading: "Nodes", rows: nodeRows.slice(0, 8), note: nodeRows.length === 0 ? "Every node is reached more than one way." : undefined },
-    { heading: "Seams", rows: seamRows.slice(0, 6), note: seamRows.length === 0 ? "No one seam strands more than a single node." : "Hover to preview the cut." },
+    {
+      heading: "Seams",
+      rows: seamRows.slice(0, 6),
+      note: seamRows.length === 0 ? "No one seam strands more than a single node." : "Hover to preview the cut.",
+      touchNote: seamRows.length === 0 ? undefined : "Select a seam to show the cut on the graph.",
+    },
   ];
 }
 
@@ -455,7 +497,14 @@ function govern(ctx: AskContext): Section[] {
       edges: [],
     });
   }
-  return [{ heading: "Unstated or unobserved in view", rows, note: "Hover a row to highlight the affected nodes and seams." }];
+  return [
+    {
+      heading: "Unstated or unobserved in view",
+      rows,
+      note: "Hover a row to highlight the affected nodes and seams.",
+      touchNote: "Select a row to highlight the affected nodes and seams on the graph.",
+    },
+  ];
 }
 
 function drift(ctx: AskContext): Section[] {
@@ -525,7 +574,7 @@ function flags(ctx: AskContext): Section[] {
       };
     })
     .toSorted((a, b) => Number(b.figure) - Number(a.figure));
-  return [{ heading: "Click to hold guard flags off together", rows, note: "Simulates closing every calls seam guarded by the selected flag(s)." }];
+  return [{ heading: "Select to hold guard flags off together", rows, note: "Simulates closing every calls seam guarded by the selected flag(s)." }];
 }
 
 export function answer(id: QuestionId, ctx: AskContext): Section[] {

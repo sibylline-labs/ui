@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatAskLensHeader, formatWhatIfOutcome } from "../src/graph-lab/ask-panel.tsx";
+import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveSectionNote } from "../src/graph-lab/ask-panel.tsx";
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
 import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
@@ -9,6 +9,7 @@ import {
   EDGE_TYPES,
   indexGraph,
   NODE_KINDS,
+  QUESTION_IDS,
   sceneOf,
   walk,
   type EdgeType,
@@ -16,6 +17,7 @@ import {
   type LabGraph,
   type LabNode,
   type NodeKind,
+  type QuestionId,
   type Row,
 } from "../src/graph-lab/index.ts";
 
@@ -452,5 +454,93 @@ describe("graph-lab singular noun pluralization", () => {
       expect(row.figure).toMatch(/^\d+ seams?$/);
       expect(row.figure).not.toMatch(/^\d+s$/);
     }
+  });
+});
+
+describe("graph-lab touch and overlay AskPanel lens notes", () => {
+  // admits: algorithmic: runtime branching across all 13 QUESTION_IDS lens builders (unrooted, rooted, targeted/untargeted, empty vs populated) and resolveSectionNote fallback logic cannot be proven by TypeScript types or ast-grep.
+  test("resolveSectionNote and all 13 Ask lenses adapt hover and mouse-specific notes for touch/overlay viewports while preserving desktop hover guidance", () => {
+    expect(HOVER_PREVIEW_MEDIA).toBe("(min-width: 64rem) and (hover: hover)");
+    expect(resolveSectionNote({ note: "Hover a row.", touchNote: "Select a row." }, true)).toBe("Hover a row.");
+    expect(resolveSectionNote({ note: "Hover a row.", touchNote: "Select a row." }, false)).toBe("Select a row.");
+    expect(resolveSectionNote({ note: "Static note." }, true)).toBe("Static note.");
+    expect(resolveSectionNote({ note: "Static note." }, false)).toBe("Static note.");
+    expect(resolveSectionNote({ touchNote: "Touch only." }, true)).toBeUndefined();
+    expect(resolveSectionNote({ touchNote: "Touch only." }, false)).toBe("Touch only.");
+    expect(resolveSectionNote({}, true)).toBeUndefined();
+    expect(resolveSectionNote({}, false)).toBeUndefined();
+
+    // Rich topology covering doors, secrets, objects, guard flags, unanchored calls, and a SPOF seam stranding 2+ nodes.
+    const graph = mkGraph(
+      [
+        { ...mkNode("srn:door:edge/public", "door", "edge/public"), exposure: "public" },
+        mkNode("srn:svc:edge-gateway", "svc", "edge-gateway"),
+        mkNode("srn:svc:auth-broker", "svc", "auth-broker"),
+        mkNode("srn:svc:checkout-api", "svc", "checkout-api"),
+        mkNode("srn:svc:ledger-worker", "svc", "ledger-worker"),
+        mkNode("srn:svc:audit-sink", "svc", "audit-sink"),
+        mkNode("srn:secret:core/JWT_KEY", "secret", "JWT_KEY"),
+        { ...mkNode("srn:obj:core/Order", "obj", "Order"), states: { created: { kind: "minted" } } },
+        mkNode("srn:flag:checkout_v2", "flag", "checkout_v2"),
+      ],
+      [
+        { ...mkEdge("e-door-edge", "srn:door:edge/public", "srn:svc:edge-gateway", "calls", "https"), trustAnchors: { srn: "srn:secret:core/JWT_KEY" } },
+        { ...mkEdge("e-edge-auth", "srn:svc:edge-gateway", "srn:svc:auth-broker", "calls", "service-binding"), guards: ["srn:flag:checkout_v2"] },
+        mkEdge("e-auth-checkout", "srn:svc:auth-broker", "srn:svc:checkout-api", "calls", "service-binding"),
+        mkEdge("e-checkout-ledger", "srn:svc:checkout-api", "srn:svc:ledger-worker", "calls", "queue"),
+        mkEdge("e-checkout-audit", "srn:svc:checkout-api", "srn:svc:audit-sink", "calls", "queue"),
+        mkEdge("e-auth-jwt", "srn:svc:auth-broker", "srn:secret:core/JWT_KEY", "reads"),
+      ],
+    );
+    const idx = indexGraph(graph);
+    const allKinds = new Set<NodeKind>(NODE_KINDS);
+    const allTypes = new Set<EdgeType>(EDGE_TYPES);
+    const unrooted = sceneOf(idx, walk(idx, { root: null, dir: "out", depth: 0, kinds: allKinds, types: allTypes })!, false, new Set());
+    const rooted = sceneOf(idx, walk(idx, { root: "srn:svc:edge-gateway", dir: "out", depth: 4, kinds: allKinds, types: allTypes })!, false, new Set());
+
+    const configs = [
+      { scene: unrooted, target: null },
+      { scene: rooted, target: null },
+      { scene: rooted, target: "srn:svc:ledger-worker" },
+    ] as const;
+
+    const pointerVerb = /\b(hover|double-click|click)\b/i;
+    const exercised = new Set<QuestionId>();
+
+    for (const q of QUESTION_IDS) {
+      exercised.add(q);
+      for (const cfg of configs) {
+        for (const section of answer(q, { idx, scene: cfg.scene, target: cfg.target })) {
+          const touchText = resolveSectionNote(section, false);
+          if (touchText !== undefined) expect(touchText).not.toMatch(pointerVerb);
+          if (section.heading !== undefined) expect(section.heading).not.toMatch(pointerVerb);
+          if (section.note !== undefined && pointerVerb.test(section.note)) {
+            expect(section.touchNote).toBeDefined();
+          }
+        }
+      }
+    }
+    expect(exercised).toEqual(new Set(QUESTION_IDS));
+
+    // All 5 hover lenses preserve desktop hover guidance while adapting cleanly for touch/overlay viewports.
+    const govern = answer("govern", { idx, scene: unrooted, target: null })[0]!;
+    expect(resolveSectionNote(govern, true)).toBe("Hover a row to highlight the affected nodes and seams.");
+    expect(resolveSectionNote(govern, false)).toBe("Select a row to highlight the affected nodes and seams on the graph.");
+
+    const spofSeams = answer("spof", { idx, scene: rooted, target: null }).find((s) => s.heading === "Seams")!;
+    expect(resolveSectionNote(spofSeams, true)).toBe("Hover to preview the cut.");
+    expect(resolveSectionNote(spofSeams, false)).toBe("Select a seam to show the cut on the graph.");
+
+    const trustRoots = answer("trust", { idx, scene: unrooted, target: null }).find((s) => s.heading?.startsWith("Trust roots"))!;
+    expect(resolveSectionNote(trustRoots, true)).toBe("Hover a root to light its full forward blast radius.");
+    expect(resolveSectionNote(trustRoots, false)).toBe("Select a root to view its full forward blast radius.");
+
+    const secretBlast = answer("secrets", { idx, scene: unrooted, target: null }).find((s) => s.heading?.startsWith("Each secret"))!;
+    expect(resolveSectionNote(secretBlast, true)).toBe("Hover a secret to highlight its reads custodians and forward calls blast radius.");
+    expect(resolveSectionNote(secretBlast, false)).toBe("Select a secret to inspect its reads custodians and forward calls blast radius.");
+
+    const reachExternal = answer("reach", { idx, scene: rooted, target: null }).find((s) => s.heading?.startsWith("External"))!;
+    expect(resolveSectionNote(reachExternal, true)).toBe("Hover a door to light its forward calls path.");
+    expect(resolveSectionNote(reachExternal, false)).toBe("Select a door to inspect it and light its forward calls path.");
   });
 });
