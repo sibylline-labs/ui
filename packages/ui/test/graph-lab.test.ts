@@ -32,6 +32,7 @@ import {
   shiftRadialViewClearOfTopInset,
   visibleBandWindow,
   walk,
+  type BandWindow,
   type Box,
   type ColumnGuide,
   type LabGraph,
@@ -41,6 +42,7 @@ import {
   type RadialLabelInput,
   type RingGuide,
   type Route,
+  type View,
   type ViewportRect,
 } from "../src/graph-lab/index.ts";
 import { bandHeadingTopScreenY, clearBandsTopInset, createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
@@ -1622,5 +1624,147 @@ describe("graph-lab", () => {
     expect(clearBandsTopInset(rawLedger, ledgerBoxes, radial.guides, 960, 732, 0, 0, FOCUS_BANNER_TOP_INSET)).toBe(rawLedger);
     const rawOpenInsp = frameBoxesView(ledgerBoxes, 960, 732, 1.25, 372, 0, STACKED_TOP_HUD_INSET)!;
     expect(clearBandsTopInset(rawOpenInsp, ledgerBoxes, bands.guides, 960, 732, 372, 0, STACKED_TOP_HUD_INSET)).toBe(rawOpenInsp);
+  });
+
+  // admits: algorithmic: 2D affine projection centering, symmetric boundary-page expansion, centered kNoCropLeft/kNoCropRight zoom clamping against ContextTray and FocusBanner insets, and asymmetric column-width fallback math cannot be held by TypeScript types or ast-grep.
+  test("frameBandStepView and frameColumnSlice center boundary steps and single-column slices without mid-column peeking across phone, narrow phone, laptop, and desktop", () => {
+    const idx = indexGraph(denseFiveLayerGraph());
+    const reach = walk(idx, {
+      root: null,
+      dir: "both",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const bands = layoutScene(sceneOf(idx, reach, true, new Set()), "bands");
+    const cols = bands.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+    expect(cols.length).toBe(5);
+    const colRect0 = columnBandRect(cols[0]!);
+    const stackedHudBottomPx = 92;
+
+    const assertSliceCenteredAndClean = (
+      view: View,
+      w: number,
+      h: number,
+      bottomInset: number,
+      topInset: number,
+      expectedFirst: number,
+      expectedLast: number,
+    ) => {
+      const win = visibleBandWindow(view, w, bands.guides, 0)!;
+      expect(win.firstVisible).toBe(expectedFirst);
+      expect(win.lastVisible).toBe(expectedLast);
+      const firstCol = cols[win.firstVisible]!;
+      const lastCol = cols[win.lastVisible]!;
+      const firstLeft = view.x + (firstCol.x - firstCol.width / 2) * view.k;
+      const lastRight = view.x + (lastCol.x + lastCol.width / 2) * view.k;
+      const hPad = w < 640 ? 16 : 28;
+      expect(firstLeft).toBeGreaterThanOrEqual(hPad - 0.5);
+      expect(lastRight).toBeLessThanOrEqual(w - hPad + 0.5);
+      // Framed slice is centered symmetrically rather than shoved into one half of the viewport.
+      expect(Math.abs((firstLeft + lastRight) / 2 - w / 2)).toBeLessThanOrEqual(1);
+      // Adjacent off-screen columns never peek mid-band across either viewport edge.
+      if (win.firstVisible > 0) {
+        const prev = cols[win.firstVisible - 1]!;
+        expect(view.x + (prev.x + prev.width / 2) * view.k).toBeLessThanOrEqual(0);
+      }
+      if (win.lastVisible < cols.length - 1) {
+        const next = cols[win.lastVisible + 1]!;
+        expect(view.x + (next.x - next.width / 2) * view.k).toBeGreaterThanOrEqual(w);
+      }
+      if (topInset >= STACKED_TOP_HUD_INSET) {
+        for (const col of cols.slice(win.firstVisible, win.lastVisible + 1)) {
+          expect(bandHeadingTopScreenY(view, col) - stackedHudBottomPx).toBeGreaterThanOrEqual(10);
+        }
+      }
+      if (bottomInset > 0) {
+        expect(view.y + (colRect0.y + colRect0.h) * view.k).toBeLessThanOrEqual(h - bottomInset + 0.5);
+      }
+      return win;
+    };
+
+    // 1. Phone 375px (with FocusBanner + stacked LayerCue, with ContextTray, and unpinned):
+    // stepping Previous layer from Layers 1–2 back to Layer 0 frames Layers 0–1 centered instead of pushing Layer 0 right.
+    const layers12: BandWindow = { total: 5, firstVisible: 1, lastVisible: 2, offLeft: 1, offRight: 2 };
+    for (const [w, h, bot, top] of [
+      [375, 586, 0, STACKED_TOP_HUD_INSET],
+      [375, 522, CONTEXT_TRAY_BOTTOM_INSET, STACKED_TOP_HUD_INSET],
+      [375, 600, 0, 0],
+    ] as const) {
+      const backToL0 = frameBandStepView(bands.bounds, w, h, bands.guides, layers12, -1, 28, 0, bot, top)!;
+      assertSliceCenteredAndClean(backToL0, w, h, bot, top, 0, 1);
+      // Layer 0 itself starts in the left half of the 375px phone viewport.
+      expect(backToL0.x + (cols[0]!.x - cols[0]!.width / 2) * backToL0.k).toBeLessThan(60);
+
+      // Full forward and backward boundary walk stays centered with zero peeking at both ends.
+      const init = fitViewForBounds(bands.bounds, w, h, "bands", 28, 0, bands.guides, bot, top);
+      const w0 = assertSliceCenteredAndClean(init, w, h, bot, top, 0, 1);
+      const s1 = frameBandStepView(bands.bounds, w, h, bands.guides, w0, 1, 28, 0, bot, top)!;
+      const w1 = assertSliceCenteredAndClean(s1, w, h, bot, top, 2, 3);
+      const s2 = frameBandStepView(bands.bounds, w, h, bands.guides, w1, 1, 28, 0, bot, top)!;
+      const w2 = assertSliceCenteredAndClean(s2, w, h, bot, top, 3, 4);
+      expect(w2.offRight).toBe(0);
+      const b1 = frameBandStepView(bands.bounds, w, h, bands.guides, w2, -1, 28, 0, bot, top)!;
+      const wb1 = assertSliceCenteredAndClean(b1, w, h, bot, top, 1, 2);
+      const b2 = frameBandStepView(bands.bounds, w, h, bands.guides, wb1, -1, 28, 0, bot, top)!;
+      const wb2 = assertSliceCenteredAndClean(b2, w, h, bot, top, 0, 1);
+      expect(wb2.offLeft).toBe(0);
+    }
+
+    // 2. Laptop 704px and desktop 960px fill boundary pages symmetrically on both Next and Previous layer steps.
+    for (const [w, h, top, leftEnd, rightStart] of [
+      [704, 660, STACKED_TOP_HUD_INSET, 2, 2],
+      [960, 732, FOCUS_BANNER_TOP_INSET, 3, 1],
+    ] as const) {
+      const init = fitViewForBounds(bands.bounds, w, h, "bands", 28, 0, bands.guides, 0, top);
+      const w0 = assertSliceCenteredAndClean(init, w, h, 0, top, 0, leftEnd);
+      const stepRight = frameBandStepView(bands.bounds, w, h, bands.guides, w0, 1, 28, 0, 0, top)!;
+      const wR = assertSliceCenteredAndClean(stepRight, w, h, 0, top, rightStart, 4);
+      expect(wR.offRight).toBe(0);
+      const stepLeft = frameBandStepView(bands.bounds, w, h, bands.guides, wR, -1, 28, 0, 0, top)!;
+      const wL = assertSliceCenteredAndClean(stepLeft, w, h, 0, top, 0, leftEnd);
+      expect(wL.offLeft).toBe(0);
+      // Stepping back from Layers 1–2 also fills the full leading boundary page rather than stranding Layer 0 on the right.
+      const fromMiddle = frameBandStepView(bands.bounds, w, h, bands.guides, layers12, -1, 28, 0, 0, top)!;
+      assertSliceCenteredAndClean(fromMiddle, w, h, 0, top, 0, leftEnd);
+    }
+
+    // 3. Narrow 320px phone (only 1 column fits at MOBILE_READABLE_K): symmetric kNoCropLeft + kNoCropRight
+    // centers every single layer L0..L4 cleanly in both directions with zero left or right peeking.
+    let narrowWin = assertSliceCenteredAndClean(
+      fitViewForBounds(bands.bounds, 320, 440, "bands", 28, 0, bands.guides, 0, STACKED_TOP_HUD_INSET),
+      320,
+      440,
+      0,
+      STACKED_TOP_HUD_INSET,
+      0,
+      0,
+    );
+    for (let layer = 1; layer <= 4; layer += 1) {
+      const next = frameBandStepView(bands.bounds, 320, 440, bands.guides, narrowWin, 1, 28, 0, 0, STACKED_TOP_HUD_INSET)!;
+      narrowWin = assertSliceCenteredAndClean(next, 320, 440, 0, STACKED_TOP_HUD_INSET, layer, layer);
+    }
+    for (let layer = 3; layer >= 0; layer -= 1) {
+      const prev = frameBandStepView(bands.bounds, 320, 440, bands.guides, narrowWin, -1, 28, 0, 0, STACKED_TOP_HUD_INSET)!;
+      narrowWin = assertSliceCenteredAndClean(prev, 320, 440, 0, STACKED_TOP_HUD_INSET, layer, layer);
+    }
+
+    // 4. Asymmetric narrow-plus-wide columns (where L0+L1 cannot fit at 0.60): single-column step back to L0
+    // boosts k to kUpper (1.15) instead of staying at 0.62 and shoving L0 into the right half, with zero peeking.
+    const asymCols: ColumnGuide[] = [
+      { kind: "column", x: 0, top: -200, bottom: 200, width: 160, text: "layer 0 · 2" },
+      { kind: "column", x: 394, top: -200, bottom: 200, width: 500, text: "layer 1 · 30" },
+      { kind: "column", x: 820, top: -200, bottom: 200, width: 224, text: "layer 2 · 4" },
+    ];
+    const asymBounds = { minX: -100, minY: -260, maxX: 960, maxY: 260 };
+    const asymWinL1: BandWindow = { total: 3, firstVisible: 1, lastVisible: 1, offLeft: 1, offRight: 1 };
+    const asymBack = frameBandStepView(asymBounds, 375, 586, asymCols, asymWinL1, -1, 28, 0, 0, STACKED_TOP_HUD_INSET)!;
+    expect(asymBack.k).toBeCloseTo(1.15, 2);
+    const asymL0Left = asymBack.x + (asymCols[0]!.x - asymCols[0]!.width / 2) * asymBack.k;
+    const asymL0Right = asymBack.x + (asymCols[0]!.x + asymCols[0]!.width / 2) * asymBack.k;
+    const asymL1Left = asymBack.x + (asymCols[1]!.x - asymCols[1]!.width / 2) * asymBack.k;
+    expect(asymL0Left).toBeLessThan(125);
+    expect(asymL0Right).toBeLessThanOrEqual(375 - 16 + 0.5);
+    expect(asymL1Left).toBeGreaterThanOrEqual(375);
   });
 });

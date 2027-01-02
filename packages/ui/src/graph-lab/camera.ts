@@ -110,6 +110,24 @@ export function fitFullBounds(b: Layout["bounds"], w: number, h: number, pad = 2
   };
 }
 
+function expandSliceRight(cols: readonly ColumnGuide[], startIdx: number, availW: number, minReadableK: number): number {
+  const startLeft = cols[startIdx]!.x - cols[startIdx]!.width / 2;
+  for (let i = cols.length - 1; i > startIdx; i--) {
+    const spanW = Math.max(1, cols[i]!.x + cols[i]!.width / 2 - startLeft);
+    if (availW / spanW >= minReadableK) return i;
+  }
+  return startIdx;
+}
+
+function expandSliceLeft(cols: readonly ColumnGuide[], endIdx: number, availW: number, minReadableK: number): number {
+  const endRight = cols[endIdx]!.x + cols[endIdx]!.width / 2;
+  for (let i = 0; i < endIdx; i++) {
+    const spanW = Math.max(1, endRight - (cols[i]!.x - cols[i]!.width / 2));
+    if (availW / spanW >= minReadableK) return i;
+  }
+  return endIdx;
+}
+
 function frameColumnSlice(
   cols: readonly ColumnGuide[],
   startIdx: number,
@@ -136,6 +154,7 @@ function frameColumnSlice(
   const last = cols[endIdx]!;
   const leftWorld = first.x - first.width / 2;
   const rightWorld = last.x + last.width / 2;
+  const midWorld = (leftWorld + rightWorld) / 2;
   const spanW = Math.max(1, rightWorld - leftWorld);
   const minReadable = narrow ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
 
@@ -145,15 +164,21 @@ function frameColumnSlice(
   const kUpper = hasBottomInset ? Math.min(kMaxW, Math.max(kH, effectiveMin)) : kMaxW;
   let k = Math.min(kUpper, Math.max(kH, Math.min(kUpper, effectiveMin)));
 
+  // Raise zoom symmetrically within kUpper so adjacent off-screen columns clear both edges while centered.
+  let kNeeded = k;
   if (endIdx < cols.length - 1) {
-    const nextCol = cols[endIdx + 1]!;
-    const distToNext = Math.max(1, nextCol.x - nextCol.width / 2 - leftWorld);
-    const kNoCropRight = (effectiveW + 2 - hPad) / distToNext;
-    if (k < kNoCropRight && kNoCropRight <= kUpper) k = kNoCropRight;
-    else if (hasBottomInset && k < kNoCropRight && kUpper > k) k = kUpper;
+    const nextLeftWorld = cols[endIdx + 1]!.x - cols[endIdx + 1]!.width / 2;
+    const kNoCropRight = (effectiveW / 2 + 2) / Math.max(1, nextLeftWorld - midWorld);
+    if (kNoCropRight > kNeeded) kNeeded = kNoCropRight;
   }
+  if (startIdx > 0) {
+    const prevRightWorld = cols[startIdx - 1]!.x + cols[startIdx - 1]!.width / 2;
+    const kNoCropLeft = (effectiveW / 2 + 2) / Math.max(1, midWorld - prevRightWorld);
+    if (kNoCropLeft > kNeeded) kNeeded = kNoCropLeft;
+  }
+  if (kNeeded > k) k = Math.min(kUpper, kNeeded);
 
-  let x = effectiveW / 2 - k * ((leftWorld + rightWorld) / 2);
+  let x = effectiveW / 2 - k * midWorld;
   const minXPos = hPad - k * leftWorld;
   const maxXPos = effectiveW - hPad - k * rightWorld;
   x = Math.max(minXPos, Math.min(maxXPos, x));
@@ -204,15 +229,7 @@ export function fitViewForBounds(
       const hPad = narrow ? 16 : pad;
       const availW = Math.max(80, effectiveW - hPad * 2);
       const sliceMinK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset, topInset);
-      const firstLeft = cols[0]!.x - cols[0]!.width / 2;
-      let endIdx = 0;
-      for (let i = cols.length - 1; i >= 0; i--) {
-        const spanW = Math.max(1, cols[i]!.x + cols[i]!.width / 2 - firstLeft);
-        if (availW / spanW >= sliceMinK) {
-          endIdx = i;
-          break;
-        }
-      }
+      const endIdx = expandSliceRight(cols, 0, availW, sliceMinK);
       return frameColumnSlice(cols, 0, endIdx, b, w, h, pad, rightInset, bottomInset, topInset);
     }
     if (effectiveW < 640) {
@@ -311,28 +328,14 @@ export function frameBandStepView(
   const minReadableK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset, topInset);
 
   if (dir === 1) {
-    const startIdx = Math.min(cols.length - 1, current.offRight === cols.length ? 0 : current.lastVisible + 1);
-    const startLeft = cols[startIdx]!.x - cols[startIdx]!.width / 2;
-    let endIdx = startIdx;
-    for (let i = cols.length - 1; i >= startIdx; i--) {
-      const spanW = Math.max(1, cols[i]!.x + cols[i]!.width / 2 - startLeft);
-      if (availW / spanW >= minReadableK) {
-        endIdx = i;
-        break;
-      }
-    }
+    let startIdx = Math.min(cols.length - 1, current.offRight === cols.length ? 0 : current.lastVisible + 1);
+    const endIdx = expandSliceRight(cols, startIdx, availW, minReadableK);
+    if (endIdx === cols.length - 1 && startIdx > 0) startIdx = expandSliceLeft(cols, endIdx, availW, minReadableK);
     return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset, topInset);
   }
-  const endIdx = Math.max(0, current.offLeft === cols.length ? cols.length - 1 : current.firstVisible - 1);
-  const endRight = cols[endIdx]!.x + cols[endIdx]!.width / 2;
-  let startIdx = endIdx;
-  for (let i = 0; i <= endIdx; i++) {
-    const spanW = Math.max(1, endRight - (cols[i]!.x - cols[i]!.width / 2));
-    if (availW / spanW >= minReadableK) {
-      startIdx = i;
-      break;
-    }
-  }
+  let endIdx = Math.max(0, current.offLeft === cols.length ? cols.length - 1 : current.firstVisible - 1);
+  const startIdx = expandSliceLeft(cols, endIdx, availW, minReadableK);
+  if (startIdx === 0 && endIdx < cols.length - 1) endIdx = expandSliceRight(cols, startIdx, availW, minReadableK);
   return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset, topInset);
 }
 
