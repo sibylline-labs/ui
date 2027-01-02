@@ -186,7 +186,7 @@ export function objectsLens(ctx: AskContext): Section[] {
       text: n.alias ? `${n.alias} (${n.name})` : n.name,
       detail: chipSummary || `${n.owner} · no states map`,
       tone: states.some(([, def]) => def.independent) ? "warn" : "neutral",
-      figure: states.length > 0 ? `${states.length} st` : undefined,
+      figure: states.length > 0 ? plural(states.length, "state") : undefined,
       nodes: [n.id, ...touching.flatMap((e) => [e.from, e.to])],
       edges: touching.map((e) => e.id),
       select: n.id,

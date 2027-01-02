@@ -455,6 +455,69 @@ describe("graph-lab singular noun pluralization", () => {
       expect(row.figure).not.toMatch(/^\d+s$/);
     }
   });
+
+  // admits: algorithmic: runtime singular-vs-plural state-count inflection and zero-state omission across undefined, empty {}, 1, 2, and 3 declared states in objectsLens cannot be proven by TypeScript types or ast-grep.
+  test("objectsLens object rows format declared state counts with explicit singular and plural state units", () => {
+    const graph = mkGraph(
+      [
+        mkNode("srn:obj:core/Draft", "obj", "Draft"),
+        { ...mkNode("srn:obj:core/EmptyMap", "obj", "EmptyMap"), states: {} },
+        {
+          ...mkNode("srn:obj:core/Token", "obj", "Token"),
+          states: { active: { kind: "entry" } },
+        },
+        {
+          ...mkNode("srn:obj:core/Order", "obj", "Order"),
+          alias: "CustomerOrder",
+          states: {
+            pending: { kind: "entry" },
+            verified: { kind: "minted", independent: true },
+          },
+        },
+        {
+          ...mkNode("srn:obj:core/Settlement", "obj", "Settlement"),
+          states: {
+            queued: { kind: "entry" },
+            authorized: { kind: "minted" },
+            settled: { kind: "minted", terminal: true },
+          },
+        },
+      ],
+      [],
+    );
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set<NodeKind>(["obj"]),
+      types: new Set<EdgeType>(["calls"]),
+    });
+    if (reach === null) throw new Error("Whole-estate walk returned null");
+    const scene = sceneOf(idx, reach, false, new Set());
+    const sections = answer("objects", { idx, scene, target: null });
+    const objSection = sections.find((section) => section.heading?.startsWith("Objects & principal states"));
+    expect(objSection?.heading).toBe("Objects & principal states · 5");
+
+    const byId = new Map((objSection?.rows ?? []).map((row) => [row.id, row]));
+    expect(byId.size).toBe(5);
+    expect(byId.get("obj:srn:obj:core/Draft")?.figure).toBeUndefined();
+    expect(byId.get("obj:srn:obj:core/Draft")?.detail).toBe("core · no states map");
+    expect(byId.get("obj:srn:obj:core/EmptyMap")?.figure).toBeUndefined();
+    expect(byId.get("obj:srn:obj:core/EmptyMap")?.detail).toBe("core · no states map");
+    expect(byId.get("obj:srn:obj:core/Token")?.figure).toBe("1 state");
+    expect(byId.get("obj:srn:obj:core/Order")?.text).toBe("CustomerOrder (Order)");
+    expect(byId.get("obj:srn:obj:core/Order")?.figure).toBe("2 states");
+    expect(byId.get("obj:srn:obj:core/Order")?.tone).toBe("warn");
+    expect(byId.get("obj:srn:obj:core/Settlement")?.figure).toBe("3 states");
+
+    for (const row of objSection?.rows ?? []) {
+      if (row.figure !== undefined) {
+        expect(row.figure).toMatch(/^\d+ states?$/);
+        expect(row.figure).not.toMatch(/^\d+\s*st$/);
+      }
+    }
+  });
 });
 
 describe("graph-lab touch and overlay AskPanel lens notes", () => {
