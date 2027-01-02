@@ -43,7 +43,7 @@ import {
   type Route,
   type ViewportRect,
 } from "../src/graph-lab/index.ts";
-import { createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
+import { bandHeadingTopScreenY, clearBandsTopInset, createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
 import { frameFocusedTarget } from "../src/graph-lab/use-canvas-engine.ts";
 
 function samplePragmaGraph(): PragmaGraphJson {
@@ -1503,5 +1503,117 @@ describe("graph-lab", () => {
         expect(headingTopY - stackedHudBottomPx).toBeGreaterThanOrEqual(10);
       }
     }
+  });
+
+  // admits: algorithmic: affine 2D camera projection of Bands column heading font metrics against topInset, iterative scale clamping across full-column vs tall-estate box bounds, clampOffscreenBandPeek composition, and zero-inset bit-for-bit identity cannot be held by TypeScript types or ast-grep.
+  test("bandHeadingTopScreenY, clearBandsTopInset, inspectorCloseRefitView, and frameFocusedTarget keep Bands LAYER headings clear of FocusBanner and stacked LayerCue", () => {
+    const idx = indexGraph(denseFiveLayerGraph());
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const bands = layoutScene(scene, "bands");
+    const columns = bands.guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
+    const ledgerIds = ["srn:secret:LEDGER_SIGNING_KEY", "srn:svc:catalog-api", "srn:door:audit-sink/ingest"];
+    const ledgerBoxes = ledgerIds.map((id) => bands.boxes.get(id)!);
+    const bannerBottomPx = 50;
+    const stackedHudBottomPx = 92;
+
+    // 1. Desktop 1280x840, Dual HUD (ContextTray), short desktop 1280x720, laptop 1024x768 (stacked LayerCue),
+    // and wide 1600x900 all keep LAYER 3 and LAYER 4 headings cleanly clear of FocusBanner/LayerCue on Inspector close and Frame.
+    for (const [vw, cw, ch, bottomInset, topInset, hudBottom] of [
+      [1280, 960, 732, 0, FOCUS_BANNER_TOP_INSET, bannerBottomPx],
+      [1280, 960, 661, CONTEXT_TRAY_BOTTOM_INSET, FOCUS_BANNER_TOP_INSET, bannerBottomPx],
+      [1280, 960, 612, 0, FOCUS_BANNER_TOP_INSET, bannerBottomPx],
+      [1024, 704, 660, 0, STACKED_TOP_HUD_INSET, stackedHudBottomPx],
+      [1600, 1280, 792, 0, FOCUS_BANNER_TOP_INSET, bannerBottomPx],
+    ] as const) {
+      const closed = inspectorCloseRefitView({
+        wasInspectorOpen: true,
+        inspectorOpen: false,
+        viewportWidth: vw,
+        canvasWidth: cw,
+        canvasHeight: ch,
+        layout: bands,
+        focusNodeIds: ledgerIds,
+        bottomInset,
+        topInset,
+      })!;
+      expect(closed).not.toBeNull();
+      const botLimit = ch - Math.max(32, bottomInset) + 0.5;
+      for (const col of columns) {
+        expect(bandHeadingTopScreenY(closed, col) - hudBottom).toBeGreaterThanOrEqual(16);
+      }
+      for (const box of ledgerBoxes) {
+        expect(closed.y + (box.y - box.h / 2) * closed.k).toBeGreaterThanOrEqual(topInset);
+        expect(closed.y + (box.y + box.h / 2) * closed.k).toBeLessThanOrEqual(botLimit);
+        expect(closed.x + (box.x - box.w / 2) * closed.k).toBeGreaterThanOrEqual(20);
+        expect(closed.x + (box.x + box.w / 2) * closed.k).toBeLessThanOrEqual(cw - 20);
+      }
+
+      const framed = frameFocusedTarget(bands, ledgerIds, cw, ch, vw, 0, bottomInset, topInset)!;
+      expect(framed).not.toBeNull();
+      for (const col of columns) {
+        expect(bandHeadingTopScreenY(framed, col) - hudBottom).toBeGreaterThanOrEqual(16);
+      }
+      for (const box of ledgerBoxes) {
+        expect(framed.y + (box.y - box.h / 2) * framed.k).toBeGreaterThanOrEqual(topInset);
+        expect(framed.y + (box.y + box.h / 2) * framed.k).toBeLessThanOrEqual(botLimit);
+      }
+    }
+
+    // Desktop 1280x840 Inspector close preserves clampOffscreenBandPeek (LAYER 2 stays cleanly off-screen left).
+    const desktopClosed = inspectorCloseRefitView({
+      wasInspectorOpen: true,
+      inspectorOpen: false,
+      viewportWidth: 1280,
+      canvasWidth: 960,
+      canvasHeight: 732,
+      layout: bands,
+      focusNodeIds: ledgerIds,
+      topInset: FOCUS_BANNER_TOP_INSET,
+    })!;
+    expect(desktopClosed.k).toBeGreaterThanOrEqual(1.0);
+    const layer2Right = desktopClosed.x + (columns[2]!.x + columns[2]!.width / 2) * desktopClosed.k;
+    expect(layer2Right).toBeLessThanOrEqual(-1);
+
+    // 2. Top-of-column (Surface pub+gw), bottom-of-column (trial_days), and narrow/short phone viewports clear top HUD and bottom margin.
+    for (const ids of [
+      ["srn:door:edge-gateway/public", "srn:svc:edge-gateway"],
+      ["srn:config:trial_days"],
+    ] as const) {
+      const boxes = ids.map((id) => bands.boxes.get(id)!);
+      const desktopFramed = frameFocusedTarget(bands, ids, 960, 732, 1280, 0, 0, FOCUS_BANNER_TOP_INSET)!;
+      for (const col of columns) expect(bandHeadingTopScreenY(desktopFramed, col) - bannerBottomPx).toBeGreaterThanOrEqual(16);
+      for (const b of boxes) expect(desktopFramed.y + (b.y + b.h / 2) * desktopFramed.k).toBeLessThanOrEqual(700.5);
+
+      for (const ch of [586, 441] as const) {
+        const phoneFramed = frameFocusedTarget(bands, ids, 375, ch, 375, 0, 0, STACKED_TOP_HUD_INSET)!;
+        for (const col of columns) expect(bandHeadingTopScreenY(phoneFramed, col) - stackedHudBottomPx).toBeGreaterThanOrEqual(14);
+        for (const b of boxes) expect(phoneFramed.y + (b.y + b.h / 2) * phoneFramed.k).toBeLessThanOrEqual(ch - 31.5);
+      }
+    }
+
+    // 3. Very tall wrapped columns (where full-column kCol < DESKTOP_READABLE_K) fall back to heading+focused-box fit
+    // so focused nodes near the top stay readable while headings still clear topInset.
+    const tallGuide: ColumnGuide = { kind: "column", x: 0, top: -600, bottom: 600, width: 220, text: "layer 0 · 34" };
+    const topBox: Box = { x: 0, y: -520, w: 160, h: 26 };
+    const rawTall = frameBoxesView([topBox], 960, 732, 1.25, 0, 0, FOCUS_BANNER_TOP_INSET)!;
+    const clearedTall = clearBandsTopInset(rawTall, [topBox], [tallGuide], 960, 732, 0, 0, FOCUS_BANNER_TOP_INSET);
+    expect(clearedTall.k).toBeGreaterThanOrEqual(0.95);
+    expect(bandHeadingTopScreenY(clearedTall, tallGuide)).toBeGreaterThanOrEqual(FOCUS_BANNER_TOP_INSET + 4 - 0.1);
+    expect(clearedTall.y + (topBox.y + topBox.h / 2) * clearedTall.k).toBeLessThanOrEqual(700.5);
+
+    // 4. Zero topInset, non-Bands guides, and views whose headings already clear topInset stay bit-for-bit unchanged.
+    const rawLedger = frameBoxesView(ledgerBoxes, 960, 732, 1.25, 0, 0, 0)!;
+    expect(clearBandsTopInset(rawLedger, ledgerBoxes, bands.guides, 960, 732, 0, 0, 0)).toBe(rawLedger);
+    const radial = layoutScene(scene, "radial");
+    expect(clearBandsTopInset(rawLedger, ledgerBoxes, radial.guides, 960, 732, 0, 0, FOCUS_BANNER_TOP_INSET)).toBe(rawLedger);
+    const rawOpenInsp = frameBoxesView(ledgerBoxes, 960, 732, 1.25, 372, 0, STACKED_TOP_HUD_INSET)!;
+    expect(clearBandsTopInset(rawOpenInsp, ledgerBoxes, bands.guides, 960, 732, 372, 0, STACKED_TOP_HUD_INSET)).toBe(rawOpenInsp);
   });
 });

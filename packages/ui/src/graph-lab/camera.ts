@@ -623,11 +623,90 @@ export function shiftRadialViewClearOfTopInset(
   return radialHeadingHitsTopInset(nextView, guides, canvasWidth, rightInset, topInset) ? null : nextView;
 }
 
+function bandHeadingFontPx(k: number): number {
+  return Math.max(9.5, Math.min(9.5 / Math.max(k, MIN_K), 22));
+}
+
+/**
+ * Screen-space top Y coordinate (px) of a Bands column's painted eyebrow heading under `view`,
+ * matching `drawGuides()` in `renderer-scene.ts`.
+ */
+export function bandHeadingTopScreenY(view: View, col: ColumnGuide): number {
+  const k = Math.max(view.k, MIN_K);
+  return view.y + (col.top - 20 - bandHeadingFontPx(k)) * k;
+}
+
+/**
+ * Adjust a focused Bands camera view so every column eyebrow heading clears the floating top HUD
+ * strip (`[0, topInset]`) with breathing room while keeping all focused boxes inside the vertical
+ * viewport and above `bottomInset`. Returns `view` unchanged when `topInset <= 0`, when the layout
+ * carries no column guides, or when headings already clear `topInset`.
+ */
+export function clearBandsTopInset(
+  view: View,
+  boxes: readonly Box[],
+  guides: readonly Guide[],
+  canvasWidth: number,
+  canvasHeight: number,
+  rightInset = 0,
+  bottomInset = 0,
+  topInset = 0,
+): View {
+  if (topInset <= 0 || boxes.length === 0 || canvasWidth <= 0 || canvasHeight <= 0) return view;
+  const cols = sortedColumnGuides(guides);
+  if (cols.length === 0) return view;
+
+  const targetTopPx = topInset + 4;
+  let minHeadingY = Number.POSITIVE_INFINITY;
+  let minColTop = Number.POSITIVE_INFINITY;
+  let maxColBottom = Number.NEGATIVE_INFINITY;
+  for (const col of cols) {
+    minHeadingY = Math.min(minHeadingY, bandHeadingTopScreenY(view, col));
+    minColTop = Math.min(minColTop, col.top);
+    const rect = columnBandRect(col);
+    maxColBottom = Math.max(maxColBottom, rect.y + rect.h);
+  }
+  if (minHeadingY >= targetTopPx) return view;
+
+  const usableW = Math.max(240, canvasWidth - rightInset);
+  const botPad = Math.max(32, bottomInset);
+  const availH = Math.max(80, canvasHeight - targetTopPx - botPad);
+  let minBoxX = Number.POSITIVE_INFINITY;
+  let maxBoxX = Number.NEGATIVE_INFINITY;
+  let maxBoxBottom = Number.NEGATIVE_INFINITY;
+  for (const b of boxes) {
+    minBoxX = Math.min(minBoxX, b.x - b.w / 2);
+    maxBoxX = Math.max(maxBoxX, b.x + b.w / 2);
+    maxBoxBottom = Math.max(maxBoxBottom, b.y + b.h / 2);
+  }
+
+  const headingWorldTopAt = (scale: number) => minColTop - 20 - bandHeadingFontPx(scale);
+  const solveScale = (worldBottom: number): number => {
+    let scale = view.k;
+    for (let i = 0; i < 3; i++) {
+      const span = Math.max(1, worldBottom - headingWorldTopAt(scale));
+      scale = clampK(Math.min(view.k, availH / span));
+    }
+    return scale;
+  };
+
+  const minReadable = usableW < 640 ? CONTEXT_TRAY_MIN_READABLE_K : DESKTOP_READABLE_K;
+  const kCol = solveScale(maxColBottom);
+  const kBoxes = solveScale(maxBoxBottom + 24);
+  const k = kCol >= minReadable ? kCol : Math.min(view.k, kBoxes);
+  const hTopWorld = headingWorldTopAt(k);
+  const colSpanPx = (maxColBottom - hTopWorld) * k;
+  const y = colSpanPx <= availH ? targetTopPx + (availH - colSpanPx) / 2 - hTopWorld * k : targetTopPx - hTopWorld * k;
+  const x = k === view.k ? view.x : usableW / 2 - k * ((minBoxX + maxBoxX) / 2);
+  return { x, y, k };
+}
+
 /**
  * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
  * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
  * When an explicit focus selection remains active and extends past the default full-width view,
- * re-frame the focused subgraph across the reclaimed width without peeking off-screen band borders.
+ * re-frame the focused subgraph across the reclaimed width without overlapping top HUD strips or
+ * peeking off-screen band borders.
  */
 export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View | null {
   if (!input.wasInspectorOpen || input.inspectorOpen) return null;
@@ -646,5 +725,9 @@ export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View |
   const framed = frameBoxesView(focusBoxes, input.canvasWidth, input.canvasHeight, 1.25, 0, bottomInset, topInset);
   if (!framed) return full;
   if (input.layout.kind === "radial" && radialHeadingHitsTopInset(framed, input.layout.guides, input.canvasWidth, 0, topInset)) return full;
-  return input.layout.kind === "bands" ? clampOffscreenBandPeek(framed, focusBoxes, input.layout.guides, input.canvasWidth) : framed;
+  if (input.layout.kind === "bands") {
+    const cleared = clearBandsTopInset(framed, focusBoxes, input.layout.guides, input.canvasWidth, input.canvasHeight, 0, bottomInset, topInset);
+    return clampOffscreenBandPeek(cleared, focusBoxes, input.layout.guides, input.canvasWidth);
+  }
+  return framed;
 }
