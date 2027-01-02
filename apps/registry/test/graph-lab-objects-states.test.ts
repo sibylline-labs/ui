@@ -25,7 +25,7 @@ const CORNERS = { maxRadius: 10 } as const;
 const EXPECTED_ROWS = [
   { title: "audit-note", figure: null },
   { title: "session", figure: "1 state" },
-  { title: "PaymentAuthorization (payment-auth)", figure: "2 states" },
+  { title: "PaymentAuth (payment-auth)", figure: "2 states" },
   { title: "settlement", figure: "3 states" },
 ] as const;
 
@@ -192,7 +192,7 @@ describe.skipIf(browser === undefined)("GraphLab Ask Objects lens state counts i
     await wear(page, "sibylline", "light");
 
     // Select an aliased object row so both the Objects list and selected row / Inspector view are verified and filmed cleanly.
-    await ask.getByRole("button", { name: /^PaymentAuthorization/ }).click();
+    await ask.getByRole("button", { name: /^PaymentAuth/ }).click();
     await inspector.waitFor({ state: "visible" });
     await settle(page);
     expect(await inspector.getByText("States · 2").isVisible()).toBe(true);
@@ -236,7 +236,7 @@ describe.skipIf(browser === undefined)("GraphLab Ask Objects lens state counts i
     expect(await axeDefects(page)).toEqual([]);
 
     // Exercise tapping an object row on phone so the selected state Inspector is also verified and filmed.
-    await ask.getByRole("button", { name: /^PaymentAuthorization/ }).tap();
+    await ask.getByRole("button", { name: /^PaymentAuth/ }).tap();
     const inspector = page.getByRole("complementary", { name: "Inspector" });
     await inspector.waitFor({ state: "visible" });
     await settle(page);

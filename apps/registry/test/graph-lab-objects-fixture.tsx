@@ -47,7 +47,7 @@ const NODES: readonly LabNode[] = [
     },
   }),
   node("srn:obj:payment-auth", "obj", "payment-auth", "checkout-api", {
-    alias: "PaymentAuthorization",
+    alias: "PaymentAuth",
     states: {
       pending: { kind: "entry" },
       verified: { kind: "minted" },
