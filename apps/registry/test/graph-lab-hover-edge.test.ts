@@ -349,8 +349,13 @@ describe.skipIf(browser === undefined)("GraphLab hoverEdge clearing and dimmed l
     await page.getByRole("button", { name: "Close the inspector (Esc)" }).click();
     await inspector.waitFor({ state: "hidden" });
     await settle(page);
+    const zoomAfterClose = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
+    expect(zoomAfterClose).toBeGreaterThanOrEqual(55);
+
     await page.getByRole("button", { name: "Clear focus (Esc)" }).click();
     await settle(page);
+    const zoomAfterClear = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
+    expect(zoomAfterClear).toBeGreaterThanOrEqual(55);
 
     const afterClear = await repaintAndReadProbe(page);
     expect(afterClear.lowAlphaFills).toBe(0);

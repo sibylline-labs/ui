@@ -693,7 +693,10 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
   const k = view.k;
   const invK = 1 / k;
 
-  const metaById = new Map<string, { readonly node: SceneNode; readonly box: Box; readonly isPriority: boolean; readonly dimmed: boolean; readonly fontPx: number }>();
+  const metaById = new Map<
+    string,
+    { readonly node: SceneNode; readonly box: Box; readonly isPriority: boolean; readonly isLit: boolean; readonly dimmed: boolean; readonly fontPx: number }
+  >();
   const labelInputs: RadialLabelInput[] = [];
   ctx.save();
   for (const { node, box } of prepared.nodes) {
@@ -701,16 +704,18 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     if (pos.x < vp.minX || pos.x > vp.maxX || pos.y < vp.minY || pos.y > vp.maxY) continue;
     const isPriority = node.id === hoverNode || node.id === selected || node.id === scene.root || lost?.has(node.id) === true;
     const lit = litNodes === null ? null : litNodes.has(node.id);
+    const isLit = lit === true;
     const dimmed = lit === false && !isPriority;
 
     const service = node.kind === "svc";
-    const compact = k < 0.3 && !isPriority;
-    const fontPx = service || isPriority ? (compact ? 10.5 : 11.5) : compact ? 9.5 : 10;
-    ctx.font = `${service || isPriority ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
+    const emphasized = service || isPriority || isLit;
+    const compact = k < 0.3 && !isPriority && !isLit;
+    const fontPx = emphasized ? (compact ? 10.5 : 11.5) : compact ? 9.5 : 10;
+    ctx.font = `${emphasized ? 600 : 400} ${fontPx}px ${palette.fontSans}`;
     const text = fitTextToWidth(ctx, node.name, 148);
     const bw = Math.ceil(ctx.measureText(text).width) + (compact ? 10 : 12);
-    const bh = service ? (compact ? 16 : 18) : compact ? 14 : 15;
-    metaById.set(node.id, { node, box, isPriority, dimmed, fontPx });
+    const bh = service || isLit ? (compact ? 16 : 18) : compact ? 14 : 15;
+    metaById.set(node.id, { node, box, isPriority, isLit, dimmed, fontPx });
     labelInputs.push({
       id: node.id,
       kind: node.kind,
@@ -721,7 +726,7 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
       bw,
       bh,
       isPriority,
-      isLit: lit === true,
+      isLit,
       isDimmed: dimmed,
     });
   }
@@ -746,6 +751,7 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     const meta = metaById.get(item.id);
     if (!meta) continue;
     const service = meta.node.kind === "svc";
+    const emphasized = service || meta.isPriority || meta.isLit;
     const cardAlpha = meta.dimmed ? dimmedAlpha(dimAlpha, DIMMED_CARD_ALPHA_FLOOR) : 1;
     const labelAlpha = meta.dimmed ? dimmedAlpha(dimAlpha, DIMMED_LABEL_ALPHA_FLOOR) : 1;
     let labelText = item.text;
@@ -764,7 +770,7 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
         : visibleRect.maxX - (item.anchor.x + dotEdge);
       const availPx = Math.floor(availWorld * k) - 4;
       if (availPx >= 64 && availPx < item.bw) {
-        ctx.font = `${service || meta.isPriority ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
+        ctx.font = `${emphasized ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
         labelText = fitTextToWidth(ctx, meta.node.name, availPx - 12);
         labelBw = Math.ceil(ctx.measureText(labelText).width) + 12;
         labelCx = goingLeft
@@ -784,13 +790,21 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
     ctx.globalAlpha = 0.94 * cardAlpha;
     roundRectPath(ctx, -labelBw / 2, -item.bh / 2, labelBw, item.bh, 5);
     ctx.fill();
-    ctx.strokeStyle = meta.dimmed ? palette.hairlineStrong : meta.isPriority ? palette.accent : service ? palette.kind.svc : palette.hairlineStrong;
-    ctx.lineWidth = meta.isPriority ? 1.4 : 0.9;
+    ctx.strokeStyle = meta.dimmed
+      ? palette.hairlineStrong
+      : meta.isPriority
+        ? palette.accent
+        : meta.isLit
+          ? palette.kind[meta.node.kind]
+          : service
+            ? palette.kind.svc
+            : palette.hairlineStrong;
+    ctx.lineWidth = meta.isPriority || meta.isLit ? 1.4 : 0.9;
     ctx.globalAlpha = cardAlpha;
     ctx.stroke();
     ctx.globalAlpha = labelAlpha;
-    ctx.font = `${service || meta.isPriority ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
-    ctx.fillStyle = service || meta.isPriority ? palette.ink : palette.ink2;
+    ctx.font = `${emphasized ? 600 : 400} ${meta.fontPx}px ${palette.fontSans}`;
+    ctx.fillStyle = emphasized ? palette.ink : palette.ink2;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(labelText, 0, 0.5);

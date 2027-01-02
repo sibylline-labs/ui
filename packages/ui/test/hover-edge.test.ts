@@ -21,7 +21,7 @@ import {
   drawGraphFrame,
   prepareScene,
 } from "../src/graph-lab/renderer.ts";
-import { resolveLitSets } from "../src/graph-lab/use-canvas-engine.ts";
+import { frameFocusedTarget, resolveLitSets } from "../src/graph-lab/use-canvas-engine.ts";
 import { computeHighlight, hoverEdgeScopeKey } from "../src/graph-lab/use-graph-lab.ts";
 
 function sampleGraph(): PragmaGraphJson {
@@ -189,6 +189,31 @@ describe("graph-lab hoverEdge scoping and dimmed legibility", () => {
     // A stale canvas hoverEdge removed by a filter change also resolves cleanly to no highlight.
     const staleEdge = resolveLitSets({ scene, prepared, highlight: null }, { hoverNode: null, hoverEdge: "e-removed" });
     expect(staleEdge).toEqual({ nodes: null, edges: null });
+  });
+
+  // admits: algorithmic: mobile narrow-viewport zoom floor and horizontal span clustering in frameFocusedTarget cannot be held by types or lint.
+  test("frameFocusedTarget preserves readable zoom on narrow mobile viewports while framing full focus span on desktop", () => {
+    const { scene } = buildTestScene();
+    const layout = layoutScene(scene, "bands");
+    const ids = ["srn:door:audit-sink/ingest", "srn:svc:edge-gateway", "srn:svc:ledger-api"];
+
+    // On a 375px phone, framing distant layers stays >= 0.55 zoom centered vertically on the canvas rather than collapsing into macro bars.
+    const mobile = frameFocusedTarget(layout, ids, 375, 580, 375, 0);
+    expect(mobile).not.toBeNull();
+    expect(mobile!.k).toBeGreaterThanOrEqual(0.55);
+    const primaryBox = layout.boxes.get("srn:door:audit-sink/ingest")!;
+    const primaryScreenY = mobile!.y + primaryBox.y * mobile!.k;
+    expect(primaryScreenY).toBeGreaterThan(80);
+    expect(primaryScreenY).toBeLessThan(500);
+
+    // On a 1280px desktop, all focused nodes fit cleanly inside the canvas width.
+    const desktop = frameFocusedTarget(layout, ids, 960, 720, 1280, 0);
+    expect(desktop).not.toBeNull();
+    for (const id of ids) {
+      const b = layout.boxes.get(id)!;
+      expect(desktop!.x + (b.x - b.w / 2) * desktop!.k).toBeGreaterThanOrEqual(10);
+      expect(desktop!.x + (b.x + b.w / 2) * desktop!.k).toBeLessThanOrEqual(950);
+    }
   });
 
   // admits: algorithmic: numeric dimmedAlpha floor interpolation, Canvas 2D label emission for dimmed cards/dots/callouts, and radial label priority ranking require runtime execution across light and dark palettes.
