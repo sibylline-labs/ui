@@ -262,7 +262,7 @@ function JumpResultsMenu({
           ref={bindList}
           aria-label="Jump results"
           onScroll={(event) => measure(event.currentTarget)}
-          className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain scroll-pt-6 scroll-pb-8 p-1"
+          className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain scroll-pt-9 scroll-pb-6 p-1"
         >
           {results.map((n) => {
             const Icon = n === null ? Globe : KIND_ICON[n.kind];
@@ -279,7 +279,9 @@ function JumpResultsMenu({
                 <Icon className={cn("size-3.5 shrink-0", n === null ? "text-ink-3" : KIND_TEXT[n.kind])} aria-hidden="true" />
                 <span className="truncate font-medium">{label}</span>
                 {deg !== null && <span className="ml-auto shrink-0 font-mono text-ink-3 tabular-nums">{deg}</span>}
-                <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto")}>{n === null ? "E" : asLabel(KIND_WORD[n.kind])}</span>
+                <span className={cn("shrink-0 text-ink-3", deg === null && "ml-auto", n === null && "hidden sm:inline")}>
+                  {n === null ? "E" : asLabel(KIND_WORD[n.kind])}
+                </span>
               </ComboboxItem>
             );
           })}
@@ -317,7 +319,7 @@ function JumpResultsMenu({
       )}
       <div
         data-slot="jump-menu-footer"
-        className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline px-2.5 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3"
+        className="hidden shrink-0 items-center justify-between gap-2 border-t border-hairline px-2.5 py-1.5 font-mono text-micro whitespace-nowrap text-ink-3 sm:flex"
       >
         <span>↵ walk</span>
         <span>⇧↵ inspect</span>

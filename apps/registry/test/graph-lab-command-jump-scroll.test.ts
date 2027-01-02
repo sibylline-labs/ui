@@ -110,7 +110,8 @@ async function readJumpAffordance(content: Locator) {
       hasFadeBottom: fadeBottom !== null && fadeBottom.getBoundingClientRect().height > 0,
       hintText: hint?.innerText.replace(/\s+/g, " ").trim() ?? null,
       hintSingleLine: hintSingleLine ?? false,
-      footerText: footer?.innerText.replace(/\s+/g, " ").trim() ?? null,
+      footerVisible: footer !== null && footer.getBoundingClientRect().height > 0,
+      footerText: footer && footer.getBoundingClientRect().height > 0 ? footer.innerText.replace(/\s+/g, " ").trim() : null,
       footerSingleLine: footerSingleLine ?? false,
     };
   });
@@ -199,12 +200,19 @@ describe.skipIf(browser === undefined)("GraphLab CommandJump JumpResultsMenu scr
     expect(await axeDefects(page)).toEqual([]);
 
     // 5. Return to top and walk all the way down via ArrowDown, then back up via ArrowUp: highlighted option stays
-    //    inside the scroll viewport and fades/hint stay synchronized at both ends.
+    //    inside the scroll viewport, top fade never dims Whole estate while 1–11 of 15 is shown, and fades/hint
+    //    stay synchronized at both ends.
     await scrollListTo(listbox, 0);
     await settle(page);
     for (let step = 0; step < 14; step += 1) {
       await page.keyboard.press("ArrowDown");
       await settle(page);
+      if (step === 8) {
+        const atTenth = await readJumpAffordance(content);
+        expect(atTenth.scrollTop).toBe(0);
+        expect(atTenth.hasFadeTop).toBe(false);
+        expect(atTenth.hintText).toBe("Scroll · 4 more results 1\u201311 of 15");
+      }
     }
     const afterDown = await listbox.evaluate((el) => {
       const hi = el.querySelector<HTMLElement>("[data-highlighted]");
@@ -231,6 +239,12 @@ describe.skipIf(browser === undefined)("GraphLab CommandJump JumpResultsMenu scr
     for (let step = 0; step < 14; step += 1) {
       await page.keyboard.press("ArrowUp");
       await settle(page);
+      if (step === 12) {
+        const atSecond = await readJumpAffordance(content);
+        expect(atSecond.scrollTop).toBe(0);
+        expect(atSecond.hasFadeTop).toBe(false);
+        expect(atSecond.hintText).toBe("Scroll · 4 more results 1\u201311 of 15");
+      }
     }
     const upAffordance = await readJumpAffordance(content);
     expect(upAffordance.scrollTop).toBe(0);
@@ -308,7 +322,7 @@ describe.skipIf(browser === undefined)("GraphLab CommandJump JumpResultsMenu scr
     await listbox.waitFor({ state: "visible" });
     await settle(page);
 
-    // 1. At top on 375x812 phone: fits strictly within 375px, bottom fade visible, single-line hint & footer.
+    // 1. At top on 375x812 phone: fits strictly within 375px, bottom fade visible, single-line hint, desktop shortcuts hidden.
     const atTop = await readJumpAffordance(content);
     expect(atTop.contentLeft).toBeGreaterThanOrEqual(0);
     expect(atTop.contentRight).toBeLessThanOrEqual(375);
@@ -318,7 +332,7 @@ describe.skipIf(browser === undefined)("GraphLab CommandJump JumpResultsMenu scr
     expect(atTop.hasFadeBottom).toBe(true);
     expect(atTop.hintText).toBe("Scroll · 4 more results 1\u201311 of 15");
     expect(atTop.hintSingleLine).toBe(true);
-    expect(atTop.footerSingleLine).toBe(true);
+    expect(atTop.footerVisible).toBe(false);
     expect(await checkPage(page, CORNERS)).toEqual([]);
     expect(await axeDefects(page)).toEqual([]);
 
