@@ -4,12 +4,18 @@ import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveS
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
 import { formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
-import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
+import {
+  formatForwardReachSummary,
+  formatFrameBlastRadiusLabel,
+  formatFrameBlastRadiusTitle,
+} from "../src/graph-lab/inspector.tsx";
 import { formatMenuVisibleRange } from "../src/graph-lab/menu-scroll.ts";
 import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
 import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
+import { blastRadiusNodeCount } from "../src/graph-lab/trust.ts";
 import {
   answer,
+  auditAnchorBlastRadius,
   EDGE_TYPES,
   indexGraph,
   NODE_KINDS,
@@ -1017,5 +1023,170 @@ describe("graph-lab door owner prefix formatting", () => {
       "auth-broker/jwks",
       "webhook-ingest/billing-hook",
     ]);
+  });
+});
+
+describe("graph-lab blast-radius count alignment", () => {
+  // admits: algorithmic: set-exclusion count arithmetic over allNodeIds excluding anchorSrn (empty, self-only, duplicate, missing-anchor) and singular/plural anchor-kind inflection across secret and res cannot be proven by TypeScript types or ast-grep.
+  test("blastRadiusNodeCount, formatFrameBlastRadiusLabel, and formatFrameBlastRadiusTitle handle empty, singular, plural, duplicate, and resource-anchor cases", () => {
+    expect(blastRadiusNodeCount({ anchorSrn: "srn:secret:a/K", allNodeIds: [] })).toBe(0);
+    expect(blastRadiusNodeCount({ anchorSrn: "srn:secret:a/K", allNodeIds: ["srn:secret:a/K"] })).toBe(0);
+    expect(
+      blastRadiusNodeCount({
+        anchorSrn: "srn:secret:a/K",
+        allNodeIds: ["srn:secret:a/K", "srn:svc:auth-broker"],
+      }),
+    ).toBe(1);
+    expect(
+      blastRadiusNodeCount({
+        anchorSrn: "srn:secret:a/K",
+        allNodeIds: ["srn:secret:a/K", "srn:svc:a", "srn:svc:a", "srn:door:a/public"],
+      }),
+    ).toBe(2);
+    expect(
+      blastRadiusNodeCount({
+        anchorSrn: "srn:res:a/queue",
+        allNodeIds: ["srn:svc:worker", "srn:door:a/ingest"],
+      }),
+    ).toBe(2);
+
+    expect(formatFrameBlastRadiusLabel(0)).toBe("Frame blast radius (0)");
+    expect(formatFrameBlastRadiusLabel(1)).toBe("Frame blast radius (1)");
+    expect(formatFrameBlastRadiusLabel(7)).toBe("Frame blast radius (7)");
+
+    expect(formatFrameBlastRadiusTitle("secret", 1)).toBe(
+      "Frame this secret and its 1 impacted node on the canvas",
+    );
+    expect(formatFrameBlastRadiusTitle("secret", 7)).toBe(
+      "Frame this secret and its 7 impacted nodes on the canvas",
+    );
+    expect(formatFrameBlastRadiusTitle("res", 1)).toBe(
+      "Frame this resource and its 1 impacted node on the canvas",
+    );
+    expect(formatFrameBlastRadiusTitle("res", 8)).toBe(
+      "Frame this resource and its 8 impacted nodes on the canvas",
+    );
+  });
+
+  // admits: integration: real indexGraph + walk + sceneOf + answer("secrets") + auditAnchorBlastRadius pipeline verifies cross-surface count alignment across ask-trust.ts and inspector.tsx while preserving anchor-inclusive allNodeIds.
+  test("secretsLens Custody row figures and Node Inspector Frame blast radius counts agree across isolated, single-impact, multi-impact, self-forgeable, and resource anchors while preserving anchor-inclusive allNodeIds", () => {
+    const graph = mkGraph(
+      [
+        mkNode("srn:svc:auth-broker", "svc", "auth-broker"),
+        mkNode("srn:svc:checkout-api", "svc", "checkout-api"),
+        mkNode("srn:svc:catalog-api", "svc", "catalog-api"),
+        mkNode("srn:svc:ledger-worker", "svc", "ledger-worker"),
+        mkNode("srn:svc:audit-sink", "svc", "audit-sink"),
+        mkNode("srn:door:checkout-api/orders", "door", "checkout-api/orders"),
+        mkNode("srn:door:audit-sink/ingest", "door", "audit-sink/ingest"),
+        {
+          ...mkNode("srn:obj:core/Order", "obj", "Order"),
+          states: { verified: { kind: "minted", independent: true } },
+        },
+        mkNode("srn:secret:ISOLATED_KEY", "secret", "ISOLATED_KEY"),
+        mkNode("srn:secret:SOLO_KEY", "secret", "SOLO_KEY"),
+        mkNode("srn:secret:JWT_SIGNING_PRIVATE_KEY", "secret", "JWT_SIGNING_PRIVATE_KEY"),
+        mkNode("srn:secret:FORGE_KEY", "secret", "FORGE_KEY"),
+        mkNode("srn:res:queue/events", "res", "queue/events"),
+      ],
+      [
+        mkEdge("e-solo", "srn:svc:ledger-worker", "srn:secret:SOLO_KEY", "reads"),
+        mkEdge("e-auth-jwt", "srn:svc:auth-broker", "srn:secret:JWT_SIGNING_PRIVATE_KEY", "reads"),
+        mkEdge("e-auth-co", "srn:svc:auth-broker", "srn:svc:checkout-api", "calls", "service-binding"),
+        mkEdge("e-auth-cat", "srn:svc:auth-broker", "srn:svc:catalog-api", "calls", "service-binding"),
+        mkEdge("e-auth-orders", "srn:svc:auth-broker", "srn:door:checkout-api/orders", "calls", "service-binding"),
+        mkEdge("e-auth-audit", "srn:svc:auth-broker", "srn:svc:audit-sink", "calls", "queue"),
+        mkEdge("e-co-ledger", "srn:svc:checkout-api", "srn:svc:ledger-worker", "calls", "queue"),
+        mkEdge("e-co-audit", "srn:svc:checkout-api", "srn:door:audit-sink/ingest", "calls", "queue"),
+        mkEdge("e-cat-audit", "srn:svc:catalog-api", "srn:door:audit-sink/ingest", "calls", "queue"),
+        mkEdge("e-forge-read", "srn:svc:catalog-api", "srn:secret:FORGE_KEY", "reads"),
+        {
+          ...mkEdge("e-forge-call", "srn:svc:catalog-api", "srn:svc:ledger-worker", "calls", "https"),
+          out: ["srn:obj:core/Order#verified"],
+          trustAnchors: { srn: "srn:secret:FORGE_KEY" },
+        },
+        mkEdge("e-cat-queue", "srn:svc:catalog-api", "srn:res:queue/events", "reads"),
+      ],
+    );
+    const idx = indexGraph(graph);
+    const allKinds = new Set<NodeKind>(NODE_KINDS);
+    const allTypes = new Set<EdgeType>(EDGE_TYPES);
+    const scene = sceneOf(
+      idx,
+      walk(idx, { root: null, dir: "out", depth: 0, kinds: allKinds, types: allTypes })!,
+      false,
+      new Set(),
+    );
+    const custodyRows = new Map(
+      answer("secrets", { idx, scene, target: null })
+        .flatMap((section) => section.rows)
+        .map((row) => [row.id, row]),
+    );
+
+    const cases: readonly {
+      readonly srn: string;
+      readonly kind: "secret" | "res";
+      readonly expectedCount: number;
+      readonly expectedServices: number;
+      readonly expectedDoors: number;
+      readonly expectedCustodyFigure: string | null;
+    }[] = [
+      {
+        srn: "srn:secret:ISOLATED_KEY",
+        kind: "secret",
+        expectedCount: 0,
+        expectedServices: 0,
+        expectedDoors: 0,
+        expectedCustodyFigure: "0 in blast",
+      },
+      {
+        srn: "srn:secret:SOLO_KEY",
+        kind: "secret",
+        expectedCount: 1,
+        expectedServices: 1,
+        expectedDoors: 0,
+        expectedCustodyFigure: "1 in blast",
+      },
+      {
+        srn: "srn:secret:JWT_SIGNING_PRIVATE_KEY",
+        kind: "secret",
+        expectedCount: 7,
+        expectedServices: 5,
+        expectedDoors: 2,
+        expectedCustodyFigure: "7 in blast",
+      },
+      {
+        srn: "srn:secret:FORGE_KEY",
+        kind: "secret",
+        expectedCount: 3,
+        expectedServices: 2,
+        expectedDoors: 1,
+        expectedCustodyFigure: "forges",
+      },
+      {
+        srn: "srn:res:queue/events",
+        kind: "res",
+        expectedCount: 3,
+        expectedServices: 2,
+        expectedDoors: 1,
+        expectedCustodyFigure: null,
+      },
+    ];
+
+    for (const c of cases) {
+      const blast = auditAnchorBlastRadius(c.srn, idx);
+      const count = blastRadiusNodeCount(blast);
+      expect(count).toBe(c.expectedCount);
+      expect(blast.services.length).toBe(c.expectedServices);
+      expect(blast.doors.length).toBe(c.expectedDoors);
+      expect(blast.allNodeIds).toContain(c.srn);
+      expect(blast.allNodeIds.length).toBe(c.expectedCount + 1);
+      expect(formatFrameBlastRadiusLabel(count)).toBe(`Frame blast radius (${c.expectedCount})`);
+      if (c.expectedCustodyFigure !== null) {
+        const row = custodyRows.get(`secret:${c.srn}`);
+        expect(row?.figure).toBe(c.expectedCustodyFigure);
+        expect(row?.nodes).toEqual(blast.allNodeIds);
+      }
+    }
   });
 });

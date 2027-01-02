@@ -476,6 +476,13 @@ export function auditAnchorBlastRadius(anchorSrn: string, idx: GraphIndex): Anch
   };
 }
 
+/** Count of distinct impacted nodes in an anchor's blast radius, excluding the anchor node itself. */
+export function blastRadiusNodeCount(blast: Pick<AnchorBlastRadius, "anchorSrn" | "allNodeIds">): number {
+  const impacted = new Set(blast.allNodeIds);
+  impacted.delete(blast.anchorSrn);
+  return impacted.size;
+}
+
 export type TrustRootSummary = {
   readonly srn: string;
   readonly kind: "res" | "secret";
