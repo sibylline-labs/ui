@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { formatWhatIfOutcome } from "../src/graph-lab/ask-panel.tsx";
 import {
   answer,
   EDGE_TYPES,
@@ -66,6 +67,38 @@ function hopRowMap(graph: LabGraph, root: string, dir: "in" | "out" | "both"): R
   const scene = sceneOf(idx, reach, false, new Set());
   const rows = answer("relies", { idx, scene, target: null }).flatMap((section) => section.rows);
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+function passingCall(id: string, from: string, to: string, anchored: boolean): LabEdge {
+  return {
+    ...mkEdge(id, from, to, "calls", "https"),
+    ...(anchored
+      ? { trustAnchors: { srn: "srn:secret:ext/SIGNING_KEY" } }
+      : { open: { because: "Public health endpoint" } }),
+  };
+}
+
+function runTriage(edges: readonly LabEdge[]) {
+  const graph = mkGraph(
+    [
+      mkNode("srn:svc:edge-a", "svc", "edge-a"),
+      mkNode("srn:svc:edge-b", "svc", "edge-b"),
+      mkNode("srn:svc:edge-c", "svc", "edge-c"),
+      mkNode("srn:svc:edge-d", "svc", "edge-d"),
+    ],
+    edges,
+  );
+  const idx = indexGraph(graph);
+  const reach = walk(idx, {
+    root: null,
+    dir: "out",
+    depth: 0,
+    kinds: new Set<NodeKind>(["svc"]),
+    types: new Set<EdgeType>(["calls"]),
+  });
+  if (reach === null) throw new Error("Whole-estate walk returned null");
+  const scene = sceneOf(idx, reach, false, new Set());
+  return answer("triage", { idx, scene, target: null });
 }
 
 describe("graph-lab ask incoming-hop verb conjugation", () => {
@@ -186,5 +219,48 @@ describe("graph-lab ask incoming-hop verb conjugation", () => {
     expect(bothRows.get("hop1:-1:calls|svc")?.text).toBe("Services call it");
     expect(bothRows.get("hop1:-1:reads|svc")?.text).toBe("Services read it");
     expect(bothRows.get("hop1:-1:reads|svc")?.figure).toBe("2");
+  });
+});
+
+describe("graph-lab singular subject-verb agreement", () => {
+  // admits: algorithmic: runtime singular-vs-plural subject-verb branching for cut seam and stranded node counts in formatWhatIfOutcome cannot be proven by types or lint.
+  test("formatWhatIfOutcome conjugates seam close/closes and node is/are for zero, singular, and plural counts", () => {
+    expect(formatWhatIfOutcome({ cut: ["e-1"], lost: [] })).toBe("1 seam closes; everything is still reached.");
+    expect(formatWhatIfOutcome({ cut: ["e-1"], lost: ["n-1"] })).toBe("1 seam closes; 1 node is no longer reached.");
+    expect(formatWhatIfOutcome({ cut: ["e-1"], lost: ["n-1", "n-2"] })).toBe("1 seam closes; 2 nodes are no longer reached.");
+    expect(formatWhatIfOutcome({ cut: ["e-1", "e-2"], lost: [] })).toBe("2 seams close; everything is still reached.");
+    expect(formatWhatIfOutcome({ cut: ["e-1", "e-2"], lost: ["n-1"] })).toBe("2 seams close; 1 node is no longer reached.");
+    expect(formatWhatIfOutcome({ cut: ["e-1", "e-2"], lost: ["n-1", "n-2"] })).toBe("2 seams close; 2 nodes are no longer reached.");
+    expect(formatWhatIfOutcome({ cut: [], lost: [] })).toBe("0 seams close; everything is still reached.");
+  });
+
+  // admits: algorithmic: runtime singular-vs-plural subject-verb agreement on calls.length === 1 vs calls.length > 1 in triageLens cannot be proven by types or lint.
+  test("triageLens all-pass row agrees in number for singular and plural passing calls seams", () => {
+    const empty = runTriage([]);
+    expect(empty[0]?.rows).toEqual([]);
+    expect(empty[0]?.note).toBe("No calls seams in view to triage.");
+
+    const oneOpen = runTriage([passingCall("e-1", "srn:svc:edge-a", "srn:svc:edge-b", false)]);
+    expect(oneOpen[0]?.rows[0]?.id).toBe("triage:ok");
+    expect(oneOpen[0]?.rows[0]?.text).toBe("1 calls seam passes trust-anchor checks");
+
+    const oneAnchored = runTriage([passingCall("e-1a", "srn:svc:edge-a", "srn:svc:edge-b", true)]);
+    expect(oneAnchored[0]?.rows[0]?.id).toBe("triage:ok");
+    expect(oneAnchored[0]?.rows[0]?.text).toBe("1 calls seam passes trust-anchor checks");
+
+    const two = runTriage([
+      passingCall("e-1", "srn:svc:edge-a", "srn:svc:edge-b", false),
+      passingCall("e-2", "srn:svc:edge-b", "srn:svc:edge-c", true),
+    ]);
+    expect(two[0]?.rows[0]?.id).toBe("triage:ok");
+    expect(two[0]?.rows[0]?.text).toBe("All 2 calls seams pass trust-anchor checks");
+
+    const three = runTriage([
+      passingCall("e-1", "srn:svc:edge-a", "srn:svc:edge-b", false),
+      passingCall("e-2", "srn:svc:edge-b", "srn:svc:edge-c", true),
+      passingCall("e-3", "srn:svc:edge-c", "srn:svc:edge-d", false),
+    ]);
+    expect(three[0]?.rows[0]?.id).toBe("triage:ok");
+    expect(three[0]?.rows[0]?.text).toBe("All 3 calls seams pass trust-anchor checks");
   });
 });

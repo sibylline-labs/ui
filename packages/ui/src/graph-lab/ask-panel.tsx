@@ -12,6 +12,16 @@ import { useState } from "react";
 import { cn } from "../cn.ts";
 import { type QuestionId, type Row, type Section, type Tone, type WhatIf } from "./ask.ts";
 import { useClipboardCopy } from "./primitives.tsx";
+import { plural } from "./text.ts";
+
+export function formatWhatIfOutcome(outcome: WhatIf): string {
+  const cut = plural(outcome.cut.length, "seam closes", "seams close");
+  const lost =
+    outcome.lost.length === 0
+      ? "everything is still reached."
+      : `${plural(outcome.lost.length, "node is", "nodes are")} no longer reached.`;
+  return `${cut}; ${lost}`;
+}
 
 const TONE: Readonly<Record<Tone, string>> = {
   neutral: "bg-ink-3",
@@ -166,10 +176,7 @@ export function AskPanel(props: AskPanelProps) {
         {props.outcome && (
           <div className="space-y-1.5 rounded-lg border border-hairline-strong bg-panel p-3 text-ui shadow-soft">
             <div className="font-mono text-micro text-ink-3">{[...props.offFlags].map(props.nameOf).join(" + ")} off</div>
-            <div className="text-ink">
-              {props.outcome.cut.length} seam{props.outcome.cut.length === 1 ? "" : "s"} close;{" "}
-              {props.outcome.lost.length === 0 ? "everything is still reached." : `${props.outcome.lost.length} node${props.outcome.lost.length === 1 ? " is" : "s are"} no longer reached.`}
-            </div>
+            <div className="text-ink">{formatWhatIfOutcome(props.outcome)}</div>
             <button type="button" className="cursor-pointer text-micro text-accent underline underline-offset-2 hover:text-accent-strong" onClick={props.onClearFlags}>
               Switch them back on
             </button>
