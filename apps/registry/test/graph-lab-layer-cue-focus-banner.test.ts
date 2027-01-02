@@ -438,7 +438,8 @@ describe.skipIf(browser === undefined)("GraphLab LayerCue coexistence with Focus
     await settle(phone);
     const phoneBack = await measureTopHud(phone);
     expectDisjointInsideCanvas(phoneBack);
-    expect(phoneBack.cue!.text).toBe(initialCueText);
+    expect(phoneBack.cue!.text).toBe("Layers 0–1 · 3 more");
+    expect(await cue.getByRole("button", { name: "Previous layer" }).isDisabled()).toBe(true);
 
     // 2. Pin Overview -> Services and sweep all 4 skins across light/dark registers.
     await phone.getByRole("button", { name: /^Ask/ }).tap();
