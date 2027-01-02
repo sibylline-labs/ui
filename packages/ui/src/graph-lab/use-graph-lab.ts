@@ -105,6 +105,20 @@ export function shouldClearPinnedOnSelection(
   return pinnedRow.selectEdge !== nextId;
 }
 
+/** Resolve the raw node IDs that project onto both drawn endpoints of `id` (supports normal, folded, and seam-map projected edges). */
+export function seamEndpointIds(idx: GraphIndex, scene: Scene | null, id: string): readonly string[] {
+  const drawnId = scene?.memberOf.get(id) ?? id;
+  const sceneEdge = scene?.edges.find((e) => e.id === drawnId);
+  if (sceneEdge) {
+    const from = scene?.nodes.get(sceneEdge.from)?.members[0] ?? sceneEdge.from;
+    const to = scene?.nodes.get(sceneEdge.to)?.members[0] ?? sceneEdge.to;
+    return from === to ? [from] : [from, to];
+  }
+  const raw = idx.edges.get(id);
+  if (!raw) return [];
+  return raw.from === raw.to ? [raw.from] : [raw.from, raw.to];
+}
+
 export function computeHighlight(scene: Scene | null, active: Row | null, hoverEdge: string | null): Highlight {
   if (!scene) return null;
   if (active && active.nodes.length + active.edges.length + (active.lost?.length ?? 0) > 0) {
@@ -506,8 +520,10 @@ export function useGraphLab(
       clearStalePin("edge", id);
       preserveReachTarget(null);
       onSearch({ sel: id });
+      const endpoints = seamEndpointIds(g.idx, g.scene, id);
+      if (endpoints.length > 0) focusNodes(endpoints);
     },
-    [clearStalePin, onSearch, preserveReachTarget, setHoverEdge],
+    [clearStalePin, focusNodes, g.idx, g.scene, onSearch, preserveReachTarget, setHoverEdge],
   );
   const openNode = useCallback(
     (id: string) => {

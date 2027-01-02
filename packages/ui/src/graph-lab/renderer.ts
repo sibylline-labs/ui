@@ -25,6 +25,17 @@ export function dimmedAlpha(dimAlpha: number, floor: number): number {
   return Math.max(floor, 1 - clamped * (1 - floor));
 }
 
+/** Keep dashed selected seams crisp by scaling dash/gap segments with the thicker selected stroke width. */
+export function selectedEdgeDash(dash: readonly number[], lineWidth: number): readonly number[] {
+  if (dash.length === 0) return [];
+  const scale = Math.max(1, lineWidth / 1.4);
+  return dash.map((seg, idx) => {
+    const scaled = seg * scale;
+    const adjusted = idx % 2 === 1 ? Math.max(scaled, lineWidth + 2.4) : scaled;
+    return Math.round(adjusted * 10) / 10;
+  });
+}
+
 export type DrawFrameInput = {
   readonly ctx: CanvasRenderingContext2D;
   readonly width: number;
@@ -158,19 +169,18 @@ function drawEdges(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMa
   }
 
   const activeEdges: PreparedEdge[] = [];
+  let selectedPrepared: PreparedEdge | null = null;
   for (const pe of prepared.edges) {
     const id = pe.edge.id;
-    if ((litEdges?.has(id) ?? false) || (cut?.has(id) ?? false) || selectedEdge === id || hoverEdge === id || pe.edge.drift !== null) {
+    if (selectedEdge === id) {
+      selectedPrepared = pe;
+    } else if ((litEdges?.has(id) ?? false) || (cut?.has(id) ?? false) || hoverEdge === id || pe.edge.drift !== null) {
       activeEdges.push(pe);
     }
   }
+  if (selectedPrepared !== null) activeEdges.push(selectedPrepared);
 
-  const placedChips: ViewportRect[] = prepared.nodes.map(({ box: { x, y, w, h } }) => ({
-    minX: x - w / 2,
-    minY: y - h / 2,
-    maxX: x + w / 2,
-    maxY: y + h / 2,
-  }));
+  const chipDraws: { readonly pe: PreparedEdge; readonly text: string; readonly color: string; readonly isSel: boolean }[] = [];
   for (const pe of activeEdges) {
     if (morphPos === null && !rectsIntersect(pe.aabb, vp)) continue;
     const id = pe.edge.id;
@@ -180,17 +190,42 @@ function drawEdges(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMa
     const isLit = litEdges?.has(id) ?? false;
     const danger = isCut || pe.edge.drift !== null;
     const color = danger ? palette.danger : palette.type[pe.edge.type];
-    const widthMult = (isLit ? 1.32 : 1) * (isSel || isHov ? 1.5 : 1);
+    const accentColor = danger ? palette.danger : palette.accent;
+    const strokeWidth = isSel
+      ? Math.max(pe.baseWidth * 2.0, 2.6 / Math.max(k, 0.25))
+      : Math.max(pe.baseWidth * (isLit ? 1.32 : 1) * (isHov ? 1.5 : 1), 1.4 / Math.max(k, 0.22));
+
+    if (isSel) {
+      ctx.save();
+      ctx.globalAlpha = palette.isDark ? 0.36 : 0.24;
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = Math.max(strokeWidth + 7, 9 / Math.max(k, 0.35));
+      ctx.setLineDash([]);
+      strokePreparedEdge(ctx, pe, morphPos);
+      ctx.restore();
+    }
 
     ctx.globalAlpha = hasFocus && !isLit && !isSel && !isHov && !isCut ? 0.35 : 1;
     ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(pe.baseWidth * widthMult, 1.4 / Math.max(k, 0.22));
-    ctx.setLineDash(isCut ? [4, 4] : [...pe.dash]);
+    ctx.lineWidth = strokeWidth;
+    ctx.setLineDash(isCut ? (isSel ? [5, 5] : [4, 4]) : isSel ? [...selectedEdgeDash(pe.dash, strokeWidth)] : [...pe.dash]);
     strokePreparedEdge(ctx, pe, morphPos);
     ctx.setLineDash([]);
 
     if (morphPos === null) {
-      const arrowSize = Math.max(7, Math.min(10.5, 7 / Math.max(k, 0.45)));
+      if (isSel) {
+        const originR = Math.max(3.2, Math.min(5, 3.4 / Math.max(k, 0.45)));
+        ctx.fillStyle = accentColor;
+        ctx.strokeStyle = palette.panel;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(pe.route.p0.x, pe.route.p0.y, originR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      const arrowSize = isSel
+        ? Math.max(8.5, Math.min(12, 8.5 / Math.max(k, 0.45)))
+        : Math.max(7, Math.min(10.5, 7 / Math.max(k, 0.45)));
       drawArrowhead(ctx, pe.route.p1, pe.tipAngle, arrowSize, color);
       if (pulseActive && (isLit || isSel || isHov) && !isCut && activeEdges.length <= 80) {
         const pt = sampleRoute(pe.route, pulsePhase);
@@ -199,17 +234,41 @@ function drawEdges(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMa
         ctx.arc(pt.x, pt.y, Math.max(2.6, Math.min(4.6, 3 / Math.max(k, 0.45))), 0, Math.PI * 2);
         ctx.fill();
       }
-      if (pe.chipText !== "" && (k >= 1.15 || isSel || isHov || (isLit && activeEdges.length <= 16))) {
-        drawEdgeChip(ctx, pe.route.mid, pe.chipText, color, k, palette, placedChips);
+      const chipText = pe.chipText !== "" ? pe.chipText : isSel ? pe.edge.type : "";
+      if (chipText !== "" && (k >= 1.15 || isSel || isHov || (isLit && activeEdges.length <= 16))) {
+        chipDraws.push({ pe, text: chipText, color: isSel ? accentColor : color, isSel });
       }
+    }
+  }
+
+  if (chipDraws.length > 0) {
+    const placedChips: ViewportRect[] = prepared.nodes.map(({ box: { x, y, w, h } }) => ({
+      minX: x - w / 2,
+      minY: y - h / 2,
+      maxX: x + w / 2,
+      maxY: y + h / 2,
+    }));
+    // Prioritize the selected seam's chip ahead of crossing active edges so its badge is never displaced.
+    const prioritizedChips = chipDraws.toSorted((a, b) => Number(b.isSel) - Number(a.isSel));
+    for (const chip of prioritizedChips) {
+      drawEdgeChip(ctx, chip.pe.route.mid, chip.text, chip.color, k, palette, placedChips, chip.isSel);
     }
   }
   ctx.restore();
 }
 
-function drawEdgeChip(ctx: CanvasRenderingContext2D, mid: Point, text: string, color: string, k: number, pal: CanvasPalette, placed: ViewportRect[]): void {
+function drawEdgeChip(
+  ctx: CanvasRenderingContext2D,
+  mid: Point,
+  text: string,
+  color: string,
+  k: number,
+  pal: CanvasPalette,
+  placed: ViewportRect[],
+  selected = false,
+): void {
   const invK = 1 / Math.max(k, 0.85);
-  ctx.font = `500 10px ${pal.fontMono}`;
+  ctx.font = `${selected ? 600 : 500} 10px ${pal.fontMono}`;
   const rw = Math.ceil(ctx.measureText(text).width) + 12;
   const w = (rw + 2) * invK;
   const h = 16 * invK;
@@ -220,16 +279,17 @@ function drawEdgeChip(ctx: CanvasRenderingContext2D, mid: Point, text: string, c
   ctx.save();
   ctx.translate(mid.x, mid.y);
   ctx.scale(invK, invK);
-  ctx.fillStyle = pal.panel;
+  ctx.fillStyle = selected ? pal.raised : pal.panel;
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = selected ? 1.5 : 1;
   roundRectPath(ctx, -rw / 2, -8, rw, 16, 4);
+  ctx.globalAlpha = 1;
   ctx.fill();
-  ctx.globalAlpha = 0.65;
+  ctx.globalAlpha = selected ? 1 : 0.65;
   ctx.stroke();
   ctx.globalAlpha = 1;
-  ctx.font = `500 10px ${pal.fontMono}`;
-  ctx.fillStyle = pal.ink2;
+  ctx.font = `${selected ? 600 : 500} 10px ${pal.fontMono}`;
+  ctx.fillStyle = selected ? pal.ink : pal.ink2;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(text, 0, 0.5);
@@ -240,6 +300,7 @@ type NodeFlags = {
   readonly root: boolean;
   readonly selected: boolean;
   readonly hovered: boolean;
+  readonly seamEndpoint?: boolean | undefined;
   readonly lost: boolean;
   readonly lit: boolean | null;
   readonly dimAlpha: number;
@@ -249,14 +310,15 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
   const service = n.kind === "svc";
   const secret = n.secrets > 0;
   const accent = pal.kind[n.kind];
-  const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost;
+  const seamEndpoint = flags.seamEndpoint === true;
+  const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost && !seamEndpoint;
   const cardAlpha = dimmed ? dimmedAlpha(flags.dimAlpha, DIMMED_CARD_ALPHA_FLOOR) : 1;
   const labelAlpha = dimmed ? dimmedAlpha(flags.dimAlpha, DIMMED_LABEL_ALPHA_FLOOR) : 1;
   const rx = service ? 8 : 6;
 
   ctx.save();
   ctx.globalAlpha = cardAlpha;
-  if (k < 0.32 && !service && !flags.selected && !flags.hovered && !flags.lost) {
+  if (k < 0.32 && !service && !flags.selected && !flags.hovered && !flags.lost && !seamEndpoint) {
     ctx.fillStyle = pal.panel;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.fillStyle = accent;
@@ -286,9 +348,9 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.fill();
     ctx.stroke();
   }
-  if (flags.selected || flags.hovered) {
-    ctx.strokeStyle = flags.selected ? pal.accent : pal.ink2;
-    ctx.lineWidth = flags.selected ? 2 : 1.4;
+  if (flags.selected || flags.hovered || seamEndpoint) {
+    ctx.strokeStyle = flags.selected || seamEndpoint ? pal.accent : pal.ink2;
+    ctx.lineWidth = flags.selected ? 2 : seamEndpoint ? 1.8 : 1.4;
     if (flags.selected) ctx.setLineDash([5, 3]);
     roundRectPath(
       ctx,
@@ -302,7 +364,7 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.setLineDash([]);
   }
 
-  if (flags.hovered || flags.selected) {
+  if (flags.hovered || flags.selected || seamEndpoint) {
     ctx.save();
     ctx.shadowColor = pal.cardShadow;
     ctx.shadowBlur = 14;
@@ -317,8 +379,8 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
     ctx.fill();
   }
 
-  ctx.strokeStyle = dimmed ? pal.hairlineStrong : flags.root || flags.selected ? pal.accent : service ? accent : pal.hairlineStrong;
-  ctx.lineWidth = !dimmed && flags.root ? 2.2 : !dimmed && service ? 1.4 : 1;
+  ctx.strokeStyle = dimmed ? pal.hairlineStrong : flags.root || flags.selected || seamEndpoint ? pal.accent : service ? accent : pal.hairlineStrong;
+  ctx.lineWidth = !dimmed && flags.root ? 2.2 : !dimmed && seamEndpoint ? 1.6 : !dimmed && service ? 1.4 : 1;
   if (n.fold) ctx.setLineDash([4, 3]);
   roundRectPath(ctx, x - w / 2, y - h / 2, w, h, rx);
   ctx.stroke();
@@ -386,11 +448,12 @@ function drawNodeCard(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y:
 function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: number, r: number, k: number, pal: CanvasPalette, flags: NodeFlags): void {
   const service = n.kind === "svc";
   const accent = pal.kind[n.kind];
-  const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost;
+  const seamEndpoint = flags.seamEndpoint === true;
+  const dimmed = flags.lit === false && !flags.selected && !flags.hovered && !flags.lost && !seamEndpoint;
   ctx.save();
   ctx.globalAlpha = dimmed ? dimmedAlpha(flags.dimAlpha, DIMMED_DOT_ALPHA_FLOOR) : 1;
 
-  const emphasized = flags.root || flags.hovered || flags.selected || flags.lit === true;
+  const emphasized = flags.root || flags.hovered || flags.selected || seamEndpoint || flags.lit === true;
   const drawR = emphasized ? Math.max(r, 6 / Math.max(k, 0.35)) : Math.max(r, 3.6 / Math.max(k, 0.4));
 
   if (flags.lost) {
@@ -402,8 +465,8 @@ function drawNodeDot(ctx: CanvasRenderingContext2D, n: SceneNode, x: number, y: 
     ctx.fill();
     ctx.stroke();
   }
-  if (flags.selected || flags.hovered) {
-    ctx.strokeStyle = flags.selected ? pal.accent : pal.ink2;
+  if (flags.selected || flags.hovered || seamEndpoint) {
+    ctx.strokeStyle = flags.selected || seamEndpoint ? pal.accent : pal.ink2;
     ctx.lineWidth = 1.8 / Math.max(k, 0.45);
     if (flags.selected) ctx.setLineDash([4 / Math.max(k, 0.45), 3 / Math.max(k, 0.45)]);
     ctx.beginPath();
@@ -690,10 +753,11 @@ function drawLabelLeader(
 }
 
 function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMap<string, Point> | null): void {
-  const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, hoverNode, lost } = input;
+  const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, selectedEdge, hoverNode, lost } = input;
   if (prepared.layout.shape !== "dot") return;
   const k = view.k;
   const invK = 1 / k;
+  const selectedEdgeObj = selectedEdge !== null ? (prepared.edgeById.get(selectedEdge) ?? null) : null;
 
   const metaById = new Map<
     string,
@@ -704,7 +768,8 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
   for (const { node, box } of prepared.nodes) {
     const pos = morphPos?.get(node.id) ?? box;
     if (pos.x < vp.minX || pos.x > vp.maxX || pos.y < vp.minY || pos.y > vp.maxY) continue;
-    const isPriority = node.id === hoverNode || node.id === selected || node.id === scene.root || lost?.has(node.id) === true;
+    const isSeamEndpoint = selectedEdgeObj !== null && (node.id === selectedEdgeObj.from || node.id === selectedEdgeObj.to);
+    const isPriority = node.id === hoverNode || node.id === selected || node.id === scene.root || isSeamEndpoint || lost?.has(node.id) === true;
     const lit = litNodes === null ? null : litNodes.has(node.id);
     const isLit = lit === true;
     const dimmed = lit === false && !isPriority;
@@ -818,15 +883,17 @@ function drawRadialLabels(input: DrawFrameInput, vp: ViewportRect, morphPos: Rea
 }
 
 function drawMacroServiceCallouts(input: DrawFrameInput, vp: ViewportRect, morphPos: ReadonlyMap<string, Point> | null): void {
-  const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, hoverNode } = input;
+  const { ctx, prepared, view, palette, litNodes, dimAlpha, scene, selected, selectedEdge, hoverNode } = input;
   const k = view.k;
   if (k >= 0.32 || prepared.layout.shape === "dot") return;
   const placed: ViewportRect[] = [];
   const invK = 1 / k;
+  const selectedEdgeObj = selectedEdge !== null ? (prepared.edgeById.get(selectedEdge) ?? null) : null;
+  const isSeamEndpoint = (id: string) => selectedEdgeObj !== null && (id === selectedEdgeObj.from || id === selectedEdgeObj.to);
 
-  const rankCallout = (id: string) => (id === hoverNode || id === selected || id === scene.root ? 0 : litNodes?.has(id) ? 1 : 2);
+  const rankCallout = (id: string) => (id === hoverNode || id === selected || id === scene.root || isSeamEndpoint(id) ? 0 : litNodes?.has(id) ? 1 : 2);
   const candidates = prepared.nodes
-    .filter(({ node }) => node.kind === "svc" || node.id === scene.root || node.id === selected || node.id === hoverNode)
+    .filter(({ node }) => node.kind === "svc" || node.id === scene.root || node.id === selected || node.id === hoverNode || isSeamEndpoint(node.id))
     .toSorted((a, b) => rankCallout(a.node.id) - rankCallout(b.node.id));
 
   ctx.save();
@@ -834,7 +901,7 @@ function drawMacroServiceCallouts(input: DrawFrameInput, vp: ViewportRect, morph
   for (const { node, box } of candidates) {
     const pos = morphPos?.get(node.id) ?? box;
     if (pos.x + box.w < vp.minX || pos.x - box.w > vp.maxX || pos.y + box.h < vp.minY || pos.y - box.h > vp.maxY) continue;
-    const isHero = node.id === scene.root || node.id === selected || node.id === hoverNode;
+    const isHero = node.id === scene.root || node.id === selected || node.id === hoverNode || isSeamEndpoint(node.id);
     const lit = litNodes === null ? null : litNodes.has(node.id);
     const dimmed = lit === false && !isHero;
     const cardAlpha = dimmed ? dimmedAlpha(dimAlpha, DIMMED_CARD_ALPHA_FLOOR) : 1;
@@ -914,20 +981,23 @@ export function drawGraphFrame(input: DrawFrameInput): void {
     else drawNodeCard(ctx, node, p.x, p.y, box.w, box.h, view.k, palette, flags);
   };
 
+  const selectedEdgeObj = input.selectedEdge !== null ? (prepared.edgeById.get(input.selectedEdge) ?? null) : null;
   const activePass: { node: SceneNode; box: Box; p: Point; flags: NodeFlags }[] = [];
   const topPass: { node: SceneNode; box: Box; p: Point; flags: NodeFlags }[] = [];
   for (const { node, box } of prepared.nodes) {
     const p = morphPos?.get(node.id) ?? box;
     if (p.x + box.w / 2 < vp.minX || p.x - box.w / 2 > vp.maxX || p.y + box.h / 2 < vp.minY || p.y - box.h / 2 > vp.maxY) continue;
+    const seamEndpoint = selectedEdgeObj !== null && (node.id === selectedEdgeObj.from || node.id === selectedEdgeObj.to);
     const flags: NodeFlags = {
       root: node.id === scene.root,
       selected: node.id === selected,
       hovered: node.id === hoverNode,
+      seamEndpoint,
       lost: lost?.has(node.id) ?? false,
       lit: litNodes === null ? null : litNodes.has(node.id),
       dimAlpha,
     };
-    if (flags.hovered || flags.selected) topPass.push({ node, box, p, flags });
+    if (flags.hovered || flags.selected || seamEndpoint) topPass.push({ node, box, p, flags });
     else if (flags.lit === false && !flags.lost) drawOne(node, box, p, flags);
     else activePass.push({ node, box, p, flags });
   }
