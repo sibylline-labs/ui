@@ -424,7 +424,7 @@ function govern(ctx: AskContext): Section[] {
     rows.push({
       id: "unanchored",
       text: "Calls without trust_anchors or open.because",
-      detail: `${calls.length} total calls seams in view.`,
+      detail: `${plural(calls.length, "total calls seam")} in view.`,
       tone: unanchored.length > 0 ? "warn" : "ok",
       figure: String(unanchored.length),
       nodes: unanchored.flatMap((e) => [e.from, e.to]),
@@ -448,7 +448,7 @@ function govern(ctx: AskContext): Section[] {
     rows.push({
       id: "site",
       text: "Nodes without code declarations",
-      detail: `${nodes.length} nodes in view; derived or scrubbed nodes omit source paths.`,
+      detail: `${plural(nodes.length, "node")} in view; derived or scrubbed nodes omit source paths.`,
       tone: siteless.length === 0 ? "ok" : "muted",
       figure: String(siteless.length),
       nodes: siteless.map((n) => n.id),
