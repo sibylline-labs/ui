@@ -18,8 +18,13 @@ import { CopyId, GraphChip } from "./primitives.tsx";
 import { asLabel, type GraphIndex, KIND_WORD, type Scene, type SceneNode, TYPE_WORD } from "./scene.ts";
 import { declarationsOf } from "./seam-inspector.ts";
 import { SeamInspectorView } from "./seam-inspector-view.tsx";
+import { plural } from "./text.ts";
 import { auditAnchorBlastRadius } from "./trust.ts";
 import { OpenBecauseBadge, PrincipalChips } from "./trust-posture.tsx";
+
+export function formatForwardReachSummary(serviceCount: number, doorCount: number): string {
+  return `Forward reach · ${plural(serviceCount, "service")} · ${plural(doorCount, "door")}`;
+}
 
 export type NodeInspectorSlotContext = {
   readonly node: LabNode;
@@ -243,9 +248,7 @@ function AnchorBlastSection({
         )}
         {(blast.services.length > 0 || blast.doors.length > 0) && (
           <div>
-            <div className="mb-1 font-mono text-ink-3">
-              Forward reach · {blast.services.length} svc · {blast.doors.length} door
-            </div>
+            <div className="mb-1 font-mono text-ink-3">{formatForwardReachSummary(blast.services.length, blast.doors.length)}</div>
             <div className="flex flex-wrap gap-1">
               {[...blast.services, ...blast.doors].map((target) => (
                 <button
