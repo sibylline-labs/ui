@@ -133,6 +133,7 @@ export function doorReach(ctx: AskContext): Section[] {
           }),
         ),
         note: ranked.length === 0 ? "No external door reaches a service via forward calls." : "Ranked by external doors reaching each service. Click a node to inspect.",
+        touchNote: ranked.length === 0 ? undefined : "Ranked by external doors reaching each service. Select a node to inspect.",
       },
     ];
   }
@@ -185,7 +186,12 @@ export function doorReach(ctx: AskContext): Section[] {
         },
       ],
     },
-    { heading: `External · ${plural(outside.length, "door")}`, rows: outside.map(row), note: outside.length === 0 ? undefined : "Hover a door to light its forward calls path." },
+    {
+      heading: `External · ${plural(outside.length, "door")}`,
+      rows: outside.map(row),
+      note: outside.length === 0 ? undefined : "Hover a door to light its forward calls path.",
+      touchNote: outside.length === 0 ? undefined : "Select a door to inspect it and light its forward calls path.",
+    },
     ...(inside.length === 0 ? [] : [{ heading: `Internal · ${plural(inside.length, "door")}`, rows: inside.map(row) }]),
   ];
 }

@@ -5,14 +5,44 @@
  *
  * Keeps the active question in a compact switcher header with quick lens chips and a grouped
  * full-question drawer so the live answers sit immediately above the fold on every screen size.
- * Hovering a row illuminates its evidence on the canvas; clicking pins and frames it.
+ * Hovering a row previews its evidence on desktop side-by-side canvases; selecting pins and frames it.
  */
 import { Check, ChevronDown, Copy, Crosshair } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { cn } from "../cn.ts";
 import { type QuestionId, type Row, type Section, type Tone, type WhatIf } from "./ask.ts";
 import { useClipboardCopy } from "./primitives.tsx";
 import { plural } from "./text.ts";
+
+/**
+ * Desktop side-by-side hover preview holds only at or above Tailwind's `lg` breakpoint (`64rem`,
+ * where `GraphLab` shows the canvas beside `AskPanel` rather than hiding it behind the mobile
+ * `Graph` overlay) on pointers that support hover.
+ */
+export const HOVER_PREVIEW_MEDIA = "(min-width: 64rem) and (hover: hover)";
+
+function watchHoverPreview(changed: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const query = window.matchMedia(HOVER_PREVIEW_MEDIA);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+}
+
+function readHoverPreview(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
+  return window.matchMedia(HOVER_PREVIEW_MEDIA).matches;
+}
+
+function useCanHoverPreview(): boolean {
+  return useSyncExternalStore(watchHoverPreview, readHoverPreview, () => true);
+}
+
+export function resolveSectionNote(
+  section: Pick<Section, "note" | "touchNote">,
+  canHoverPreview: boolean,
+): string | undefined {
+  return canHoverPreview ? section.note : (section.touchNote ?? section.note);
+}
 
 export function formatWhatIfOutcome(outcome: WhatIf): string {
   const cut = plural(outcome.cut.length, "seam closes", "seams close");
@@ -71,6 +101,7 @@ export type AskPanelProps = {
 
 export function AskPanel(props: AskPanelProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const canHoverPreview = useCanHoverPreview();
   const current = props.questions.find((q) => q.id === props.question) ?? props.questions[0];
   const quickSet = new Set(props.questions.map((q) => q.id));
   const quickPills = QUICK_LENSES.filter((q) => quickSet.has(q));
@@ -155,6 +186,7 @@ export function AskPanel(props: AskPanelProps) {
       <div key={props.question} data-slot="ask-list" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3" onMouseLeave={() => props.onHover(null)}>
         {props.sections.map((s) => {
           const sectionKey = s.heading ?? s.rows[0]?.id ?? s.note ?? "section";
+          const note = resolveSectionNote(s, canHoverPreview);
           return (
             <section key={sectionKey}>
               {s.heading && <h3 className="mb-1.5 px-2 font-mono text-micro font-medium text-ink-3">{s.heading}</h3>}
@@ -172,7 +204,11 @@ export function AskPanel(props: AskPanelProps) {
                   ))}
                 </ol>
               )}
-              {s.note && <p className="mt-1.5 px-2 text-micro text-ink-3">{s.note}</p>}
+              {note && (
+                <p data-slot="ask-note" className="mt-1.5 px-2 text-micro text-ink-3">
+                  {note}
+                </p>
+              )}
             </section>
           );
         })}

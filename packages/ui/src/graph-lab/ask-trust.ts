@@ -112,6 +112,7 @@ export function trustLens(ctx: AskContext): Section[] {
       heading: `Trust roots · ${roots.length}`,
       rows: rootRows,
       note: roots.length === 0 ? "No secret or external resource anchors declared." : "Hover a root to light its full forward blast radius.",
+      touchNote: roots.length === 0 ? undefined : "Select a root to view its full forward blast radius.",
     },
     ...(anchoredAndOpen.length > 0 ? [{ heading: `Anchored & open seams · ${anchoredAndOpen.length}`, rows: anchoredAndOpen.slice(0, 12) }] : []),
   ];
@@ -161,6 +162,7 @@ export function secretsLens(ctx: AskContext): Section[] {
       heading: "Each secret & root-of-trust blast radius",
       rows,
       note: secretNodes.length === 0 ? "No srn:secret nodes in the graph." : "Hover a secret to highlight its reads custodians and forward calls blast radius.",
+      touchNote: secretNodes.length === 0 ? undefined : "Select a secret to inspect its reads custodians and forward calls blast radius.",
     },
   ];
 }
@@ -271,6 +273,7 @@ export function triageLens(ctx: AskContext): Section[] {
         } satisfies Row;
       }),
       note: "Ranked by trust-anchor risk (self-forgeable, unanchored, unprobed, unobserved). Click a seam to inspect its boolean formula.",
+      touchNote: "Ranked by trust-anchor risk (self-forgeable, unanchored, unprobed, unobserved). Select a seam to inspect its boolean formula.",
     },
   ];
 }
