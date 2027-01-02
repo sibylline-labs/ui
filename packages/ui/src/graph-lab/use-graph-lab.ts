@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { answer, askText, DOOR_QUESTIONS, flagsIn, OBJECT_QUESTIONS, QUESTION_IDS, type QuestionId, type Row, type WhatIf, whatIf } from "./ask.ts";
 import type { FocusRequest, Highlight } from "./canvas.tsx";
-import { isTypingTarget } from "./keys.ts";
+import { isTypingTarget, type KeyTarget } from "./keys.ts";
 import type { LabSearch } from "./lab.tsx";
 import { layoutScene, type LayoutKind } from "./layout.ts";
 import type { EdgeType, LabGraph, NodeKind } from "./model.ts";
@@ -96,6 +96,22 @@ function computeFocusBanner(
   return null;
 }
 
+export function shouldHandleGraphLabKey(
+  event: {
+    readonly defaultPrevented: boolean;
+    readonly metaKey: boolean;
+    readonly ctrlKey: boolean;
+    readonly altKey: boolean;
+    readonly target: KeyTarget | null;
+  },
+  paletteOpen: boolean,
+): boolean {
+  if (paletteOpen || event.defaultPrevented) return false;
+  if (isTypingTarget(event.target)) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  return true;
+}
+
 function useLabKeyboard(opts: {
   readonly onSearch: (patch: Partial<LabSearch>) => void;
   readonly reRoot: (id: string | null, d?: Direction) => void;
@@ -117,9 +133,20 @@ function useLabKeyboard(opts: {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const cur = optsRef.current;
-      if (cur.isPaletteOpen?.()) return;
-      if (isTypingTarget(e.target instanceof HTMLElement ? e.target : null)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        !shouldHandleGraphLabKey(
+          {
+            defaultPrevented: e.defaultPrevented,
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            altKey: e.altKey,
+            target: e.target instanceof HTMLElement ? e.target : null,
+          },
+          Boolean(cur.isPaletteOpen?.()),
+        )
+      ) {
+        return;
+      }
       const raw = e.key;
       const k = raw.toLowerCase();
       if (raw === "/") {
