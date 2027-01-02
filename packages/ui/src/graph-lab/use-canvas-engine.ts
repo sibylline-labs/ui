@@ -281,15 +281,28 @@ export function frameFocusedTarget(
   if (!framed) return null;
   if (viewportW >= 1024 || layout.kind !== "bands" || framed.k >= 0.55) return framed;
   const primary = boxes[0]!;
-  const readableK = 0.62;
-  const spanWorld = (canvasW - 40) / readableK;
-  const near = boxes.filter((b) => Math.abs(b.x - primary.x) <= spanWorld * 0.65);
+  const readableK = 0.58;
+  const spanWorld = (canvasW - 32) / readableK;
+  const near = boxes.filter((b) => Math.abs(b.x - primary.x) <= spanWorld * 0.85);
   const nearFramed = frameBoxesView(near.length > 0 ? near : [primary], canvasW, canvasH, 0.72, 0);
-  if (nearFramed && nearFramed.k >= 0.55) return nearFramed;
+  if (nearFramed && nearFramed.k >= 0.52) return nearFramed;
+  const group = near.length > 0 ? near : [primary];
+  const minY = Math.min(...group.map((b) => b.y - b.h / 2));
+  const maxY = Math.max(...group.map((b) => b.y + b.h / 2));
+  const midY = (minY + maxY) / 2;
+  const maxRight = Math.max(...group.map((b) => b.x + b.w / 2));
+  const minLeft = Math.min(...group.map((b) => b.x - b.w / 2));
+  const primaryRight = primary.x + primary.w / 2;
+  // Pull left-hand adjacent callers into view by anchoring the rightmost focused box near the right margin
+  // when adjacent callers sit to the left of primary; otherwise center on the horizontal bounds.
+  const x =
+    minLeft < primary.x - primary.w / 2
+      ? canvasW - 24 - Math.max(primaryRight, maxRight) * readableK
+      : canvasW / 2 - ((minLeft + maxRight) / 2) * readableK;
   return {
     k: readableK,
-    x: canvasW / 2 - primary.x * readableK,
-    y: canvasH / 2 - primary.y * readableK,
+    x,
+    y: canvasH / 2 - midY * readableK,
   };
 }
 
