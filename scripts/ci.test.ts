@@ -87,9 +87,30 @@ describe("CI runner sharding and CLI parsing", () => {
     const reversed = partitionTestShards(weighted.toReversed(), 4);
     expect(reversed).toEqual(shards);
 
-    // The heaviest browser showcase suite (layout.test.ts) gets its own dedicated shard.
-    const layoutShard = shards.find((shard) => shard.includes("apps/registry/test/layout.test.ts"));
-    expect(layoutShard).toEqual(["apps/registry/test/layout.test.ts"]);
+    // The heaviest browser showcase suite (layout.test.ts) leads shard 0: it either stays isolated on its
+    // own shard or balances within one non-layout suite weight once the remaining suites exceed its load.
+    const weightByPath = new Map(weighted.map((entry) => [entry.path, entry.weight]));
+    const loads = shards.map((shard) => shard.reduce((sum, path) => sum + (weightByPath.get(path) ?? 0), 0));
+    const maxNonLayout = Math.max(
+      ...weighted.filter((entry) => entry.path !== "apps/registry/test/layout.test.ts").map((entry) => entry.weight),
+    );
+    expect(shards[0]?.[0]).toBe("apps/registry/test/layout.test.ts");
+    if ((shards[0]?.length ?? 0) > 1) {
+      expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(maxNonLayout);
+    }
+
+    // When one suite outweighs the remaining files' per-shard load, LPT isolates it onto its own dedicated shard.
+    const isolated = partitionTestShards(
+      [
+        { path: "heavy.test.ts", weight: 500 },
+        { path: "a.test.ts", weight: 100 },
+        { path: "b.test.ts", weight: 100 },
+        { path: "c.test.ts", weight: 100 },
+        { path: "d.test.ts", weight: 50 },
+      ],
+      4,
+    );
+    expect(isolated[0]).toEqual(["heavy.test.ts"]);
 
     // Structural weights order browser+axe+skin suites above serve-only and unit suites.
     expect(estimateTestWeight("launch(); serve(); axeDefects(); SKIN_NAMES; test('a', ()=>{});")).toBeGreaterThan(
