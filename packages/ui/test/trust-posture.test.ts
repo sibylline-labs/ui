@@ -2,11 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  EDGE_TYPES,
   evaluateTrustPosture,
   explainMeta,
   indexGraph,
+  Inspector,
+  NODE_KINDS,
+  sceneOf,
   SeamInspectorView,
   TrustPostureBadge,
+  walk,
   type LabEdge,
   type LabGraph,
   type LabNode,
@@ -369,5 +374,106 @@ describe("graph-lab TrustPostureBadge", () => {
       expect(sectionText).toContain(posture.summary);
       expect(sectionHtml.includes('data-slot="open-because-badge"')).toBe(edgeId === "e-anchored-with-open");
     }
+  });
+
+  // admits: integration: real indexGraph + walk + sceneOf + Inspector render verifies AnchorBlastSection heading gating, empty chip-row omission, Readers (reads) placement before Forward reach, trust-root chip variants, and isolated-resource omission across all node categories.
+  test("Inspector AnchorBlastSection renders Resource blast radius + Readers (reads) without an empty chip row for plain resources, Root-of-trust blast radius for secrets and trust-root resources, and omits isolated plain resources", () => {
+    const nodes: readonly LabNode[] = [
+      mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"),
+      mkNode("srn:svc:auth-broker", "svc", "auth-broker"),
+      mkNode("srn:svc:checkout-api", "svc", "checkout-api"),
+      mkNode("srn:secret:WEBHOOK_HMAC_KEY", "secret", "WEBHOOK_HMAC_KEY"),
+      mkNode("srn:res:queue/events", "res", "queue/events"),
+      mkNode("srn:res:vendor/jwks", "res", "jwks", { probe: "jwks", observed: true, observedAt: "2027-01-01T23:55:00Z" }),
+      mkNode("srn:res:vendor/unprobed-anchor", "res", "unprobed-anchor"),
+      mkNode("srn:res:isolated-bucket", "res", "isolated-bucket"),
+    ];
+    const edges: readonly LabEdge[] = [
+      mkEdge("e-ing-hmac", "srn:svc:webhook-ingest", "srn:secret:WEBHOOK_HMAC_KEY", { type: "reads" }),
+      mkEdge("e-ing-queue", "srn:svc:webhook-ingest", "srn:res:queue/events", { type: "reads" }),
+      mkEdge("e-ing-auth", "srn:svc:webhook-ingest", "srn:svc:auth-broker"),
+      mkEdge("e-auth-co", "srn:svc:auth-broker", "srn:svc:checkout-api"),
+      mkEdge("e-auth-jwks", "srn:svc:auth-broker", "srn:res:vendor/jwks", { type: "reads" }),
+      mkEdge("e-anchored-unprobed", "srn:svc:auth-broker", "srn:svc:checkout-api", {
+        trustAnchors: { srn: "srn:res:vendor/unprobed-anchor" },
+      }),
+    ];
+    const idx = indexGraph({
+      generatedAt: "2027-01-02T00:00:00Z",
+      nodes,
+      edges,
+      transitions: [],
+      anchorObservations: [],
+      serviceEnvs: {},
+      drift: [],
+      unplacedDrift: 0,
+      sources: [],
+    });
+    const scene = sceneOf(
+      idx,
+      walk(idx, { root: null, dir: "out", depth: 0, kinds: new Set(NODE_KINDS), types: new Set(EDGE_TYPES) })!,
+      false,
+      new Set(),
+    );
+
+    const renderNodeInspector = (nodeId: string) =>
+      renderToStaticMarkup(
+        createElement(Inspector, {
+          idx,
+          scene,
+          node: nodeId,
+          edge: null,
+          githubOwner: null,
+          onClose: () => {},
+          onSelect: () => {},
+          onSelectEdge: () => {},
+          onHoverEdge: () => {},
+          onFocusNodes: () => {},
+          onRoot: () => {},
+          onTrace: () => {},
+          onUnfold: () => {},
+          onFold: () => {},
+          foldOfMember: null,
+        }),
+      );
+
+    // Plain resource: Resource blast radius heading, no empty status-chip container, Readers (reads) before Forward reach.
+    const queueHtml = renderNodeInspector("srn:res:queue/events");
+    const queueSection = queueHtml.match(/<section><h3[^>]*>(Resource blast radius|Root-of-trust blast radius)<\/h3>([\s\S]*?)<\/section>/);
+    expect(queueSection?.[1]).toBe("Resource blast radius");
+    expect(queueSection?.[2]).not.toContain("flex flex-wrap items-center gap-1.5");
+    const queueBody = queueSection?.[2] ?? "";
+    expect(queueBody).toContain("Readers (reads)");
+    expect(queueBody).toContain("Forward reach");
+    expect(queueBody.indexOf("Readers (reads)")).toBeLessThan(queueBody.indexOf("Forward reach"));
+    expect(queueBody).toContain(">webhook-ingest</button>");
+
+    // Probed trust-root resource: Root-of-trust blast radius, freshness chip, and Readers (reads) before Forward reach.
+    const jwksHtml = renderNodeInspector("srn:res:vendor/jwks");
+    const jwksSection = jwksHtml.match(/<section><h3[^>]*>(Resource blast radius|Root-of-trust blast radius)<\/h3>([\s\S]*?)<\/section>/);
+    expect(jwksSection?.[1]).toBe("Root-of-trust blast radius");
+    expect(jwksSection?.[2]).toContain("✓ OBSERVED (5m) (jwks)");
+    expect(jwksSection?.[2]).toContain("Readers (reads)");
+    expect(jwksSection?.[2]).toContain(">auth-broker</button>");
+
+    // Unprobed anchored trust-root resource: Root-of-trust blast radius + Unprobed anchor chip.
+    const unprobedHtml = renderNodeInspector("srn:res:vendor/unprobed-anchor");
+    const unprobedSection = unprobedHtml.match(/<section><h3[^>]*>(Resource blast radius|Root-of-trust blast radius)<\/h3>([\s\S]*?)<\/section>/);
+    expect(unprobedSection?.[1]).toBe("Root-of-trust blast radius");
+    expect(unprobedSection?.[2]).toContain("Unprobed anchor");
+    expect(unprobedSection?.[2]).not.toContain("Readers (reads)");
+
+    // Isolated plain resource: omits AnchorBlastSection completely (no orphan heading).
+    const isolatedHtml = renderNodeInspector("srn:res:isolated-bucket");
+    expect(isolatedHtml).not.toContain("Resource blast radius");
+    expect(isolatedHtml).not.toContain("Root-of-trust blast radius");
+
+    // Secret: unchanged Root-of-trust blast radius + Estate-held (reads) + Custodians (reads).
+    const secretHtml = renderNodeInspector("srn:secret:WEBHOOK_HMAC_KEY");
+    const secretSection = secretHtml.match(/<section><h3[^>]*>(Resource blast radius|Root-of-trust blast radius)<\/h3>([\s\S]*?)<\/section>/);
+    expect(secretSection?.[1]).toBe("Root-of-trust blast radius");
+    expect(secretSection?.[2]).toContain("Estate-held (reads)");
+    expect(secretSection?.[2]).toContain("Custodians (reads)");
+    expect(secretSection?.[2]).not.toContain("Readers (reads)");
   });
 });

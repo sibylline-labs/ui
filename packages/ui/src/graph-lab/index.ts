@@ -148,11 +148,13 @@ export { activeSource, boundaryNodeCount, estateName, estateStats, scopeToSource
 export { buildSpatialIndex, type SpatialIndex, type ViewportRect } from "./spatial.ts";
 export {
   auditAnchorBlastRadius,
+  blastRadiusNodeCount,
   evaluateTrustPosture,
   findDerivedParamIssues,
   findOrphanedMintedStates,
   formatTrustFormula,
   isTrustAnchorLeaf,
+  isTrustRootNode,
   listTrustRoots,
   resolvePrincipalChip,
   seamCustodyReads,

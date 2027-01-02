@@ -19,8 +19,34 @@ import { asLabel, type GraphIndex, KIND_WORD, type Scene, type SceneNode, TYPE_W
 import { declarationsOf } from "./seam-inspector.ts";
 import { SeamInspectorView } from "./seam-inspector-view.tsx";
 import { plural } from "./text.ts";
-import { auditAnchorBlastRadius, blastRadiusNodeCount } from "./trust.ts";
+import {
+  type AnchorBlastRadius,
+  auditAnchorBlastRadius,
+  blastRadiusNodeCount,
+  isTrustRootNode,
+} from "./trust.ts";
 import { OpenBecauseBadge, PrincipalChips } from "./trust-posture.tsx";
+
+export type AnchorBlastPresentation = {
+  readonly heading: "Root-of-trust blast radius" | "Resource blast radius";
+  readonly isTrustRoot: boolean;
+  readonly directHeading: "Custodians (reads)" | "Readers (reads)";
+  readonly directNodes: readonly LabNode[];
+};
+
+export function describeAnchorBlast(
+  node: Pick<LabNode, "kind" | "probe" | "observed">,
+  blast: Pick<AnchorBlastRadius, "anchoredEdges" | "custodians" | "readers">,
+): AnchorBlastPresentation | null {
+  if (node.kind !== "secret" && node.kind !== "res") return null;
+  const isTrustRoot = isTrustRootNode(node, blast);
+  return {
+    heading: isTrustRoot ? "Root-of-trust blast radius" : "Resource blast radius",
+    isTrustRoot,
+    directHeading: node.kind === "secret" ? "Custodians (reads)" : "Readers (reads)",
+    directNodes: node.kind === "secret" ? blast.custodians : blast.readers,
+  };
+}
 
 export function formatForwardReachSummary(serviceCount: number, doorCount: number): string {
   return `Forward reach · ${plural(serviceCount, "service")} · ${plural(doorCount, "door")}`;
@@ -248,43 +274,59 @@ function AnchorBlastSection({
   readonly onFocusNodes: (ids: readonly string[]) => void;
 }) {
   const blast = useMemo(() => auditAnchorBlastRadius(n.id, idx), [idx, n.id]);
-  if (n.kind !== "secret" && n.kind !== "res") return null;
+  const presentation = describeAnchorBlast(n, blast);
+  if (!presentation || (n.kind !== "secret" && n.kind !== "res")) return null;
+  const trimmedProbe = n.probe?.trim() || undefined;
+  const showFreshnessChip = n.kind === "res" && (trimmedProbe !== undefined || n.observed !== undefined);
+  const showUnprobedAnchorChip =
+    n.kind === "res" && !showFreshnessChip && blast.anchoredEdges.length > 0;
+  const hasStatusChips =
+    n.kind === "secret" ||
+    showFreshnessChip ||
+    showUnprobedAnchorChip ||
+    Boolean(n.env) ||
+    blast.selfForgeableEdges.length > 0;
+  const hasForwardReach = blast.services.length > 0 || blast.doors.length > 0;
+  if (!hasStatusChips && presentation.directNodes.length === 0 && !hasForwardReach) return null;
   const blastCount = blastRadiusNodeCount(blast);
   const freshness = anchorFreshness(n, Date.parse(idx.graph.generatedAt));
   return (
     <section>
-      <Heading>Root-of-trust blast radius</Heading>
+      <Heading>{presentation.heading}</Heading>
       <div className="space-y-2 text-micro">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {n.kind === "secret" && (
-            <GraphChip tone={blast.isEstateHeld ? "warn" : "ok"}>{blast.isEstateHeld ? "Estate-held (reads)" : "External secret"}</GraphChip>
-          )}
-          {n.kind === "res" && n.probe && (
-            <GraphChip tone={FRESHNESS_TONE[freshness.state]}>
-              {freshness.label} ({n.probe})
-            </GraphChip>
-          )}
-          {n.env && <GraphChip tone="scope">{n.env}</GraphChip>}
-          {blast.selfForgeableEdges.length > 0 && <GraphChip tone="danger">{blast.selfForgeableEdges.length} self-forgeable</GraphChip>}
-        </div>
-        {blast.custodians.length > 0 && (
+        {hasStatusChips && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {n.kind === "secret" && (
+              <GraphChip tone={blast.isEstateHeld ? "warn" : "ok"}>{blast.isEstateHeld ? "Estate-held (reads)" : "External secret"}</GraphChip>
+            )}
+            {showFreshnessChip && (
+              <GraphChip tone={FRESHNESS_TONE[freshness.state]}>
+                {trimmedProbe ? `${freshness.label} (${trimmedProbe})` : freshness.label}
+              </GraphChip>
+            )}
+            {showUnprobedAnchorChip && <GraphChip tone="warn">Unprobed anchor</GraphChip>}
+            {n.env && <GraphChip tone="scope">{n.env}</GraphChip>}
+            {blast.selfForgeableEdges.length > 0 && <GraphChip tone="danger">{blast.selfForgeableEdges.length} self-forgeable</GraphChip>}
+          </div>
+        )}
+        {presentation.directNodes.length > 0 && (
           <div>
-            <div className="mb-1 font-mono text-ink-3">Custodians (reads)</div>
+            <div className="mb-1 font-mono text-ink-3">{presentation.directHeading}</div>
             <div className="flex flex-wrap gap-1">
-              {blast.custodians.map((c) => (
+              {presentation.directNodes.map((direct) => (
                 <button
-                  key={c.id}
+                  key={direct.id}
                   type="button"
-                  onClick={() => onSelect(c.id)}
+                  onClick={() => onSelect(direct.id)}
                   className="cursor-pointer rounded-sm border border-hairline-strong bg-panel px-2 py-0.5 font-mono text-ink hover:border-accent/60 hover:text-accent"
                 >
-                  {c.name}
+                  {direct.name}
                 </button>
               ))}
             </div>
           </div>
         )}
-        {(blast.services.length > 0 || blast.doors.length > 0) && (
+        {hasForwardReach && (
           <div>
             <div className="mb-1 font-mono text-ink-3">{formatForwardReachSummary(blast.services.length, blast.doors.length)}</div>
             <div className="flex flex-wrap gap-1">
