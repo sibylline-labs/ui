@@ -202,13 +202,13 @@ export function FocusBanner({
       }
     >
       <div
-        className="pointer-events-auto flex max-w-md items-center gap-2 rounded-sm border border-hairline-strong bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel"
+        className="pointer-events-auto flex min-w-0 max-w-[min(28rem,100%)] items-center gap-2 rounded-sm border border-hairline-strong bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-[50%] bg-accent" />
-        <span className="truncate font-medium text-ink">{label}</span>
+        <span className="min-w-0 truncate font-medium text-ink">{label}</span>
         {detail && <span className="hidden shrink-0 font-mono text-ink-3 tabular-nums sm:inline">{detail}</span>}
-        <Button type="button" variant="ghost" size="sm" className="min-h-7 px-2 py-0.5 text-micro" onClick={onFrame} title="Frame highlighted nodes">
+        <Button type="button" variant="ghost" size="sm" className="min-h-7 shrink-0 px-2 py-0.5 text-micro" onClick={onFrame} title="Frame highlighted nodes">
           <Crosshair aria-hidden="true" />
           Frame
         </Button>
