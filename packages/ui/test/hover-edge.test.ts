@@ -22,7 +22,7 @@ import {
   prepareScene,
 } from "../src/graph-lab/renderer.ts";
 import { frameFocusedTarget, resolveLitSets } from "../src/graph-lab/use-canvas-engine.ts";
-import { computeHighlight, hoverEdgeScopeKey } from "../src/graph-lab/use-graph-lab.ts";
+import { computeHighlight, hoverEdgeScopeKey, shouldClearPinnedOnSelection } from "../src/graph-lab/use-graph-lab.ts";
 
 function sampleGraph(): PragmaGraphJson {
   return {
@@ -168,6 +168,37 @@ describe("graph-lab hoverEdge scoping and dimmed legibility", () => {
     const rowHighlight = computeHighlight(scene, activeRow, "e-ledger-audit");
     expect([...(rowHighlight?.edges ?? [])]).toEqual(["e-gw-auth"]);
     expect(computeHighlight(scene, null, null)).toBeNull();
+  });
+
+  // admits: algorithmic: multi-branch predicate over pinned, pinnedRow.select, pinnedRow.selectEdge, nextKind, and nextId has 7 distinct runtime decision paths that TypeScript types and ast-grep cannot enforce.
+  test("shouldClearPinnedOnSelection distinguishes matching targets, divergent node/seam targets, collection rows, dangling pin ids, and null deselection", () => {
+    const nodeRow = { select: "srn:door:audit-sink/ingest" };
+    const seamRow = { selectEdge: "e-auth-checkout" };
+    const collectionRow = {};
+
+    // Unpinned or null deselection (empty canvas click) never clears.
+    expect(shouldClearPinnedOnSelection(null, nodeRow, "node", "srn:svc:auth-broker")).toBe(false);
+    expect(shouldClearPinnedOnSelection("called:audit", nodeRow, "node", null)).toBe(false);
+    expect(shouldClearPinnedOnSelection("kind:svc", collectionRow, "node", null)).toBe(false);
+
+    // Dangling pin id whose row is absent clears on any non-null navigation.
+    expect(shouldClearPinnedOnSelection("stale:id", null, "node", "srn:svc:auth-broker")).toBe(true);
+    expect(shouldClearPinnedOnSelection("stale:id", null, "edge", "e-auth-checkout")).toBe(true);
+
+    // Node-bound pin stays for the same node and clears for a different node or any seam.
+    expect(shouldClearPinnedOnSelection("called:audit", nodeRow, "node", "srn:door:audit-sink/ingest")).toBe(false);
+    expect(shouldClearPinnedOnSelection("called:audit", nodeRow, "node", "srn:svc:catalog-api")).toBe(true);
+    expect(shouldClearPinnedOnSelection("called:audit", nodeRow, "edge", "e-catalog-audit")).toBe(true);
+
+    // Seam-bound pin stays for the same seam and clears for a different seam or any node (EndpointChip / CustodyReadsSection).
+    expect(shouldClearPinnedOnSelection("trust:edge:e-auth-checkout", seamRow, "edge", "e-auth-checkout")).toBe(false);
+    expect(shouldClearPinnedOnSelection("trust:edge:e-auth-checkout", seamRow, "edge", "e-auth-catalog")).toBe(true);
+    expect(shouldClearPinnedOnSelection("trust:edge:e-auth-checkout", seamRow, "node", "srn:secret:JWT_SIGNING_PRIVATE_KEY")).toBe(true);
+    expect(shouldClearPinnedOnSelection("trust:edge:e-auth-checkout", seamRow, "node", "srn:svc:auth-broker")).toBe(true);
+
+    // Collection Ask rows (no select / selectEdge) clear when navigating to a specific node or seam.
+    expect(shouldClearPinnedOnSelection("kind:svc", collectionRow, "node", "srn:svc:auth-broker")).toBe(true);
+    expect(shouldClearPinnedOnSelection("unanchored", collectionRow, "edge", "e-auth-checkout")).toBe(true);
   });
 
   // admits: algorithmic: runtime scene-membership guard in resolveLitSets prevents a stale canvas hoverNode from dimming every node after a filter or root rebuild.

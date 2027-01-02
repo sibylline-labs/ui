@@ -325,10 +325,29 @@ describe.skipIf(browser === undefined)("GraphLab hoverEdge clearing and dimmed l
   // admits: integration: mobile touch Inspector open/seam-inspect/close journey and dimmed canvas state exist only in a mobile browser viewport.
   test("mobile GraphLab seam inspection and Inspector close leave a clean canvas", async () => {
     const page = await open(PHONE, true);
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+
+    // Closing Inspector without navigating away preserves readable mobile focus framing until cleared.
     await page.getByRole("button", { name: /^Ask/ }).click();
     await settle(page);
     await page.getByRole("complementary", { name: "Ask the graph" }).getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
-    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.waitFor({ state: "visible" });
+    await settle(page);
+    await page.getByRole("button", { name: "Close the inspector (Esc)" }).click();
+    await inspector.waitFor({ state: "hidden" });
+    await settle(page);
+    const zoomAfterPinnedClose = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
+    expect(zoomAfterPinnedClose).toBeGreaterThanOrEqual(55);
+
+    await page.getByRole("button", { name: "Clear focus (Esc)" }).click();
+    await settle(page);
+    const zoomAfterClear = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
+    expect(zoomAfterClear).toBeGreaterThanOrEqual(55);
+
+    // Navigating to a seam inside Inspector clears the stale Ask focus pin immediately, so closing Inspector leaves a clean canvas.
+    await page.getByRole("button", { name: /^Ask/ }).click();
+    await settle(page);
+    await page.getByRole("complementary", { name: "Ask the graph" }).getByRole("button", { name: /^audit-sink\/ingest/ }).first().click();
     await inspector.waitFor({ state: "visible" });
     await settle(page);
     await inspector.locator("button[title='Inspect this seam']").first().click();
@@ -337,13 +356,9 @@ describe.skipIf(browser === undefined)("GraphLab hoverEdge clearing and dimmed l
     await page.getByRole("button", { name: "Close the inspector (Esc)" }).click();
     await inspector.waitFor({ state: "hidden" });
     await settle(page);
-    const zoomAfterClose = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
-    expect(zoomAfterClose).toBeGreaterThanOrEqual(55);
-
-    await page.getByRole("button", { name: "Clear focus (Esc)" }).click();
-    await settle(page);
-    const zoomAfterClear = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
-    expect(zoomAfterClear).toBeGreaterThanOrEqual(55);
+    const zoomAfterSeamClose = Number.parseInt(await page.locator("button[aria-label='Zoom out'] + span").innerText(), 10);
+    expect(zoomAfterSeamClose).toBeGreaterThanOrEqual(55);
+    expect(await page.getByRole("button", { name: "Clear focus (Esc)" }).count()).toBe(0);
 
     const afterClear = await repaintAndReadProbe(page);
     expect(afterClear.lowAlphaFills).toBe(0);
