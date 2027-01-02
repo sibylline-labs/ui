@@ -3,7 +3,7 @@
  * momentum, trackpad-native pan & pinch-zoom, and clean framing helpers across desktop, laptop,
  * and phone viewports (never clipping layer-band borders).
  */
-import type { Box, ColumnGuide, Guide, Layout, Point } from "./layout.ts";
+import { columnBandRect, type Box, type ColumnGuide, type Guide, type Layout, type Point } from "./layout.ts";
 
 export type View = { x: number; y: number; k: number };
 
@@ -11,6 +11,12 @@ export const MIN_K = 0.08;
 export const MAX_K = 3.8;
 const DESKTOP_READABLE_K = 0.72;
 const MOBILE_READABLE_K = 0.6;
+const CONTEXT_TRAY_MIN_CANVAS_W = 672;
+const CONTEXT_TRAY_MIN_READABLE_K = 0.55;
+const COLUMN_TOP_PAD_WITH_TRAY = 54;
+
+/** Bottom clearance (px) reserved above the floating ContextTray HUD strip. */
+export const CONTEXT_TRAY_BOTTOM_INSET = 64;
 
 export type BandWindow = {
   readonly total: number;
@@ -55,19 +61,42 @@ function sortedColumnGuides(guides?: readonly Guide[]): ColumnGuide[] {
   return guides.filter((g): g is ColumnGuide => g.kind === "column").toSorted((a, b) => a.x - b.x);
 }
 
+function columnVerticalBounds(cols: readonly ColumnGuide[]): { readonly top: number; readonly bottom: number; readonly height: number } {
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const c of cols) {
+    const rect = columnBandRect(c);
+    top = Math.min(top, c.top - 34);
+    bottom = Math.max(bottom, rect.y + rect.h);
+  }
+  if (!Number.isFinite(top) || !Number.isFinite(bottom)) return { top: 0, bottom: 1, height: 1 };
+  return { top, bottom, height: Math.max(1, bottom - top) };
+}
+
+function bandSliceMinReadableK(cols: readonly ColumnGuide[], h: number, pad: number, narrow: boolean, bottomInset: number): number {
+  const minReadable = narrow ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
+  if (bottomInset <= 0) return minReadable;
+  const botPad = Math.max(narrow ? 56 : Math.max(pad, 48), bottomInset);
+  const availH = Math.max(80, h - COLUMN_TOP_PAD_WITH_TRAY - botPad);
+  const kH = clampK(Math.min(availH / columnVerticalBounds(cols).height, 1.15));
+  return Math.min(minReadable, Math.max(CONTEXT_TRAY_MIN_READABLE_K, kH));
+}
+
 /** Fit the entire graph bounds inside the viewport (used by explicit Fit / `F` actions). */
-export function fitFullBounds(b: Layout["bounds"], w: number, h: number, pad = 28, rightInset = 0): View {
+export function fitFullBounds(b: Layout["bounds"], w: number, h: number, pad = 28, rightInset = 0, bottomInset = 0): View {
   if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
   const bw = Math.max(1, b.maxX - b.minX);
   const bh = Math.max(1, b.maxY - b.minY);
   const effectiveW = Math.max(240, w - rightInset);
   const usableW = Math.max(80, effectiveW - pad * 2);
-  const usableH = Math.max(80, h - pad * 2);
+  const botPad = bottomInset > 0 ? Math.max(pad, bottomInset) : pad;
+  const usableH = Math.max(80, h - pad - botPad);
+  const centerY = bottomInset > 0 ? pad + usableH / 2 : h / 2;
   const fitK = clampK(Math.min(usableW / bw, usableH / bh, 1.25));
   return {
     k: fitK,
     x: effectiveW / 2 - fitK * (b.minX + bw / 2),
-    y: h / 2 - fitK * (b.minY + bh / 2),
+    y: centerY - fitK * (b.minY + bh / 2),
   };
 }
 
@@ -80,15 +109,18 @@ function frameColumnSlice(
   h: number,
   pad: number,
   rightInset: number,
+  bottomInset = 0,
 ): View {
   const effectiveW = Math.max(240, w - rightInset);
   const narrow = effectiveW < 640;
   const hPad = narrow ? 16 : pad;
-  const topPad = narrow ? 48 : Math.max(pad, 44);
-  const botPad = narrow ? 56 : Math.max(pad, 48);
+  const hasBottomInset = bottomInset > 0;
+  const topPad = hasBottomInset ? COLUMN_TOP_PAD_WITH_TRAY : narrow ? 48 : Math.max(pad, 44);
+  const botPad = Math.max(narrow ? 56 : Math.max(pad, 48), bottomInset);
   const availW = Math.max(80, effectiveW - hPad * 2);
   const availH = Math.max(80, h - topPad - botPad);
   const bh = Math.max(1, b.maxY - b.minY);
+  const colV = hasBottomInset ? columnVerticalBounds(cols) : null;
   const first = cols[startIdx]!;
   const last = cols[endIdx]!;
   const leftWorld = first.x - first.width / 2;
@@ -97,14 +129,17 @@ function frameColumnSlice(
   const minReadable = narrow ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
 
   const kMaxW = clampK(Math.min(availW / spanW, 1.15));
-  const kH = clampK(Math.min(availH / bh, 1.15));
-  let k = Math.min(kMaxW, Math.max(kH, Math.min(kMaxW, minReadable)));
+  const kH = clampK(Math.min(availH / (colV ? colV.height : bh), 1.15));
+  const effectiveMin = hasBottomInset ? Math.min(minReadable, Math.max(CONTEXT_TRAY_MIN_READABLE_K, kH)) : minReadable;
+  const kUpper = hasBottomInset ? Math.min(kMaxW, Math.max(kH, effectiveMin)) : kMaxW;
+  let k = Math.min(kUpper, Math.max(kH, Math.min(kUpper, effectiveMin)));
 
   if (endIdx < cols.length - 1) {
     const nextCol = cols[endIdx + 1]!;
     const distToNext = Math.max(1, nextCol.x - nextCol.width / 2 - leftWorld);
     const kNoCropRight = (effectiveW + 2 - hPad) / distToNext;
-    if (k < kNoCropRight && kNoCropRight <= kMaxW) k = kNoCropRight;
+    if (k < kNoCropRight && kNoCropRight <= kUpper) k = kNoCropRight;
+    else if (hasBottomInset && k < kNoCropRight && kUpper > k) k = kUpper;
   }
 
   let x = effectiveW / 2 - k * ((leftWorld + rightWorld) / 2);
@@ -122,7 +157,9 @@ function frameColumnSlice(
     if (x > needLeft) x = Math.max(minXPos, needLeft);
   }
 
-  const y = bh * k <= availH ? topPad + availH / 2 - k * (b.minY + bh / 2) : topPad - k * b.minY;
+  const vertTop = colV ? colV.top : b.minY;
+  const vertH = colV ? colV.height : bh;
+  const y = vertH * k <= availH ? topPad + availH / 2 - k * (vertTop + vertH / 2) : topPad - k * vertTop;
   return { x, y, k };
 }
 
@@ -134,44 +171,51 @@ export function fitViewForBounds(
   pad = 28,
   rightInset = 0,
   guides?: readonly Guide[],
+  bottomInset = 0,
 ): View {
   if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
   const bw = Math.max(1, b.maxX - b.minX);
   const bh = Math.max(1, b.maxY - b.minY);
   const effectiveW = Math.max(240, w - rightInset);
   const usableW = Math.max(80, effectiveW - pad * 2);
-  const usableH = Math.max(80, h - pad * 2);
+  const botPad = bottomInset > 0 ? Math.max(pad, bottomInset) : pad;
+  const usableH = Math.max(80, h - pad - botPad);
+  const centerY = bottomInset > 0 ? pad + usableH / 2 : h / 2;
   const fitK = clampK(Math.min(usableW / bw, usableH / bh, 1.25));
   const minReadableK = effectiveW < 640 ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
 
   if (kind === "bands" && fitK < minReadableK) {
     const cols = sortedColumnGuides(guides);
     if (cols.length >= 2) {
-      const hPad = effectiveW < 640 ? 16 : pad;
+      const narrow = effectiveW < 640;
+      const hPad = narrow ? 16 : pad;
       const availW = Math.max(80, effectiveW - hPad * 2);
+      const sliceMinK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset);
       const firstLeft = cols[0]!.x - cols[0]!.width / 2;
       let endIdx = 0;
       for (let i = cols.length - 1; i >= 0; i--) {
         const spanW = Math.max(1, cols[i]!.x + cols[i]!.width / 2 - firstLeft);
-        if (availW / spanW >= minReadableK) {
+        if (availW / spanW >= sliceMinK) {
           endIdx = i;
           break;
         }
       }
-      return frameColumnSlice(cols, 0, endIdx, b, w, h, pad, rightInset);
+      return frameColumnSlice(cols, 0, endIdx, b, w, h, pad, rightInset, bottomInset);
     }
     if (effectiveW < 640) {
       const k = Math.min(1.15, Math.max(fitK, DESKTOP_READABLE_K));
       const x = 16 - k * b.minX;
-      const y = Math.max(16 - k * b.minY, h / 2 - k * (b.minY + bh / 2));
+      const y = Math.max(16 - k * b.minY, centerY - k * (b.minY + bh / 2));
       return { x, y, k };
     }
   }
 
   if (kind === "radial" && effectiveW < 640) {
     const mobilePad = Math.min(pad, 12);
+    const mobileBotPad = bottomInset > 0 ? Math.max(mobilePad, bottomInset) : mobilePad;
     const mobileW = Math.max(80, effectiveW - mobilePad * 2);
-    const mobileH = Math.max(80, h - mobilePad * 2);
+    const mobileH = Math.max(80, h - mobilePad - mobileBotPad);
+    const mobileCenterY = bottomInset > 0 ? mobilePad + mobileH / 2 : h / 2;
     const outerR = guides?.reduce((max, g) => (g.kind === "ring" ? Math.max(max, g.r) : max), 0) ?? 0;
     const radialSpanW = outerR > 0 ? Math.min(bw, (outerR + 48) * 2) : bw;
     const radialSpanH = outerR > 0 ? Math.min(bh, (outerR + 56) * 2) : bh;
@@ -179,7 +223,7 @@ export function fitViewForBounds(
     return {
       k: radialK,
       x: effectiveW / 2 - radialK * (b.minX + bw / 2),
-      y: h / 2 - radialK * (b.minY + bh / 2),
+      y: mobileCenterY - radialK * (b.minY + bh / 2),
     };
   }
 
@@ -187,14 +231,14 @@ export function fitViewForBounds(
     const k = Math.min(1.15, Math.max(fitK, DESKTOP_READABLE_K));
     return {
       x: effectiveW / 2 - k * (b.minX + bw / 2),
-      y: h / 2 - k * (b.minY + bh / 2),
+      y: centerY - k * (b.minY + bh / 2),
       k,
     };
   }
   return {
     k: fitK,
     x: effectiveW / 2 - fitK * (b.minX + bw / 2),
-    y: h / 2 - fitK * (b.minY + bh / 2),
+    y: centerY - fitK * (b.minY + bh / 2),
   };
 }
 
@@ -241,13 +285,15 @@ export function frameBandStepView(
   dir: -1 | 1,
   pad = 28,
   rightInset = 0,
+  bottomInset = 0,
 ): View | null {
   const cols = sortedColumnGuides(guides);
   if (cols.length < 2 || w <= 0 || h <= 0) return null;
   const effectiveW = Math.max(240, w - rightInset);
-  const hPad = effectiveW < 640 ? 16 : pad;
+  const narrow = effectiveW < 640;
+  const hPad = narrow ? 16 : pad;
   const availW = Math.max(80, effectiveW - hPad * 2);
-  const minReadableK = effectiveW < 640 ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
+  const minReadableK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset);
 
   if (dir === 1) {
     const startIdx = Math.min(cols.length - 1, current.offRight === cols.length ? 0 : current.lastVisible + 1);
@@ -260,7 +306,7 @@ export function frameBandStepView(
         break;
       }
     }
-    return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset);
+    return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset);
   }
   const endIdx = Math.max(0, current.offLeft === cols.length ? cols.length - 1 : current.firstVisible - 1);
   const endRight = cols[endIdx]!.x + cols[endIdx]!.width / 2;
@@ -272,10 +318,10 @@ export function frameBandStepView(
       break;
     }
   }
-  return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset);
+  return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset);
 }
 
-export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK = 1.25, rightInset = 0): View | null {
+export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK = 1.25, rightInset = 0, bottomInset = 0): View | null {
   if (boxes.length === 0 || w <= 0 || h <= 0) return null;
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -288,14 +334,18 @@ export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK
     maxY = Math.max(maxY, b.y + b.h / 2);
   }
   const usableW = Math.max(240, w - rightInset);
+  const topPad = 32;
+  const botPad = Math.max(32, bottomInset);
+  const availH = bottomInset > 0 ? Math.max(80, h - topPad - botPad) : h - 64;
+  const centerY = bottomInset > 0 ? topPad + availH / 2 : h / 2;
   const pad = boxes.length === 1 ? 140 : 72;
   const bw = Math.max(120, maxX - minX + pad * 2);
   const bh = Math.max(100, maxY - minY + pad * 2);
-  const k = clampK(Math.min((usableW - 48) / bw, (h - 64) / bh, maxK));
+  const k = clampK(Math.min((usableW - 48) / bw, availH / bh, maxK));
   return {
     k,
     x: usableW / 2 - k * ((minX + maxX) / 2),
-    y: h / 2 - k * ((minY + maxY) / 2),
+    y: centerY - k * ((minY + maxY) / 2),
   };
 }
 
@@ -379,15 +429,17 @@ export type InspectorCloseRefitInput = {
   readonly layout: Layout;
   readonly focusNodeIds?: readonly string[] | undefined;
   readonly pad?: number | undefined;
+  readonly bottomInset?: number | undefined;
 };
 
-function boxesFitInView(boxes: readonly Box[], view: View, w: number, h: number, margin = 20): boolean {
+function boxesFitInView(boxes: readonly Box[], view: View, w: number, h: number, margin = 20, bottomInset = 0): boolean {
+  const bottomMargin = Math.max(margin, bottomInset);
   for (const b of boxes) {
     const left = view.x + (b.x - b.w / 2) * view.k;
     const right = view.x + (b.x + b.w / 2) * view.k;
     const top = view.y + (b.y - b.h / 2) * view.k;
     const bottom = view.y + (b.y + b.h / 2) * view.k;
-    if (left < margin || right > w - margin || top < margin || bottom > h - margin) return false;
+    if (left < margin || right > w - margin || top < margin || bottom > h - bottomMargin) return false;
   }
   return true;
 }
@@ -426,6 +478,18 @@ export function floatingInspectorInset(inspectorOpen: boolean): number {
   return inspectorOpen && typeof window !== "undefined" && window.innerWidth >= DESKTOP_INSPECTOR_MIN_W && window.innerWidth < DOCKED_INSPECTOR_MIN_W ? 372 : 0;
 }
 
+/** Return the bottom clearance (px) needed when the floating ContextTray is rendered on screen. */
+export function floatingContextTrayInset(
+  hasContextTray: boolean,
+  inspectorOpen: boolean,
+  canvasWidth: number,
+  viewportWidth: number,
+): number {
+  if (!hasContextTray || canvasWidth <= 0) return 0;
+  if (inspectorOpen) return viewportWidth >= DOCKED_INSPECTOR_MIN_W ? CONTEXT_TRAY_BOTTOM_INSET : 0;
+  return canvasWidth >= CONTEXT_TRAY_MIN_CANVAS_W ? CONTEXT_TRAY_BOTTOM_INSET : 0;
+}
+
 /**
  * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
  * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
@@ -436,15 +500,16 @@ export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View |
   if (!input.wasInspectorOpen || input.inspectorOpen) return null;
   if (input.viewportWidth < DESKTOP_INSPECTOR_MIN_W) return null;
   if (input.canvasWidth <= 0 || input.canvasHeight <= 0) return null;
-  const full = fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides);
+  const bottomInset = input.bottomInset ?? 0;
+  const full = fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides, bottomInset);
   if (!input.focusNodeIds || input.focusNodeIds.length === 0) return full;
   const focusBoxes: Box[] = [];
   for (const id of input.focusNodeIds) {
     const box = input.layout.boxes.get(id);
     if (box) focusBoxes.push(box);
   }
-  if (focusBoxes.length === 0 || boxesFitInView(focusBoxes, full, input.canvasWidth, input.canvasHeight)) return full;
-  const framed = frameBoxesView(focusBoxes, input.canvasWidth, input.canvasHeight, 1.25, 0);
+  if (focusBoxes.length === 0 || boxesFitInView(focusBoxes, full, input.canvasWidth, input.canvasHeight, 20, bottomInset)) return full;
+  const framed = frameBoxesView(focusBoxes, input.canvasWidth, input.canvasHeight, 1.25, 0, bottomInset);
   if (!framed) return full;
   return input.layout.kind === "bands" ? clampOffscreenBandPeek(framed, focusBoxes, input.layout.guides, input.canvasWidth) : framed;
 }
