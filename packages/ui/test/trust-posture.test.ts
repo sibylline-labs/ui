@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  buildSeamAgentPrompt,
   evaluateTrustPosture,
   explainMeta,
   indexGraph,
+  seamCustodyReads,
   SeamInspectorView,
   TrustPostureBadge,
   type LabEdge,
@@ -369,5 +371,149 @@ describe("graph-lab TrustPostureBadge", () => {
       expect(sectionText).toContain(posture.summary);
       expect(sectionHtml.includes('data-slot="open-because-badge"')).toBe(edgeId === "e-anchored-with-open");
     }
+  });
+});
+
+function buildCustodyGraph(): ReturnType<typeof indexGraph> {
+  const nodes: readonly LabNode[] = [
+    mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest", { owner: "platform" }),
+    mkNode("srn:svc:auth-broker", "svc", "auth-broker", { owner: "identity" }),
+    mkNode("srn:svc:checkout-api", "svc", "checkout-api", { owner: "commerce" }),
+    mkNode("srn:door:webhook-ingest/billing", "door", "billing-hook", { owner: "webhook-ingest", exposure: "webhook" }),
+    mkNode("srn:door:webhook-ingest/direct", "door", "direct-hook", { owner: "webhook-ingest", exposure: "webhook" }),
+    mkNode("srn:door:checkout-api/orders", "door", "checkout-api/orders", { owner: "checkout-api", exposure: "binding" }),
+    mkNode("srn:secret:WEBHOOK_HMAC_KEY", "secret", "WEBHOOK_HMAC_KEY", { owner: "platform" }),
+    mkNode("srn:secret:JWT_SIGNING_PRIVATE_KEY", "secret", "JWT_SIGNING_PRIVATE_KEY", { owner: "identity" }),
+    mkNode("srn:res:queue/events", "res", "queue/events", { owner: "platform" }),
+    mkNode("srn:res:ledger-postgres", "res", "ledger-postgres", { owner: "finance" }),
+    mkNode("srn:config:APP_ORIGIN", "config", "APP_ORIGIN", { owner: "commerce" }),
+    mkNode("srn:config:SHARED_CONFIG", "config", "SHARED_CONFIG", { owner: "platform" }),
+    mkNode("srn:config:DOOR_ONLY_CONFIG", "config", "DOOR_ONLY_CONFIG", { owner: "platform" }),
+  ];
+
+  const edges: readonly LabEdge[] = [
+    // Service and direct door reads.
+    mkEdge("r-ing-hmac", "srn:svc:webhook-ingest", "srn:secret:WEBHOOK_HMAC_KEY", { type: "reads" }),
+    mkEdge("r-ing-queue", "srn:svc:webhook-ingest", "srn:res:queue/events", { type: "reads" }),
+    mkEdge("r-ing-shared", "srn:svc:webhook-ingest", "srn:config:SHARED_CONFIG", { type: "reads" }),
+    mkEdge("r-auth-jwt", "srn:svc:auth-broker", "srn:secret:JWT_SIGNING_PRIVATE_KEY", { type: "reads" }),
+    mkEdge("r-auth-origin", "srn:svc:auth-broker", "srn:config:APP_ORIGIN", { type: "reads" }),
+    mkEdge("r-auth-shared", "srn:svc:auth-broker", "srn:config:SHARED_CONFIG", { type: "reads" }),
+    mkEdge("r-checkout-db", "srn:svc:checkout-api", "srn:res:ledger-postgres", { type: "reads" }),
+    mkEdge("r-checkout-shared", "srn:svc:checkout-api", "srn:config:SHARED_CONFIG", { type: "reads" }),
+    mkEdge("r-direct-door-only", "srn:door:webhook-ingest/direct", "srn:config:DOOR_ONLY_CONFIG", { type: "reads" }),
+    mkEdge("r-direct-door-queue", "srn:door:webhook-ingest/direct", "srn:res:queue/events", { type: "reads" }),
+
+    // Seams covering door->owner, direct-door->owner, owner->door, cross-service door->svc, svc->door, and door->door.
+    mkEdge("e-bill-ing", "srn:door:webhook-ingest/billing", "srn:svc:webhook-ingest"),
+    mkEdge("e-direct-ing", "srn:door:webhook-ingest/direct", "srn:svc:webhook-ingest"),
+    mkEdge("e-ing-bill", "srn:svc:webhook-ingest", "srn:door:webhook-ingest/billing"),
+    mkEdge("e-bill-checkout", "srn:door:webhook-ingest/billing", "srn:svc:checkout-api"),
+    mkEdge("e-auth-orders", "srn:svc:auth-broker", "srn:door:checkout-api/orders", { via: "service-binding" }),
+    mkEdge("e-bill-orders", "srn:door:webhook-ingest/billing", "srn:door:checkout-api/orders"),
+  ];
+
+  return indexGraph({
+    generatedAt: "2027-01-02T00:00:00Z",
+    nodes,
+    edges,
+    transitions: [],
+    anchorObservations: [],
+    serviceEnvs: {},
+    drift: [],
+    unplacedDrift: 0,
+    sources: [],
+  });
+}
+
+describe("graph-lab seamCustodyReads", () => {
+
+  // admits: algorithmic: multi-branch endpoint ownership and direction attribution across door->owner, owner->door, direct door reads, cross-service door->svc, svc->door, door->door, and reads seams cannot be proven by types or lint alone.
+  test("seamCustodyReads skips door owner expansion when opposite endpoint is the owning service while preserving cross-service and direct door reads", () => {
+    const idx = buildCustodyGraph();
+    const summaryOf = (edgeId: string) => {
+      const edge = idx.edges.get(edgeId);
+      if (!edge) throw new Error(`Missing edge ${edgeId}`);
+      return seamCustodyReads(edge, idx).map((r) => ({
+        name: r.node.name,
+        side: r.side,
+        isEstateHeldSecret: r.isEstateHeldSecret,
+      }));
+    };
+
+    // door -> owning-service badges owning service's reads as callee, never both.
+    expect(summaryOf("e-bill-ing")).toEqual([
+      { name: "WEBHOOK_HMAC_KEY", side: "callee", isEstateHeldSecret: true },
+      { name: "queue/events", side: "callee", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "callee", isEstateHeldSecret: false },
+    ]);
+
+    // Direct reads authored on the door itself remain attributed to caller (or both if both directly read the same target).
+    expect(summaryOf("e-direct-ing")).toEqual([
+      { name: "WEBHOOK_HMAC_KEY", side: "callee", isEstateHeldSecret: true },
+      { name: "DOOR_ONLY_CONFIG", side: "caller", isEstateHeldSecret: false },
+      { name: "queue/events", side: "both", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "callee", isEstateHeldSecret: false },
+    ]);
+
+    // Symmetric owning-service -> door badges owning service's reads as caller, never both.
+    expect(summaryOf("e-ing-bill")).toEqual([
+      { name: "WEBHOOK_HMAC_KEY", side: "caller", isEstateHeldSecret: true },
+      { name: "queue/events", side: "caller", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "caller", isEstateHeldSecret: false },
+    ]);
+
+    // Cross-service doorA -> svcB keeps owner(doorA) reads as caller, svcB reads as callee, shared reads as both.
+    expect(summaryOf("e-bill-checkout")).toEqual([
+      { name: "WEBHOOK_HMAC_KEY", side: "caller", isEstateHeldSecret: true },
+      { name: "ledger-postgres", side: "callee", isEstateHeldSecret: false },
+      { name: "queue/events", side: "caller", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "both", isEstateHeldSecret: false },
+    ]);
+
+    // Cross-service svcA -> doorB keeps svcA reads as caller, owner(doorB) reads as callee, shared reads as both.
+    expect(summaryOf("e-auth-orders")).toEqual([
+      { name: "JWT_SIGNING_PRIVATE_KEY", side: "caller", isEstateHeldSecret: true },
+      { name: "APP_ORIGIN", side: "caller", isEstateHeldSecret: false },
+      { name: "ledger-postgres", side: "callee", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "both", isEstateHeldSecret: false },
+    ]);
+
+    // Cross-service doorA -> doorB keeps both doors' owners attributed to their respective sides.
+    expect(summaryOf("e-bill-orders")).toEqual([
+      { name: "WEBHOOK_HMAC_KEY", side: "caller", isEstateHeldSecret: true },
+      { name: "ledger-postgres", side: "callee", isEstateHeldSecret: false },
+      { name: "queue/events", side: "caller", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "both", isEstateHeldSecret: false },
+    ]);
+
+    // Direct reads edge retains caller attribution.
+    expect(summaryOf("r-ing-hmac")).toEqual([
+      { name: "WEBHOOK_HMAC_KEY", side: "caller", isEstateHeldSecret: true },
+      { name: "queue/events", side: "caller", isEstateHeldSecret: false },
+      { name: "SHARED_CONFIG", side: "caller", isEstateHeldSecret: false },
+    ]);
+  });
+
+  // admits: integration: exercises real indexGraph -> seamCustodyReads -> buildSeamAgentPrompt YAML serialization across door-to-owner and cross-service seams (not covered by DOM browser tests).
+  test("buildSeamAgentPrompt annotates door-to-owner custody reads as callee and preserves cross-service caller/callee annotations", () => {
+    const idx = buildCustodyGraph();
+    const doorToOwnerPrompt = buildSeamAgentPrompt({
+      edge: idx.edges.get("e-bill-ing")!,
+      idx,
+      githubOwner: null,
+    }).text;
+    expect(doorToOwnerPrompt).toContain('- "srn:secret:WEBHOOK_HMAC_KEY" # callee, estate-held-secret');
+    expect(doorToOwnerPrompt).toContain('- "srn:res:queue/events" # callee');
+    expect(doorToOwnerPrompt).not.toContain("# both");
+
+    const crossServicePrompt = buildSeamAgentPrompt({
+      edge: idx.edges.get("e-auth-orders")!,
+      idx,
+      githubOwner: null,
+    }).text;
+    expect(crossServicePrompt).toContain('- "srn:secret:JWT_SIGNING_PRIVATE_KEY" # caller, estate-held-secret');
+    expect(crossServicePrompt).toContain('- "srn:res:ledger-postgres" # callee');
+    expect(crossServicePrompt).toContain('- "srn:config:SHARED_CONFIG" # both');
   });
 });
