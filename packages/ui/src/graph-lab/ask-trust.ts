@@ -7,6 +7,7 @@ import { declarationsOf, pragmaGap } from "./seam-inspector.ts";
 import { list, nameOf, ownedName, plural } from "./text.ts";
 import {
   auditAnchorBlastRadius,
+  blastRadiusNodeCount,
   evaluateTrustPosture,
   findDerivedParamIssues,
   findOrphanedMintedStates,
@@ -133,7 +134,7 @@ export function secretsLens(ctx: AskContext): Section[] {
         text: s.name,
         detail: `${custodianNames.length > 0 ? `held by ${list(custodianNames, 3)}` : "no reads custodian"} · reaches ${list(reachedNames, 3) || "nothing downstream"}${selfForge ? " · self-forgeable branch" : ""}`,
         tone: selfForge ? "risk" : shared ? "warn" : "neutral",
-        figure: selfForge ? "forges" : `${blast.allNodeIds.length - 1} in blast`,
+        figure: selfForge ? "forges" : `${blastRadiusNodeCount(blast)} in blast`,
         nodes: blast.allNodeIds,
         edges: blast.allEdgeIds,
         select: s.id,
