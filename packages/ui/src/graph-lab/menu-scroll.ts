@@ -1,6 +1,6 @@
 /**
  * Pure scroll-partition and affordance-copy helpers shared by bounded Graph Lab scroll surfaces
- * (vertical dropdown menus and horizontal filter strips).
+ * (vertical panels, dropdown menus, and horizontal filter strips).
  *
  * Computes whether a bounded scrollable container overflows, which edge fades apply, how many items
  * sit off-screen on each side of the readable viewport, and concise single-line footer copy that
@@ -13,6 +13,43 @@ const MIN_READABLE_PX = 12;
 const MIN_HORIZONTAL_READABLE_PX = 24;
 const MIN_STRIP_STEP_PX = 120;
 const STRIP_STEP_RATIO = 0.72;
+
+export type VerticalScrollMetrics = {
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+  readonly scrollHeight: number;
+};
+
+export type VerticalScrollState = {
+  readonly overflows: boolean;
+  readonly canScrollUp: boolean;
+  readonly canScrollDown: boolean;
+};
+
+export const EMPTY_VERTICAL_SCROLL_STATE: VerticalScrollState = {
+  overflows: false,
+  canScrollUp: false,
+  canScrollDown: false,
+};
+
+export function computeVerticalScrollState(metrics: VerticalScrollMetrics): VerticalScrollState {
+  const overflows = metrics.clientHeight > 0 && metrics.scrollHeight > metrics.clientHeight + SCROLL_EPS;
+  const canScrollUp = overflows && metrics.scrollTop > SCROLL_EPS;
+  const canScrollDown = overflows && metrics.scrollTop + metrics.clientHeight < metrics.scrollHeight - SCROLL_EPS;
+  return { overflows, canScrollUp, canScrollDown };
+}
+
+export function sameVerticalScrollState(a: VerticalScrollState, b: VerticalScrollState): boolean {
+  return a.overflows === b.overflows && a.canScrollUp === b.canScrollUp && a.canScrollDown === b.canScrollDown;
+}
+
+export function measureVerticalScrollContainer(el: HTMLElement): VerticalScrollState {
+  return computeVerticalScrollState({
+    scrollTop: el.scrollTop,
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+  });
+}
 
 export type MenuItemMetric = {
   readonly top: number;
@@ -55,9 +92,7 @@ export const EMPTY_MENU_SCROLL_STATE: MenuScrollState = {
 
 export function computeMenuScrollState(metrics: MenuScrollMetrics): MenuScrollState {
   const total = metrics.items.length;
-  const overflows = metrics.clientHeight > 0 && metrics.scrollHeight > metrics.clientHeight + SCROLL_EPS;
-  const canScrollUp = overflows && metrics.scrollTop > SCROLL_EPS;
-  const canScrollDown = overflows && metrics.scrollTop + metrics.clientHeight < metrics.scrollHeight - SCROLL_EPS;
+  const { overflows, canScrollUp, canScrollDown } = computeVerticalScrollState(metrics);
 
   if (total === 0) {
     return {
