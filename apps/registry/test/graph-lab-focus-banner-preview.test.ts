@@ -343,7 +343,7 @@ describe.skipIf(browser === undefined)("GraphLab FocusBanner hover and focus pre
     expect(await axeDefects(page)).toEqual([]);
     await close(page);
 
-    // 10. Laptop 1024x768 keeps preview FocusBanner cleanly contained without overlap or a11y defects.
+    // 10. Laptop 1024x768 keeps preview FocusBanner cleanly contained and clears hover preview on row leave & scroll.
     const laptop = await open(LAPTOP, true);
     const laptopAsk = laptop.getByRole("complementary", { name: "Ask the graph" });
     await laptopAsk.waitFor({ state: "visible" });
@@ -359,6 +359,31 @@ describe.skipIf(browser === undefined)("GraphLab FocusBanner hover and focus pre
     expect(laptopPreview?.label).toBe("Doors");
     expect(laptopPreview?.modeText).toBe("Preview");
     expect(laptopPreview!.width).toBeLessThanOrEqual(448.5);
+    expect(await checkPage(laptop, CORNERS)).toEqual([]);
+    expect(await axeDefects(laptop)).toEqual([]);
+
+    // Moving the pointer off the hovered row onto a section heading restores the pinned banner.
+    await laptopAsk.getByRole("heading", { name: "What's here" }).hover();
+    await settle(laptop);
+    const restoredOnHeading = await readBanner(laptop);
+    expect(restoredOnHeading?.state).toBe("pinned");
+    expect(restoredOnHeading?.label).toBe("Services");
+    expect(restoredOnHeading?.modeText).toBeNull();
+
+    // Hovering Secrets and then scrolling AskPanel down past Secrets clears the preview back to pinned Services.
+    await laptopAsk.getByRole("button", { name: /^Secrets/ }).first().hover();
+    await settle(laptop);
+    expect((await readBanner(laptop))?.state).toBe("preview");
+    expect((await readBanner(laptop))?.label).toBe("Secrets");
+
+    await laptopAsk.locator("[data-slot=ask-list]").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await settle(laptop);
+    const restoredOnScroll = await readBanner(laptop);
+    expect(restoredOnScroll?.state).toBe("pinned");
+    expect(restoredOnScroll?.label).toBe("Services");
+    expect(restoredOnScroll?.modeText).toBeNull();
     expect(await checkPage(laptop, CORNERS)).toEqual([]);
     expect(await axeDefects(laptop)).toEqual([]);
     await close(laptop);

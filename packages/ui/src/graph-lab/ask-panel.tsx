@@ -172,7 +172,28 @@ export function AskPanel(props: AskPanelProps) {
         )}
       </div>
 
-      <div key={props.question} data-slot="ask-list" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3" onMouseLeave={() => props.onHover(null)}>
+      <div
+        key={props.question}
+        data-slot="ask-list"
+        className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3"
+        onMouseLeave={() => props.onHover(null)}
+        onScroll={(event) => {
+          const listEl = event.currentTarget;
+          const active = typeof document !== "undefined" ? document.activeElement : null;
+          const focusedRowEl = active instanceof Element && listEl.contains(active) ? active.closest<HTMLElement>("[data-slot=ask-row]") : null;
+          if (focusedRowEl) {
+            const listRect = listEl.getBoundingClientRect();
+            const rowRect = focusedRowEl.getBoundingClientRect();
+            if (rowRect.bottom > listRect.top && rowRect.top < listRect.bottom) {
+              const focusedId = focusedRowEl.dataset["rowId"];
+              const focusedRow = focusedId ? (props.sections.flatMap((s) => s.rows).find((r) => r.id === focusedId) ?? null) : null;
+              props.onHover(focusedRow);
+              return;
+            }
+          }
+          props.onHover(null);
+        }}
+      >
         {props.sections.map((s) => {
           const sectionKey = s.heading ?? s.rows[0]?.id ?? s.note ?? "section";
           const note = resolveSectionNote(s, canHoverPreview);
@@ -237,7 +258,13 @@ function RowItem({
     <li className="relative">
       <div
         data-slot="ask-row"
+        data-row-id={row.id}
         onMouseEnter={() => onHover(row)}
+        onMouseLeave={(event) => {
+          if (typeof document === "undefined" || !(document.activeElement instanceof Node && event.currentTarget.contains(document.activeElement))) {
+            onHover(null);
+          }
+        }}
         onFocus={() => onHover(row)}
         onBlur={(event) => {
           if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
