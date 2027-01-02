@@ -185,12 +185,12 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel lens dropdown scroll a
     expect(await checkPage(page, CORNERS)).toEqual([]);
     expect(await axeDefects(page)).toEqual([]);
 
-    // 5. Return to top and verify keyboard Tab scrolls a below-the-fold lens into view inside the scroll viewport
-    //    while synchronizing top/bottom fades and footer state synchronously.
+    // 5. Return to top and verify keyboard Tab scrolls down through below-the-fold lenses while keeping
+    //    the focus ring inside the scroll viewport and updating fades/footer synchronously all the way to Drift.
     await scrollMenuTo(list, 0);
     await settle(page);
     await nav.getByRole("button").first().focus();
-    for (let step = 0; step < 6; step += 1) {
+    for (let step = 0; step < 11; step += 1) {
       await page.keyboard.press("Tab");
       await settle(page);
     }
@@ -207,21 +207,17 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel lens dropdown scroll a
       };
     });
     expect(focusedClearance).not.toBeNull();
-    expect(focusedClearance!.scrollTop).toBeGreaterThan(0);
+    expect(focusedClearance!.label).toContain("Drift");
+    expect(focusedClearance!.scrollTop).toBeGreaterThan(200);
     expect(focusedClearance!.insideTop).toBe(true);
     expect(focusedClearance!.insideBottom).toBe(true);
     const afterTab = await readDropdownAffordance(nav);
     expect(afterTab.hasFadeTop).toBe(true);
-    expect(afterTab.hasFadeBottom).toBe(true);
-    expect(afterTab.hintText).toMatch(/^Scroll · [1-6] more lens(es)? [2-9]\u2013\d+ of 12$/);
+    expect(afterTab.hasFadeBottom).toBe(false);
+    expect(afterTab.hintText).toMatch(/^Scroll up · \d+ lens(es)? \d+\u201312 of 12$/);
 
-    // 6. Select a below-the-fold lens (Drift) and verify the dropdown closes and switches the active lens.
-    await page.evaluate(() => {
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    });
-    await scrollMenuTo(list, 10_000);
-    await settle(page);
-    await nav.getByRole("button", { name: /Drift/ }).click();
+    // 6. Select the keyboard-focused below-the-fold lens (Drift) via Enter and verify the dropdown closes.
+    await page.keyboard.press("Enter");
     await settle(page);
     await nav.waitFor({ state: "hidden" });
     expect(await trigger.innerText()).toContain("Ask · Drift (12 lenses)");

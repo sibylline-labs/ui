@@ -216,7 +216,7 @@ export function AskLensMenu({
                 }}
                 aria-pressed={question === q.id}
                 className={cn(
-                  "flex w-full cursor-pointer items-baseline justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui transition-colors duration-150",
+                  "flex w-full cursor-pointer items-baseline justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-ui transition-colors duration-150",
                   question === q.id ? "bg-ink/6 font-medium text-ink" : "text-ink-2 hover:bg-ink/4 hover:text-ink",
                   !q.available && question !== q.id && "text-ink-3",
                 )}
@@ -233,14 +233,14 @@ export function AskLensMenu({
           <div
             aria-hidden="true"
             data-slot="ask-menu-fade-top"
-            className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-linear-to-b from-panel via-panel/55 to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-linear-to-b from-panel via-panel/75 to-transparent"
           />
         )}
         {scrollState.canScrollDown && (
           <div
             aria-hidden="true"
             data-slot="ask-menu-fade-bottom"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-panel via-panel/55 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-panel via-panel/70 to-transparent"
           />
         )}
       </div>
