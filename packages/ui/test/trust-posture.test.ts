@@ -5,6 +5,7 @@ import {
   evaluateTrustPosture,
   explainMeta,
   indexGraph,
+  SeamInspectorView,
   TrustPostureBadge,
   type LabEdge,
   type LabGraph,
@@ -12,6 +13,8 @@ import {
   type TrustPostureResult,
   type TrustPostureStatus,
 } from "../src/graph-lab/index.ts";
+import { shouldShowPostureSummary } from "../src/graph-lab/seam-inspector-view.tsx";
+import { resolveEffectiveOpen } from "../src/graph-lab/trust.ts";
 import { trustPostureDisplay, type TrustPostureTone } from "../src/graph-lab/trust-posture.tsx";
 import { shouldHandleGraphLabKey } from "../src/graph-lab/use-graph-lab.ts";
 
@@ -231,5 +234,140 @@ describe("graph-lab TrustPostureBadge", () => {
     expect(
       shouldHandleGraphLabKey({ ...base, target: { tagName: "DIV", getAttribute: (name) => (name === "role" ? "combobox" : null) } }, false),
     ).toBe(false);
+  });
+
+  // admits: algorithmic: multi-branch precedence between seam.open and door fromNode.open with whitespace trimming plus 6-status visibility gating cannot be proven by types or lint alone.
+  test("resolveEffectiveOpen and shouldShowPostureSummary enforce trimmed seam-over-door precedence and suppress posture.summary only for open-justified seams with effectiveOpen", () => {
+    const doorWithOpen = mkNode("srn:door:edge/public", "door", "edge/public", {
+      exposure: "public",
+      open: { because: "  Public storefront ingress  " },
+    });
+    const doorBlankOpen = mkNode("srn:door:edge/blank", "door", "edge/blank", {
+      exposure: "public",
+      open: { because: "   " },
+    });
+    const svcWithOpen = mkNode("srn:svc:edge", "svc", "edge", {
+      open: { because: "Non-door open should not inherit" },
+    });
+
+    // Seam-level non-empty open overrides door-level open and trims outer whitespace.
+    expect(resolveEffectiveOpen({ open: { because: "  Seam override  " } }, doorWithOpen)).toEqual({ because: "Seam override" });
+    // Absent or whitespace-only seam.open falls back to door fromNode.open.
+    expect(resolveEffectiveOpen({}, doorWithOpen)).toEqual({ because: "Public storefront ingress" });
+    expect(resolveEffectiveOpen({ open: { because: "   \t " } }, doorWithOpen)).toEqual({ because: "Public storefront ingress" });
+    // Both blank or non-door source resolves to undefined.
+    expect(resolveEffectiveOpen({ open: { because: "   " } }, doorBlankOpen)).toBeUndefined();
+    expect(resolveEffectiveOpen({}, svcWithOpen)).toBeUndefined();
+
+    // Only open-justified paired with a resolved effectiveOpen omits posture.summary.
+    for (const { status, posture } of buildAllPostureCases()) {
+      const openReason = { because: "Public health endpoint" };
+      expect(shouldShowPostureSummary(posture, openReason)).toBe(status !== "open-justified");
+      expect(shouldShowPostureSummary(posture, undefined)).toBe(true);
+    }
+  });
+
+  // admits: integration: evaluates real edges through evaluateTrustPosture -> SeamInspectorView -> TrustPostureBadge + OpenBecauseBadge and verifies non-duplicated DOM text across all 6 posture statuses, door-inherited vs seam-level open, whitespace-open fallback, and anchored-with-open.
+  test("SeamInspectorView renders open.because once via OpenBecauseBadge for open-justified seams while preserving posture.summary for non-open-justified postures", () => {
+    const nodes: readonly LabNode[] = [
+      mkNode("srn:svc:caller", "svc", "caller"),
+      mkNode("srn:svc:callee", "svc", "callee"),
+      mkNode("srn:door:caller/public", "door", "caller/public", {
+        exposure: "public",
+        open: { because: "Public browser storefront ingress" },
+      }),
+      mkNode("srn:secret:vendor/EXT_SIGNING_KEY", "secret", "EXT_SIGNING_KEY"),
+      mkNode("srn:secret:core/ESTATE_SECRET", "secret", "ESTATE_SECRET"),
+      mkNode("srn:res:vendor/jwks-unprobed", "res", "jwks-unprobed"),
+      mkNode("srn:res:vendor/jwks-unobserved", "res", "jwks-unobserved", { probe: "jwks", observed: false }),
+      mkNode("srn:obj:core/Order", "obj", "Order", {
+        states: { verified: { kind: "minted", independent: true } },
+      }),
+    ];
+
+    const edges: readonly LabEdge[] = [
+      mkEdge("e-reads-secret", "srn:svc:caller", "srn:secret:core/ESTATE_SECRET", { type: "reads" }),
+      mkEdge("e-open-door", "srn:door:caller/public", "srn:svc:callee"),
+      mkEdge("e-open-seam", "srn:svc:caller", "srn:svc:callee", { open: { because: "Direct seam justification" } }),
+      mkEdge("e-open-blank-seam", "srn:door:caller/public", "srn:svc:callee", { open: { because: "   " } }),
+      mkEdge("e-blank-only", "srn:svc:caller", "srn:svc:callee", { open: { because: "   " } }),
+      mkEdge("e-anchored", "srn:svc:caller", "srn:svc:callee", {
+        trustAnchors: { srn: "srn:secret:vendor/EXT_SIGNING_KEY" },
+      }),
+      mkEdge("e-anchored-with-open", "srn:door:caller/public", "srn:svc:callee", {
+        trustAnchors: { srn: "srn:secret:vendor/EXT_SIGNING_KEY" },
+      }),
+      mkEdge("e-unanchored", "srn:svc:caller", "srn:svc:callee"),
+      mkEdge("e-unprobed", "srn:svc:caller", "srn:svc:callee", {
+        trustAnchors: { srn: "srn:res:vendor/jwks-unprobed" },
+      }),
+      mkEdge("e-unobserved", "srn:svc:caller", "srn:svc:callee", {
+        trustAnchors: { srn: "srn:res:vendor/jwks-unobserved" },
+      }),
+      mkEdge("e-self-forgeable", "srn:svc:caller", "srn:svc:callee", {
+        out: ["srn:obj:core/Order#verified"],
+        trustAnchors: { srn: "srn:secret:core/ESTATE_SECRET" },
+      }),
+    ];
+
+    const idx = indexGraph({
+      generatedAt: "2027-01-02T00:00:00Z",
+      nodes,
+      edges,
+      transitions: [],
+      anchorObservations: [],
+      serviceEnvs: {},
+      drift: [],
+      unplacedDrift: 0,
+      sources: [],
+    });
+
+    const renderTrustSection = (edgeId: string) => {
+      const seam = idx.edges.get(edgeId);
+      if (!seam) throw new Error(`Missing edge ${edgeId}`);
+      const posture = evaluateTrustPosture(seam, idx);
+      const html = renderToStaticMarkup(
+        createElement(SeamInspectorView, {
+          idx,
+          seam,
+          githubOwner: null,
+          onSelect: () => {},
+          onFocusNodes: () => {},
+          onRoot: () => {},
+        }),
+      );
+      const sectionMatch = html.match(/<section><h3[^>]*>Trust posture &amp; anchors<\/h3>([\s\S]*?)<\/section>/);
+      expect(sectionMatch).not.toBeNull();
+      const sectionHtml = sectionMatch?.[1] ?? "";
+      return { posture, sectionHtml, sectionText: stripTags(sectionHtml) };
+    };
+
+    // Door-inherited, seam-level, and whitespace-seam-fallback open-justified seams render OpenBecauseBadge once with no duplicate summary paragraph.
+    for (const [edgeId, reason] of [
+      ["e-open-door", "Public browser storefront ingress"],
+      ["e-open-seam", "Direct seam justification"],
+      ["e-open-blank-seam", "Public browser storefront ingress"],
+    ] as const) {
+      const { posture, sectionHtml, sectionText } = renderTrustSection(edgeId);
+      expect(posture.status).toBe("open-justified");
+      expect(sectionHtml).toContain('data-slot="open-because-badge"');
+      expect(sectionHtml).not.toContain(`Open by design: ${reason}`);
+      expect(sectionText.match(/Open by design/g)?.length ?? 0).toBe(1);
+      expect(sectionText.match(new RegExp(reason, "g"))?.length ?? 0).toBe(1);
+    }
+
+    // Whitespace-only seam.open with no door fallback stays alarm-unanchored with summary visible and no blank badge.
+    const blankOnly = renderTrustSection("e-blank-only");
+    expect(blankOnly.posture.status).toBe("alarm-unanchored");
+    expect(blankOnly.sectionHtml).not.toContain('data-slot="open-because-badge"');
+    expect(blankOnly.sectionText).toContain(blankOnly.posture.summary);
+
+    // Non-open-justified postures retain posture.summary; an anchored seam on an open door keeps both its anchor summary and OpenBecauseBadge.
+    for (const edgeId of ["e-anchored", "e-anchored-with-open", "e-unanchored", "e-unprobed", "e-unobserved", "e-self-forgeable"] as const) {
+      const { posture, sectionHtml, sectionText } = renderTrustSection(edgeId);
+      expect(posture.status).not.toBe("open-justified");
+      expect(sectionText).toContain(posture.summary);
+      expect(sectionHtml.includes('data-slot="open-because-badge"')).toBe(edgeId === "e-anchored-with-open");
+    }
   });
 });

@@ -2,7 +2,7 @@
  * Pragma 2.0 pure client-safe trust-anchor SAT evaluator, secret-custody & root-of-trust blast
  * radius, object state analysis, and presentation-layer principal chip aliasing.
  */
-import type { LabEdge, LabNode, LabTrustAnchorExpr, LabTrustAnchorLeaf, NodeKind } from "./model.ts";
+import type { LabEdge, LabNode, LabOpenReason, LabTrustAnchorExpr, LabTrustAnchorLeaf, NodeKind } from "./model.ts";
 import type { GraphIndex } from "./scene.ts";
 
 export type ParsedV1Srn = {
@@ -274,6 +274,15 @@ export function postureLabel(status: TrustPostureStatus): string {
   }
 }
 
+/** Resolves the effective non-empty `open.because` justification for a seam, falling back to its source door. */
+export function resolveEffectiveOpen(edge: Pick<LabEdge, "open">, fromNode: LabNode | undefined): LabOpenReason | undefined {
+  const seamBecause = edge.open?.because.trim();
+  if (seamBecause) return { because: seamBecause };
+  const doorBecause = fromNode?.kind === "door" ? fromNode.open?.because.trim() : undefined;
+  if (doorBecause) return { because: doorBecause };
+  return undefined;
+}
+
 export function evaluateTrustPosture(edge: LabEdge, idx: GraphIndex): TrustPostureResult {
   const expr = edge.trustAnchors;
   const formula = formatTrustFormula(expr, idx);
@@ -281,7 +290,7 @@ export function evaluateTrustPosture(edge: LabEdge, idx: GraphIndex): TrustPostu
   const touchesIndependentState = [...(edge.in ?? []), ...(edge.out ?? [])].some((s) => isIndependentObjSrn(s, idx));
 
   const fromNode = idx.nodes.get(edge.from);
-  const openReason = edge.open?.because.trim() || (fromNode?.kind === "door" ? fromNode.open?.because.trim() : undefined);
+  const openReason = resolveEffectiveOpen(edge, fromNode)?.because;
 
   if (!expr || isEmptyFormula(expr)) {
     if (openReason) {
