@@ -15,12 +15,15 @@ import {
   fitFullBounds,
   fitViewForBounds,
   floatingContextTrayInset,
+  floatingFocusBannerInset,
   floatingInspectorInset,
   frameBandStepView,
   frameBoxesView,
   inspectorCloseRefitView,
   positionTooltipEl,
+  radialHeadingHitsTopInset,
   screenToWorld,
+  shiftRadialViewClearOfTopInset,
   startCameraGlide,
   stepCamera,
   type View,
@@ -43,6 +46,7 @@ type EngineSnapshot = {
   readonly highlight: Highlight;
   readonly inspectorOpen: boolean;
   readonly bottomInset: number;
+  readonly topInset: number;
   readonly cut: ReadonlySet<string> | null;
   readonly lost: ReadonlySet<string> | null;
   readonly selected: string | null;
@@ -70,6 +74,7 @@ type EngineRuntime = {
   pendingAutoFit: { readonly untilMs: number; readonly w: number; readonly h: number; readonly explicit: boolean } | null;
   userMoved: boolean;
   lastBottomInset: number;
+  lastTopInset: number;
 };
 
 function createRuntime(): EngineRuntime {
@@ -93,12 +98,17 @@ function createRuntime(): EngineRuntime {
     pendingAutoFit: null,
     userMoved: false,
     lastBottomInset: 0,
+    lastTopInset: 0,
   };
 }
 
 function resolveBottomInset(hasContextTray: boolean | undefined, inspectorOpen: boolean, canvasWidth: number): number {
   const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
   return floatingContextTrayInset(Boolean(hasContextTray), inspectorOpen, canvasWidth, viewportW);
+}
+
+function resolveTopInset(hasFocusBanner: boolean, canvasHeight: number): number {
+  return floatingFocusBannerInset(hasFocusBanner, canvasHeight);
 }
 
 function sameBandWindow(a: BandWindow | null, b: BandWindow | null): boolean {
@@ -217,6 +227,7 @@ function paintFrameTick(
     pulsePhase: (nowMs % 1500) / 1500,
     pulseActive,
     bottomInset: snap.bottomInset,
+    topInset: snap.topInset,
   });
 
   if (zoomEl) zoomEl.textContent = `${Math.round(rt.cam.view.k * 100)}%`;
@@ -290,17 +301,22 @@ export function frameFocusedTarget(
   viewportW: number,
   inset: number,
   bottomInset = 0,
+  topInset = 0,
 ): View | null {
   const boxes = focusBoxesFor(layout, nodeIds);
   if (boxes.length === 0 || canvasW <= 0 || canvasH <= 0) return null;
-  const framed = frameBoxesView(boxes, canvasW, canvasH, 1.25, inset, bottomInset);
+  const framed = frameBoxesView(boxes, canvasW, canvasH, 1.25, inset, bottomInset, topInset);
   if (!framed) return null;
+  if (layout.kind === "radial" && topInset > 0 && radialHeadingHitsTopInset(framed, layout.guides, canvasW, inset, topInset)) {
+    const shifted = shiftRadialViewClearOfTopInset(framed, boxes, layout.guides, canvasW, inset, topInset);
+    return shifted ?? fitViewForBounds(layout.bounds, canvasW, canvasH, "radial", 28, inset, layout.guides, bottomInset, topInset);
+  }
   if (viewportW >= 1024 || layout.kind !== "bands" || framed.k >= 0.55) return framed;
   const primary = boxes[0]!;
   const readableK = 0.58;
   const spanWorld = (canvasW - 32) / readableK;
   const near = boxes.filter((b) => Math.abs(b.x - primary.x) <= spanWorld * 0.85);
-  const nearFramed = frameBoxesView(near.length > 0 ? near : [primary], canvasW, canvasH, 0.72, 0, bottomInset);
+  const nearFramed = frameBoxesView(near.length > 0 ? near : [primary], canvasW, canvasH, 0.72, 0, bottomInset, topInset);
   if (nearFramed && nearFramed.k >= 0.52) return nearFramed;
   const group = near.length > 0 ? near : [primary];
   const minY = Math.min(...group.map((b) => b.y - b.h / 2));
@@ -309,7 +325,7 @@ export function frameFocusedTarget(
   const maxRight = Math.max(...group.map((b) => b.x + b.w / 2));
   const minLeft = Math.min(...group.map((b) => b.x - b.w / 2));
   const primaryRight = primary.x + primary.w / 2;
-  const usableH = Math.max(48, canvasH - bottomInset);
+  const usableH = Math.max(48, canvasH - topInset - bottomInset);
   // Pull left-hand adjacent callers into view by anchoring the rightmost focused box near the right margin
   // when adjacent callers sit to the left of primary; otherwise center on the horizontal bounds.
   const x =
@@ -319,7 +335,7 @@ export function frameFocusedTarget(
   return {
     k: readableK,
     x,
-    y: usableH / 2 - midY * readableK,
+    y: topInset + usableH / 2 - midY * readableK,
   };
 }
 
@@ -412,6 +428,7 @@ function useCanvasLifecycle(
     prevInspectorOpenRef.current = input.inspectorOpen;
     const inspectorClosed = wasInspectorOpen && !input.inspectorOpen;
     if (inspectorClosed) recentFocusRef.current = null;
+    const hasFocusBanner = Boolean(input.focusBanner);
     const hasFocus = Boolean(input.focusBanner && input.focusBanner.nodeIds.length > 0);
     const wasFocused = prevHasFocusRef.current;
     prevHasFocusRef.current = hasFocus;
@@ -421,15 +438,16 @@ function useCanvasLifecycle(
     const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
     const focusNodeIds = input.focusBanner?.nodeIds;
     const bottomInset = floatingContextTrayInset(Boolean(input.hasContextTray), input.inspectorOpen, w, viewportW);
+    const topInset = resolveTopInset(hasFocusBanner, h);
 
-    const resolveAutoFitTarget = (cw: number, ch: number, rightInset: number, bInset: number, isExplicit: boolean): View => {
+    const resolveAutoFitTarget = (cw: number, ch: number, rightInset: number, bInset: number, tInset: number, isExplicit: boolean): View => {
       let target = isExplicit
-        ? fitFullBounds(input.layout.bounds, cw, ch, 28, rightInset, bInset)
-        : fitViewForBounds(input.layout.bounds, cw, ch, input.layout.kind, 28, rightInset, input.layout.guides, bInset);
+        ? fitFullBounds(input.layout.bounds, cw, ch, 28, rightInset, bInset, tInset)
+        : fitViewForBounds(input.layout.bounds, cw, ch, input.layout.kind, 28, rightInset, input.layout.guides, bInset, tInset);
       if (!isExplicit && input.layout.kind === "bands" && focusNodeIds && focusNodeIds.length > 0) {
         const focusBoxes = focusBoxesFor(input.layout, focusNodeIds);
         if (focusBoxes.length > 0 && !boxesFitHorizontally(target, focusBoxes, cw, rightInset)) {
-          target = frameFocusedTarget(input.layout, focusNodeIds, cw, ch, viewportW, rightInset, bInset) ?? target;
+          target = frameFocusedTarget(input.layout, focusNodeIds, cw, ch, viewportW, rightInset, bInset, tInset) ?? target;
         }
       }
       return target;
@@ -437,12 +455,14 @@ function useCanvasLifecycle(
 
     if (explicit || fittedKeyRef.current !== input.fitKey) {
       fittedKeyRef.current = input.fitKey;
+      recentFocusRef.current = null;
       rt.inspectorCloseRefit = null;
       rt.userMoved = false;
       rt.lastBottomInset = bottomInset;
+      rt.lastTopInset = topInset;
       prevFittedSizeRef.current = { w, h };
       const inset = floatingInspectorInset(input.inspectorOpen);
-      const target = resolveAutoFitTarget(w, h, inset, bottomInset, explicit);
+      const target = resolveAutoFitTarget(w, h, inset, bottomInset, topInset, explicit);
       rt.pendingAutoFit = { untilMs: now + 300, w, h, explicit };
       startCameraGlide(rt.cam, target, now, rt.reducedMotion || isInitial, explicit ? 260 : 340);
       scheduleFrame();
@@ -455,7 +475,7 @@ function useCanvasLifecycle(
       return;
     }
 
-    const computeCloseTarget = (cw: number, ch: number, bInset: number): View | null => {
+    const computeCloseTarget = (cw: number, ch: number, bInset: number, tInset: number): View | null => {
       if (viewportW >= 1024) {
         return inspectorCloseRefitView({
           wasInspectorOpen: true,
@@ -466,20 +486,22 @@ function useCanvasLifecycle(
           layout: input.layout,
           focusNodeIds,
           bottomInset: bInset,
+          topInset: tInset,
         });
       }
       if (focusNodeIds && focusNodeIds.length > 0) {
-        return frameFocusedTarget(input.layout, focusNodeIds, cw, ch, viewportW, 0, bInset);
+        return frameFocusedTarget(input.layout, focusNodeIds, cw, ch, viewportW, 0, bInset, tInset);
       }
-      return fitViewForBounds(input.layout.bounds, cw, ch, input.layout.kind, 28, 0, input.layout.guides, bInset);
+      return fitViewForBounds(input.layout.bounds, cw, ch, input.layout.kind, 28, 0, input.layout.guides, bInset, tInset);
     };
 
     if (inspectorClosed) {
       rt.pendingAutoFit = null;
       rt.userMoved = false;
       rt.lastBottomInset = bottomInset;
+      rt.lastTopInset = topInset;
       prevFittedSizeRef.current = { w, h };
-      const target = computeCloseTarget(w, h, bottomInset);
+      const target = computeCloseTarget(w, h, bottomInset, topInset);
       if (target) {
         rt.inspectorCloseRefit = { untilMs: now + 400, w, h };
         startCameraGlide(rt.cam, target, now, rt.reducedMotion, 280);
@@ -488,13 +510,14 @@ function useCanvasLifecycle(
       return;
     }
 
-    if (focusCleared && viewportW > 0 && viewportW < 1024) {
+    if (focusCleared && ((viewportW > 0 && viewportW < 1024) || !rt.userMoved)) {
       rt.inspectorCloseRefit = null;
       rt.pendingAutoFit = null;
       rt.userMoved = false;
       rt.lastBottomInset = bottomInset;
+      rt.lastTopInset = topInset;
       prevFittedSizeRef.current = { w, h };
-      const target = fitViewForBounds(input.layout.bounds, w, h, input.layout.kind, 28, 0, input.layout.guides, bottomInset);
+      const target = fitViewForBounds(input.layout.bounds, w, h, input.layout.kind, 28, 0, input.layout.guides, bottomInset, topInset);
       startCameraGlide(rt.cam, target, now, rt.reducedMotion, 260);
       scheduleFrame();
       return;
@@ -504,15 +527,24 @@ function useCanvasLifecycle(
     if (pending !== null) {
       if (now > pending.untilMs) {
         rt.inspectorCloseRefit = null;
-      } else if (Math.abs(size.w - pending.w) >= 0.5 || Math.abs(size.h - pending.h) >= 0.5) {
+      } else {
         const refitBottomInset = floatingContextTrayInset(Boolean(input.hasContextTray), false, size.w, viewportW);
-        const target = computeCloseTarget(size.w, size.h, refitBottomInset);
-        if (target) {
-          rt.inspectorCloseRefit = { untilMs: pending.untilMs, w: size.w, h: size.h };
-          rt.lastBottomInset = refitBottomInset;
-          prevFittedSizeRef.current = { w: size.w, h: size.h };
-          startCameraGlide(rt.cam, target, now, rt.reducedMotion, 240);
-          scheduleFrame();
+        const refitTopInset = resolveTopInset(hasFocusBanner, size.h);
+        if (
+          Math.abs(size.w - pending.w) >= 0.5 ||
+          Math.abs(size.h - pending.h) >= 0.5 ||
+          refitBottomInset !== rt.lastBottomInset ||
+          refitTopInset !== rt.lastTopInset
+        ) {
+          const target = computeCloseTarget(size.w, size.h, refitBottomInset, refitTopInset);
+          if (target) {
+            rt.inspectorCloseRefit = { untilMs: pending.untilMs, w: size.w, h: size.h };
+            rt.lastBottomInset = refitBottomInset;
+            rt.lastTopInset = refitTopInset;
+            prevFittedSizeRef.current = { w: size.w, h: size.h };
+            startCameraGlide(rt.cam, target, now, rt.reducedMotion, 240);
+            scheduleFrame();
+          }
         }
       }
       return;
@@ -522,11 +554,17 @@ function useCanvasLifecycle(
     if (pendingFit !== null) {
       if (now > pendingFit.untilMs) {
         rt.pendingAutoFit = null;
-      } else if (Math.abs(w - pendingFit.w) >= 0.5 || Math.abs(h - pendingFit.h) >= 0.5 || bottomInset !== rt.lastBottomInset) {
+      } else if (
+        Math.abs(w - pendingFit.w) >= 0.5 ||
+        Math.abs(h - pendingFit.h) >= 0.5 ||
+        bottomInset !== rt.lastBottomInset ||
+        topInset !== rt.lastTopInset
+      ) {
         rt.pendingAutoFit = { untilMs: pendingFit.untilMs, w, h, explicit: pendingFit.explicit };
         rt.lastBottomInset = bottomInset;
+        rt.lastTopInset = topInset;
         prevFittedSizeRef.current = { w, h };
-        const target = resolveAutoFitTarget(w, h, 0, bottomInset, pendingFit.explicit);
+        const target = resolveAutoFitTarget(w, h, 0, bottomInset, topInset, pendingFit.explicit);
         startCameraGlide(rt.cam, target, now, rt.reducedMotion, 240);
         scheduleFrame();
         return;
@@ -535,10 +573,12 @@ function useCanvasLifecycle(
 
     const prevFitted = prevFittedSizeRef.current;
     const resized = Math.abs(w - prevFitted.w) >= 1 || Math.abs(h - prevFitted.h) >= 1;
-    if (!rt.userMoved && (bottomInset !== rt.lastBottomInset || (bottomInset > 0 && resized))) {
+    const insetChanged = bottomInset !== rt.lastBottomInset || topInset !== rt.lastTopInset;
+    if (!rt.userMoved && (insetChanged || ((bottomInset > 0 || topInset > 0) && resized))) {
       rt.lastBottomInset = bottomInset;
+      rt.lastTopInset = topInset;
       prevFittedSizeRef.current = { w, h };
-      const target = fitViewForBounds(input.layout.bounds, w, h, input.layout.kind, 28, 0, input.layout.guides, bottomInset);
+      const target = resolveAutoFitTarget(w, h, 0, bottomInset, topInset, false);
       startCameraGlide(rt.cam, target, now, rt.reducedMotion, 240);
       scheduleFrame();
     }
@@ -552,6 +592,7 @@ function useCanvasLifecycle(
     const rt = getRt();
     const inset = floatingInspectorInset(true);
     const bottomInset = resolveBottomInset(input.hasContextTray, true, size.w);
+    const topInset = resolveTopInset(Boolean(input.focusBanner), size.h);
     const room = size.w - inset;
     if (rt.cam.view.k < 0.48) {
       const ids = new Set<string>([input.selected]);
@@ -564,7 +605,7 @@ function useCanvasLifecycle(
         const b = input.layout.boxes.get(id);
         if (b) boxes.push(b);
       }
-      const framed = frameBoxesView(boxes, size.w, size.h, 1.05, inset, bottomInset);
+      const framed = frameBoxesView(boxes, size.w, size.h, 1.05, inset, bottomInset, topInset);
       if (framed) {
         startCameraGlide(rt.cam, framed, performance.now(), rt.reducedMotion, 240);
         scheduleFrame();
@@ -578,7 +619,7 @@ function useCanvasLifecycle(
       startCameraGlide(rt.cam, { ...rt.cam.view, x: rt.cam.view.x - shift }, performance.now(), rt.reducedMotion, 240);
       scheduleFrame();
     }
-  }, [getRt, input.hasContextTray, input.inspectorOpen, input.layout, input.selected, prepared, scheduleFrame, size.h, size.w]);
+  }, [getRt, input.focusBanner, input.hasContextTray, input.inspectorOpen, input.layout, input.selected, prepared, scheduleFrame, size.h, size.w]);
 
   useEffect(() => {
     const req = input.focusRequest;
@@ -591,21 +632,24 @@ function useCanvasLifecycle(
     const isFreshResize = !isNew && prevFocus !== null && prevFocus.id === req.id && now - prevFocus.atMs < 400;
     if (!isNew && !isFreshResize) return;
     prevFocusIdRef.current = req.id;
+    const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, size.w);
+    const topInset = resolveTopInset(Boolean(input.focusBanner), size.h);
     if (isNew) {
       recentFocusRef.current = { id: req.id, atMs: now };
       const rt = getRt();
       rt.inspectorCloseRefit = null;
       rt.pendingAutoFit = null;
       rt.userMoved = true;
+      rt.lastBottomInset = bottomInset;
+      rt.lastTopInset = topInset;
     }
-    const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, size.w);
-    const target = frameFocusedTarget(input.layout, req.nodeIds, size.w, size.h, viewportW, floatingInspectorInset(input.inspectorOpen), bottomInset);
+    const target = frameFocusedTarget(input.layout, req.nodeIds, size.w, size.h, viewportW, floatingInspectorInset(input.inspectorOpen), bottomInset, topInset);
     if (target) {
       const rt = getRt();
       startCameraGlide(rt.cam, target, now, rt.reducedMotion, isFreshResize ? 200 : 320);
       scheduleFrame();
     }
-  }, [getRt, input.focusRequest, input.hasContextTray, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+  }, [getRt, input.focusBanner, input.focusRequest, input.hasContextTray, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
 }
 
 function applyTwoFingerPinch(rt: EngineRuntime, e: ReactPointerEvent<HTMLCanvasElement>, rect: DOMRect, prev: Point): void {
@@ -680,6 +724,7 @@ type PointerOpts = {
   readonly size: { readonly w: number; readonly h: number };
   readonly inspectorOpen: boolean;
   readonly hasContextTray?: boolean | undefined;
+  readonly hasFocusBanner?: boolean | undefined;
   readonly spatial: ReturnType<typeof buildSpatialIndex>;
   readonly degreeMap: { readonly inDeg: ReadonlyMap<string, number>; readonly outDeg: ReadonlyMap<string, number> };
   readonly tipElRef: React.RefObject<HTMLDivElement | null>;
@@ -736,7 +781,7 @@ function applyHoverHit(opts: PointerOpts, sx: number, sy: number): void {
 }
 
 function useCanvasPointer(opts: PointerOpts) {
-  const { layout, size, inspectorOpen, hasContextTray, spatial, getRt, scheduleFrame, setTip, setCursorMode, onSelectNode, onSelectEdge, onOpenNode } = opts;
+  const { layout, size, inspectorOpen, hasContextTray, hasFocusBanner, spatial, getRt, scheduleFrame, setTip, setCursorMode, onSelectNode, onSelectEdge, onOpenNode } = opts;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -821,7 +866,10 @@ function useCanvasPointer(opts: PointerOpts) {
     rt.pendingAutoFit = null;
     rt.userMoved = false;
     const bottomInset = resolveBottomInset(hasContextTray, inspectorOpen, size.w);
-    startCameraGlide(rt.cam, fitFullBounds(layout.bounds, size.w, size.h, 28, floatingInspectorInset(inspectorOpen), bottomInset), performance.now(), rt.reducedMotion, 280);
+    const topInset = resolveTopInset(Boolean(hasFocusBanner), size.h);
+    rt.lastBottomInset = bottomInset;
+    rt.lastTopInset = topInset;
+    startCameraGlide(rt.cam, fitFullBounds(layout.bounds, size.w, size.h, 28, floatingInspectorInset(inspectorOpen), bottomInset, topInset), performance.now(), rt.reducedMotion, 280);
     scheduleFrame();
   };
 
@@ -889,11 +937,14 @@ export function useCanvasEngine(input: CanvasEngineInput) {
     rt.rafId = requestAnimationFrame(step);
   }, [getRt]);
 
+  const hasFocusBanner = Boolean(input.focusBanner);
+
   useEffect(() => {
     const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, size.w);
-    snapshotRef.current = { scene, layout, prepared, palette, highlight, inspectorOpen: input.inspectorOpen, bottomInset, cut, lost, selected, selectedEdge, size };
+    const topInset = resolveTopInset(hasFocusBanner, size.h);
+    snapshotRef.current = { scene, layout, prepared, palette, highlight, inspectorOpen: input.inspectorOpen, bottomInset, topInset, cut, lost, selected, selectedEdge, size };
     scheduleFrame();
-  }, [scene, layout, prepared, palette, highlight, input.hasContextTray, input.inspectorOpen, cut, lost, selected, selectedEdge, size, scheduleFrame]);
+  }, [scene, layout, prepared, palette, highlight, hasFocusBanner, input.hasContextTray, input.inspectorOpen, cut, lost, selected, selectedEdge, size, scheduleFrame]);
 
   useEffect(() => {
     if (highlight !== null || selectedEdge !== null) {
@@ -928,6 +979,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
     size,
     inspectorOpen: input.inspectorOpen,
     hasContextTray: input.hasContextTray,
+    hasFocusBanner,
     spatial,
     degreeMap,
     tipElRef,
@@ -960,9 +1012,12 @@ export function useCanvasEngine(input: CanvasEngineInput) {
     rt.userMoved = false;
     const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
     const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, s.w);
-    startCameraGlide(rt.cam, fitFullBounds(layout.bounds, s.w, s.h, 28, floatingInspectorInset(input.inspectorOpen), bottomInset), performance.now(), rt.reducedMotion, 260);
+    const topInset = resolveTopInset(hasFocusBanner, s.h);
+    rt.lastBottomInset = bottomInset;
+    rt.lastTopInset = topInset;
+    startCameraGlide(rt.cam, fitFullBounds(layout.bounds, s.w, s.h, 28, floatingInspectorInset(input.inspectorOpen), bottomInset, topInset), performance.now(), rt.reducedMotion, 260);
     scheduleFrame();
-  }, [getRt, input.hasContextTray, input.inspectorOpen, layout, scheduleFrame]);
+  }, [getRt, hasFocusBanner, input.hasContextTray, input.inspectorOpen, layout, scheduleFrame]);
 
   const stepBand = useCallback(
     (dir: -1 | 1) => {
@@ -973,15 +1028,16 @@ export function useCanvasEngine(input: CanvasEngineInput) {
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
       const inset = floatingInspectorInset(input.inspectorOpen);
       const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, s.w);
+      const topInset = resolveTopInset(hasFocusBanner, s.h);
       const current = visibleBandWindow(rt.cam.view, s.w, layout.guides, inset);
       if (!current) return;
-      const target = frameBandStepView(layout.bounds, s.w, s.h, layout.guides, current, dir, 28, inset, bottomInset);
+      const target = frameBandStepView(layout.bounds, s.w, s.h, layout.guides, current, dir, 28, inset, bottomInset, topInset);
       if (target) {
         startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion, 260);
         scheduleFrame();
       }
     },
-    [getRt, input.hasContextTray, input.inspectorOpen, layout, scheduleFrame],
+    [getRt, hasFocusBanner, input.hasContextTray, input.inspectorOpen, layout, scheduleFrame],
   );
 
   const panBy = useCallback(
@@ -1019,19 +1075,18 @@ export function useCanvasEngine(input: CanvasEngineInput) {
       rt.pendingAutoFit = null;
       rt.userMoved = true;
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
-      const boxes: Box[] = [];
-      for (const id of nodeIds) {
-        const b = layout.boxes.get(id);
-        if (b) boxes.push(b);
-      }
+      const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
       const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, s.w);
-      const target = frameBoxesView(boxes, s.w, s.h, 1.25, floatingInspectorInset(input.inspectorOpen), bottomInset);
+      const topInset = resolveTopInset(hasFocusBanner, s.h);
+      rt.lastBottomInset = bottomInset;
+      rt.lastTopInset = topInset;
+      const target = frameFocusedTarget(layout, nodeIds, s.w, s.h, viewportW, floatingInspectorInset(input.inspectorOpen), bottomInset, topInset);
       if (target) {
         startCameraGlide(rt.cam, target, performance.now(), rt.reducedMotion, 320);
         scheduleFrame();
       }
     },
-    [getRt, input.hasContextTray, input.inspectorOpen, layout, scheduleFrame],
+    [getRt, hasFocusBanner, input.hasContextTray, input.inspectorOpen, layout, scheduleFrame],
   );
 
   return { containerRef, canvasRef, zoomTextRef, minimapRef, tipElRef, palette, size, tip, cursorMode, bandWindow, zoomBy, fit, stepBand, panBy, centreOn, frameNodeIds, handlers };

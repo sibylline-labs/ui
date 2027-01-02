@@ -3,7 +3,7 @@
  * momentum, trackpad-native pan & pinch-zoom, and clean framing helpers across desktop, laptop,
  * and phone viewports (never clipping layer-band borders).
  */
-import { columnBandRect, type Box, type ColumnGuide, type Guide, type Layout, type Point } from "./layout.ts";
+import { columnBandRect, ringHeadingBox, type Box, type ColumnGuide, type Guide, type Layout, type Point, type RingGuide } from "./layout.ts";
 
 export type View = { x: number; y: number; k: number };
 
@@ -17,6 +17,9 @@ const COLUMN_TOP_PAD_WITH_TRAY = 54;
 
 /** Bottom clearance (px) reserved above the floating ContextTray HUD strip. */
 export const CONTEXT_TRAY_BOTTOM_INSET = 64;
+
+/** Top clearance (px) reserved below the floating FocusBanner HUD strip. */
+export const FOCUS_BANNER_TOP_INSET = 64;
 
 export type BandWindow = {
   readonly total: number;
@@ -73,25 +76,27 @@ function columnVerticalBounds(cols: readonly ColumnGuide[]): { readonly top: num
   return { top, bottom, height: Math.max(1, bottom - top) };
 }
 
-function bandSliceMinReadableK(cols: readonly ColumnGuide[], h: number, pad: number, narrow: boolean, bottomInset: number): number {
+function bandSliceMinReadableK(cols: readonly ColumnGuide[], h: number, pad: number, narrow: boolean, bottomInset: number, topInset = 0): number {
   const minReadable = narrow ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
   if (bottomInset <= 0) return minReadable;
+  const topPad = Math.max(COLUMN_TOP_PAD_WITH_TRAY, topInset);
   const botPad = Math.max(narrow ? 56 : Math.max(pad, 48), bottomInset);
-  const availH = Math.max(80, h - COLUMN_TOP_PAD_WITH_TRAY - botPad);
+  const availH = Math.max(80, h - topPad - botPad);
   const kH = clampK(Math.min(availH / columnVerticalBounds(cols).height, 1.15));
   return Math.min(minReadable, Math.max(CONTEXT_TRAY_MIN_READABLE_K, kH));
 }
 
 /** Fit the entire graph bounds inside the viewport (used by explicit Fit / `F` actions). */
-export function fitFullBounds(b: Layout["bounds"], w: number, h: number, pad = 28, rightInset = 0, bottomInset = 0): View {
+export function fitFullBounds(b: Layout["bounds"], w: number, h: number, pad = 28, rightInset = 0, bottomInset = 0, topInset = 0): View {
   if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
   const bw = Math.max(1, b.maxX - b.minX);
   const bh = Math.max(1, b.maxY - b.minY);
   const effectiveW = Math.max(240, w - rightInset);
   const usableW = Math.max(80, effectiveW - pad * 2);
+  const topPad = topInset > 0 ? Math.max(pad, topInset) : pad;
   const botPad = bottomInset > 0 ? Math.max(pad, bottomInset) : pad;
-  const usableH = Math.max(80, h - pad - botPad);
-  const centerY = bottomInset > 0 ? pad + usableH / 2 : h / 2;
+  const usableH = Math.max(80, h - topPad - botPad);
+  const centerY = topInset > 0 || bottomInset > 0 ? topPad + usableH / 2 : h / 2;
   const fitK = clampK(Math.min(usableW / bw, usableH / bh, 1.25));
   return {
     k: fitK,
@@ -110,12 +115,13 @@ function frameColumnSlice(
   pad: number,
   rightInset: number,
   bottomInset = 0,
+  topInset = 0,
 ): View {
   const effectiveW = Math.max(240, w - rightInset);
   const narrow = effectiveW < 640;
   const hPad = narrow ? 16 : pad;
   const hasBottomInset = bottomInset > 0;
-  const topPad = hasBottomInset ? COLUMN_TOP_PAD_WITH_TRAY : narrow ? 48 : Math.max(pad, 44);
+  const topPad = Math.max(hasBottomInset ? COLUMN_TOP_PAD_WITH_TRAY : narrow ? 48 : Math.max(pad, 44), topInset);
   const botPad = Math.max(narrow ? 56 : Math.max(pad, 48), bottomInset);
   const availW = Math.max(80, effectiveW - hPad * 2);
   const availH = Math.max(80, h - topPad - botPad);
@@ -172,15 +178,17 @@ export function fitViewForBounds(
   rightInset = 0,
   guides?: readonly Guide[],
   bottomInset = 0,
+  topInset = 0,
 ): View {
   if (w <= 0 || h <= 0) return { x: 0, y: 0, k: 1 };
   const bw = Math.max(1, b.maxX - b.minX);
   const bh = Math.max(1, b.maxY - b.minY);
   const effectiveW = Math.max(240, w - rightInset);
   const usableW = Math.max(80, effectiveW - pad * 2);
+  const topPad = topInset > 0 ? Math.max(pad, topInset) : pad;
   const botPad = bottomInset > 0 ? Math.max(pad, bottomInset) : pad;
-  const usableH = Math.max(80, h - pad - botPad);
-  const centerY = bottomInset > 0 ? pad + usableH / 2 : h / 2;
+  const usableH = Math.max(80, h - topPad - botPad);
+  const centerY = topInset > 0 || bottomInset > 0 ? topPad + usableH / 2 : h / 2;
   const fitK = clampK(Math.min(usableW / bw, usableH / bh, 1.25));
   const minReadableK = effectiveW < 640 ? MOBILE_READABLE_K : DESKTOP_READABLE_K;
 
@@ -190,7 +198,7 @@ export function fitViewForBounds(
       const narrow = effectiveW < 640;
       const hPad = narrow ? 16 : pad;
       const availW = Math.max(80, effectiveW - hPad * 2);
-      const sliceMinK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset);
+      const sliceMinK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset, topInset);
       const firstLeft = cols[0]!.x - cols[0]!.width / 2;
       let endIdx = 0;
       for (let i = cols.length - 1; i >= 0; i--) {
@@ -200,22 +208,23 @@ export function fitViewForBounds(
           break;
         }
       }
-      return frameColumnSlice(cols, 0, endIdx, b, w, h, pad, rightInset, bottomInset);
+      return frameColumnSlice(cols, 0, endIdx, b, w, h, pad, rightInset, bottomInset, topInset);
     }
     if (effectiveW < 640) {
       const k = Math.min(1.15, Math.max(fitK, DESKTOP_READABLE_K));
       const x = 16 - k * b.minX;
-      const y = Math.max(16 - k * b.minY, centerY - k * (b.minY + bh / 2));
+      const y = Math.max(Math.max(16, topInset) - k * b.minY, centerY - k * (b.minY + bh / 2));
       return { x, y, k };
     }
   }
 
   if (kind === "radial" && effectiveW < 640) {
     const mobilePad = Math.min(pad, 12);
+    const mobileTopPad = topInset > 0 ? Math.max(mobilePad, topInset) : mobilePad;
     const mobileBotPad = bottomInset > 0 ? Math.max(mobilePad, bottomInset) : mobilePad;
     const mobileW = Math.max(80, effectiveW - mobilePad * 2);
-    const mobileH = Math.max(80, h - mobilePad - mobileBotPad);
-    const mobileCenterY = bottomInset > 0 ? mobilePad + mobileH / 2 : h / 2;
+    const mobileH = Math.max(80, h - mobileTopPad - mobileBotPad);
+    const mobileCenterY = topInset > 0 || bottomInset > 0 ? mobileTopPad + mobileH / 2 : h / 2;
     const outerR = guides?.reduce((max, g) => (g.kind === "ring" ? Math.max(max, g.r) : max), 0) ?? 0;
     const radialSpanW = outerR > 0 ? Math.min(bw, (outerR + 48) * 2) : bw;
     const radialSpanH = outerR > 0 ? Math.min(bh, (outerR + 56) * 2) : bh;
@@ -286,6 +295,7 @@ export function frameBandStepView(
   pad = 28,
   rightInset = 0,
   bottomInset = 0,
+  topInset = 0,
 ): View | null {
   const cols = sortedColumnGuides(guides);
   if (cols.length < 2 || w <= 0 || h <= 0) return null;
@@ -293,7 +303,7 @@ export function frameBandStepView(
   const narrow = effectiveW < 640;
   const hPad = narrow ? 16 : pad;
   const availW = Math.max(80, effectiveW - hPad * 2);
-  const minReadableK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset);
+  const minReadableK = bandSliceMinReadableK(cols, h, pad, narrow, bottomInset, topInset);
 
   if (dir === 1) {
     const startIdx = Math.min(cols.length - 1, current.offRight === cols.length ? 0 : current.lastVisible + 1);
@@ -306,7 +316,7 @@ export function frameBandStepView(
         break;
       }
     }
-    return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset);
+    return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset, topInset);
   }
   const endIdx = Math.max(0, current.offLeft === cols.length ? cols.length - 1 : current.firstVisible - 1);
   const endRight = cols[endIdx]!.x + cols[endIdx]!.width / 2;
@@ -318,10 +328,10 @@ export function frameBandStepView(
       break;
     }
   }
-  return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset);
+  return frameColumnSlice(cols, startIdx, endIdx, b, w, h, pad, rightInset, bottomInset, topInset);
 }
 
-export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK = 1.25, rightInset = 0, bottomInset = 0): View | null {
+export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK = 1.25, rightInset = 0, bottomInset = 0, topInset = 0): View | null {
   if (boxes.length === 0 || w <= 0 || h <= 0) return null;
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -334,10 +344,10 @@ export function frameBoxesView(boxes: readonly Box[], w: number, h: number, maxK
     maxY = Math.max(maxY, b.y + b.h / 2);
   }
   const usableW = Math.max(240, w - rightInset);
-  const topPad = 32;
+  const topPad = Math.max(32, topInset);
   const botPad = Math.max(32, bottomInset);
-  const availH = bottomInset > 0 ? Math.max(80, h - topPad - botPad) : h - 64;
-  const centerY = bottomInset > 0 ? topPad + availH / 2 : h / 2;
+  const availH = topInset > 0 || bottomInset > 0 ? Math.max(80, h - topPad - botPad) : h - 64;
+  const centerY = topInset > 0 || bottomInset > 0 ? topPad + availH / 2 : h / 2;
   const pad = boxes.length === 1 ? 140 : 72;
   const bw = Math.max(120, maxX - minX + pad * 2);
   const bh = Math.max(100, maxY - minY + pad * 2);
@@ -430,16 +440,18 @@ export type InspectorCloseRefitInput = {
   readonly focusNodeIds?: readonly string[] | undefined;
   readonly pad?: number | undefined;
   readonly bottomInset?: number | undefined;
+  readonly topInset?: number | undefined;
 };
 
-function boxesFitInView(boxes: readonly Box[], view: View, w: number, h: number, margin = 20, bottomInset = 0): boolean {
+function boxesFitInView(boxes: readonly Box[], view: View, w: number, h: number, margin = 20, bottomInset = 0, topInset = 0): boolean {
+  const topMargin = Math.max(margin, topInset);
   const bottomMargin = Math.max(margin, bottomInset);
   for (const b of boxes) {
     const left = view.x + (b.x - b.w / 2) * view.k;
     const right = view.x + (b.x + b.w / 2) * view.k;
     const top = view.y + (b.y - b.h / 2) * view.k;
     const bottom = view.y + (b.y + b.h / 2) * view.k;
-    if (left < margin || right > w - margin || top < margin || bottom > h - bottomMargin) return false;
+    if (left < margin || right > w - margin || top < topMargin || bottom > h - bottomMargin) return false;
   }
   return true;
 }
@@ -490,6 +502,101 @@ export function floatingContextTrayInset(
   return canvasWidth >= CONTEXT_TRAY_MIN_CANVAS_W ? CONTEXT_TRAY_BOTTOM_INSET : 0;
 }
 
+/** Return the top clearance (px) needed when the floating FocusBanner is rendered over the canvas. */
+export function floatingFocusBannerInset(hasFocusBanner: boolean, canvasHeight: number): number {
+  if (!hasFocusBanner || canvasHeight <= 0) return 0;
+  return FOCUS_BANNER_TOP_INSET;
+}
+
+/**
+ * Return true when any 12 o'clock ring heading in `guides` intersects the centered top `FocusBanner`
+ * clearance strip (`[0, topInset]`) under `view`.
+ */
+export function radialHeadingHitsTopInset(
+  view: View,
+  guides: readonly Guide[],
+  canvasWidth: number,
+  rightInset = 0,
+  topInset = 0,
+): boolean {
+  if (topInset <= 0 || canvasWidth <= 0) return false;
+  const effectiveW = Math.max(240, canvasWidth - rightInset);
+  const bannerHalfW = Math.min(224, Math.max(80, (effectiveW - 24) / 2));
+  const bannerLeft = effectiveW / 2 - bannerHalfW;
+  const bannerRight = effectiveW / 2 + bannerHalfW;
+  const k = Math.max(view.k, MIN_K);
+  for (const g of guides) {
+    if (g.kind !== "ring" || g.r < 1) continue;
+    const hb = ringHeadingBox(g as RingGuide);
+    const cx = view.x + hb.x * k;
+    const cy = view.y + hb.y * k;
+    const fontPx = k < 0.3 ? Math.min(8.5 / Math.max(k, 0.2), 34) : Math.max(9.5, Math.min(10 / k, 22));
+    const halfW = (hb.w * k) / 2;
+    const halfH = (fontPx * k) / 2 + 4;
+    if (cx + halfW > bannerLeft && cx - halfW < bannerRight && cy + halfH > 0 && cy - halfH < topInset) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Try shifting a radial focused view horizontally so no 12 o'clock ring heading intersects the
+ * centered `FocusBanner` clearance strip `[0, topInset]`, while keeping all focused boxes inside
+ * `[edgeMargin, effectiveW - edgeMargin]`. Returns `null` when no horizontal shift keeps every
+ * focused box comfortably in view.
+ */
+export function shiftRadialViewClearOfTopInset(
+  view: View,
+  boxes: readonly Box[],
+  guides: readonly Guide[],
+  canvasWidth: number,
+  rightInset = 0,
+  topInset = 0,
+): View | null {
+  if (topInset <= 0 || canvasWidth <= 0 || boxes.length === 0) return null;
+  const effectiveW = Math.max(240, canvasWidth - rightInset);
+  const bannerHalfW = Math.min(224, Math.max(80, (effectiveW - 24) / 2));
+  const bannerLeft = effectiveW / 2 - bannerHalfW;
+  const bannerRight = effectiveW / 2 + bannerHalfW;
+  const k = Math.max(view.k, MIN_K);
+
+  let maxHeadingHalfW = 0;
+  for (const g of guides) {
+    if (g.kind !== "ring" || g.r < 1) continue;
+    const hb = ringHeadingBox(g as RingGuide);
+    const cy = view.y + hb.y * k;
+    const fontPx = k < 0.3 ? Math.min(8.5 / Math.max(k, 0.2), 34) : Math.max(9.5, Math.min(10 / k, 22));
+    const halfH = (fontPx * k) / 2 + 4;
+    if (cy + halfH > 0 && cy - halfH < topInset) {
+      maxHeadingHalfW = Math.max(maxHeadingHalfW, (hb.w * k) / 2);
+    }
+  }
+  if (maxHeadingHalfW === 0) return view;
+
+  let minBoxX = Number.POSITIVE_INFINITY;
+  let maxBoxX = Number.NEGATIVE_INFINITY;
+  for (const b of boxes) {
+    minBoxX = Math.min(minBoxX, b.x - b.w / 2);
+    maxBoxX = Math.max(maxBoxX, b.x + b.w / 2);
+  }
+  const edgeMargin = Math.min(96, effectiveW * 0.14);
+  const minValidX = edgeMargin - minBoxX * k;
+  const maxValidX = effectiveW - edgeMargin - maxBoxX * k;
+  if (minValidX > maxValidX) return null;
+
+  const leftTargetX = bannerLeft - maxHeadingHalfW - 12;
+  const rightTargetX = bannerRight + maxHeadingHalfW + 12;
+  const candidates: number[] = [];
+  if (leftTargetX >= minValidX && leftTargetX <= maxValidX) candidates.push(leftTargetX);
+  if (rightTargetX >= minValidX && rightTargetX <= maxValidX) candidates.push(rightTargetX);
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => Math.abs(a - view.x) - Math.abs(b - view.x));
+  const nextView: View = { ...view, x: candidates[0]! };
+  return radialHeadingHitsTopInset(nextView, guides, canvasWidth, rightInset, topInset) ? null : nextView;
+}
+
 /**
  * Compute the full-width camera target when the desktop Node Inspector closes (`true -> false`),
  * returning `null` on non-closing renders or mobile/tablet full-screen overlays (`< 1024px`).
@@ -501,15 +608,17 @@ export function inspectorCloseRefitView(input: InspectorCloseRefitInput): View |
   if (input.viewportWidth < DESKTOP_INSPECTOR_MIN_W) return null;
   if (input.canvasWidth <= 0 || input.canvasHeight <= 0) return null;
   const bottomInset = input.bottomInset ?? 0;
-  const full = fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides, bottomInset);
+  const topInset = input.topInset ?? 0;
+  const full = fitViewForBounds(input.layout.bounds, input.canvasWidth, input.canvasHeight, input.layout.kind, input.pad ?? 28, 0, input.layout.guides, bottomInset, topInset);
   if (!input.focusNodeIds || input.focusNodeIds.length === 0) return full;
   const focusBoxes: Box[] = [];
   for (const id of input.focusNodeIds) {
     const box = input.layout.boxes.get(id);
     if (box) focusBoxes.push(box);
   }
-  if (focusBoxes.length === 0 || boxesFitInView(focusBoxes, full, input.canvasWidth, input.canvasHeight, 20, bottomInset)) return full;
-  const framed = frameBoxesView(focusBoxes, input.canvasWidth, input.canvasHeight, 1.25, 0, bottomInset);
+  if (focusBoxes.length === 0 || boxesFitInView(focusBoxes, full, input.canvasWidth, input.canvasHeight, 20, bottomInset, topInset)) return full;
+  const framed = frameBoxesView(focusBoxes, input.canvasWidth, input.canvasHeight, 1.25, 0, bottomInset, topInset);
   if (!framed) return full;
+  if (input.layout.kind === "radial" && radialHeadingHitsTopInset(framed, input.layout.guides, input.canvasWidth, 0, topInset)) return full;
   return input.layout.kind === "bands" ? clampOffscreenBandPeek(framed, focusBoxes, input.layout.guides, input.canvasWidth) : framed;
 }
