@@ -572,15 +572,18 @@ export type SeamCustodyReadRow = {
 export function seamCustodyReads(edge: LabEdge, idx: GraphIndex): readonly SeamCustodyReadRow[] {
   const fromTargets = new Set<string>();
   const toTargets = new Set<string>();
-  const collectFor = (id: string, target: Set<string>) => {
+  const collectFor = (id: string, otherId: string, target: Set<string>) => {
     for (const r of idx.readsOut.get(id) ?? []) target.add(r.to);
     const parsed = parseV1SrnClient(id);
     if (parsed?.kind === "door") {
-      for (const r of idx.readsOut.get(`srn:svc:${parsed.owner}`) ?? []) target.add(r.to);
+      const ownerSvc = `srn:svc:${parsed.owner}`;
+      if (ownerSvc !== otherId) {
+        for (const r of idx.readsOut.get(ownerSvc) ?? []) target.add(r.to);
+      }
     }
   };
-  collectFor(edge.from, fromTargets);
-  collectFor(edge.to, toTargets);
+  collectFor(edge.from, edge.to, fromTargets);
+  collectFor(edge.to, edge.from, toTargets);
 
   const rows: SeamCustodyReadRow[] = [];
   for (const id of new Set([...fromTargets, ...toTargets])) {
