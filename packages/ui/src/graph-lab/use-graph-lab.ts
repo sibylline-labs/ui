@@ -59,6 +59,40 @@ export function hoverEdgeScopeKey(askScopeKey: string, selNode: string | null, s
   return `${askScopeKey}|${selNode ?? ""}|${selEdge ?? ""}|${folding ? "1" : "0"}`;
 }
 
+export function reachTargetScopeKey(ask: QuestionId, source: string | undefined, root: string | null): string {
+  return `${ask}|${source ?? ""}|${root ?? ""}`;
+}
+
+export function resolveReachTarget(
+  idx: GraphIndex,
+  target: string | null,
+  savedReachTarget: string | null,
+): string | null {
+  if (target !== null) {
+    const node = idx.nodes.get(target);
+    if (node !== undefined && node.kind !== "door") return target;
+  }
+  if (savedReachTarget !== null) {
+    const node = idx.nodes.get(savedReachTarget);
+    if (node !== undefined && node.kind !== "door") return savedReachTarget;
+  }
+  return null;
+}
+
+export function nextSavedReachTarget(
+  idx: GraphIndex,
+  ask: QuestionId,
+  currentReachTarget: string | null,
+  nextNodeId: string | null,
+): string | null {
+  if (ask !== "reach") return null;
+  if (nextNodeId !== null) {
+    const node = idx.nodes.get(nextNodeId);
+    if (node !== undefined && node.kind !== "door") return nextNodeId;
+  }
+  return currentReachTarget;
+}
+
 export function shouldClearPinnedOnSelection(
   pinned: string | null,
   pinnedRow: Pick<Row, "select" | "selectEdge"> | null,
@@ -89,23 +123,55 @@ export function computeHighlight(scene: Scene | null, active: Row | null, hoverE
   return null;
 }
 
-function computeFocusBanner(
+export type FocusBannerState = {
+  readonly label: string;
+  readonly detail?: string | undefined;
+  readonly nodeIds: readonly string[];
+  readonly preview?: boolean | undefined;
+};
+
+export function computeFocusBanner(
   scene: Scene | null,
   outcome: WhatIf | null,
   offFlags: ReadonlySet<string>,
   pinnedRow: Row | null,
+  hoverRow: Row | null,
   nameOf: (id: string) => string,
-) {
+): FocusBannerState | null {
   if (!scene) return null;
+  let base: FocusBannerState | null = null;
   if (outcome && offFlags.size > 0) {
     const ids = [...project(scene, [...offFlags, ...outcome.lost])];
-    return { label: `${[...offFlags].map(nameOf).join(" + ")} off`, detail: `${outcome.cut.length} cut · ${outcome.lost.length} stranded`, nodeIds: ids };
-  }
-  if (pinnedRow && pinnedRow.nodes.length + (pinnedRow.lost?.length ?? 0) > 0) {
+    base = {
+      label: `${[...offFlags].map(nameOf).join(" + ")} off`,
+      detail: `${outcome.cut.length} cut · ${outcome.lost.length} stranded`,
+      nodeIds: ids,
+      preview: false,
+    };
+  } else if (pinnedRow && pinnedRow.nodes.length + (pinnedRow.lost?.length ?? 0) > 0) {
     const ids = [...project(scene, [...pinnedRow.nodes, ...(pinnedRow.lost ?? [])])];
-    return { label: pinnedRow.text, detail: `${ids.length} lit`, nodeIds: ids };
+    base = { label: pinnedRow.text, detail: `${ids.length} lit`, nodeIds: ids, preview: false };
   }
-  return null;
+  if (!base || !hoverRow) return base;
+  if (offFlags.size > 0) {
+    if (hoverRow.flag !== undefined && offFlags.size === 1 && offFlags.has(hoverRow.flag)) return base;
+    if (hoverRow.flag !== undefined) {
+      const ids = [...project(scene, [...hoverRow.nodes, ...(hoverRow.lost ?? [])])];
+      return {
+        label: `${hoverRow.text} off`,
+        detail: `${hoverRow.cut?.length ?? 0} cut · ${hoverRow.lost?.length ?? 0} stranded`,
+        nodeIds: ids,
+        preview: true,
+      };
+    }
+  } else if (pinnedRow && hoverRow.id === pinnedRow.id) {
+    return base;
+  }
+  const ids =
+    hoverRow.nodes.length + (hoverRow.lost?.length ?? 0) > 0
+      ? [...project(scene, [...hoverRow.nodes, ...(hoverRow.lost ?? [])])]
+      : [];
+  return { label: hoverRow.text, detail: `${ids.length} lit`, nodeIds: ids, preview: true };
 }
 
 export function shouldHandleGraphLabKey(
@@ -133,7 +199,7 @@ function useLabKeyboard(opts: {
   readonly fullDepth: number;
   readonly target: string | null;
   readonly onFit: () => void;
-  readonly onClear: () => void;
+  readonly onEscape: () => void;
   readonly onSlash: () => void;
   readonly isPaletteOpen?: (() => boolean) | undefined;
 }) {
@@ -174,8 +240,7 @@ function useLabKeyboard(opts: {
       else if (raw === "]" && cur.root !== null) cur.onSearch({ depth: cur.depth === 0 ? 0 : cur.depth + 1 > cur.fullDepth ? 0 : cur.depth + 1 });
       else if (k === "r" && cur.target !== null) cur.reRoot(cur.target);
       else if (raw === "Escape") {
-        cur.onClear();
-        cur.onSearch({ sel: undefined });
+        cur.onEscape();
       }
     };
     window.addEventListener("keydown", handler);
@@ -183,7 +248,15 @@ function useLabKeyboard(opts: {
   }, []);
 }
 
-function buildQuestions(idx: GraphIndex, flat: Scene | null, flagsCount: number, ask: QuestionId, root: string | null, target: string | null) {
+function buildQuestions(
+  idx: GraphIndex,
+  flat: Scene | null,
+  flagsCount: number,
+  ask: QuestionId,
+  root: string | null,
+  target: string | null,
+  reachTarget: string | null,
+) {
   const hasObjects = idx.graph.nodes.some((n) => n.kind === "obj");
   const hasDoors = idx.graph.nodes.some((n) => n.kind === "door");
   return QUESTION_IDS.filter(
@@ -193,7 +266,7 @@ function buildQuestions(idx: GraphIndex, flat: Scene | null, flagsCount: number,
       (!DOOR_QUESTIONS.has(q) || hasDoors || ask === q),
   ).map((q) => ({
     id: q,
-    text: flat ? askText(q, idx, flat, target) : q,
+    text: flat ? askText(q, idx, flat, target, reachTarget) : q,
     available: q === "path" || q === "share" ? root !== null && target !== null && target !== root : q === "spof" ? root !== null : true,
   }));
 }
@@ -344,13 +417,20 @@ export function useGraphLab(
   const reachScopeKey = `${search.source ?? ""}|${g.root ?? ""}|${g.dir}|${g.depth}|${search.kinds ?? ""}|${search.seams ?? ""}`;
   const askScopeKey = `${g.ask}|${reachScopeKey}`;
   const hoverScopeKey = hoverEdgeScopeKey(askScopeKey, g.selNode, g.selEdge, g.folding);
+  const reachFocusKey = reachTargetScopeKey(g.ask, search.source, g.root);
 
   const [hoverEdge, setHoverEdge] = useScopedState<string | null>(hoverScopeKey, null);
   const [hoverRow, setHoverRow] = useScopedState<Row | null>(askScopeKey, null);
   const [pinned, setPinned] = useScopedState<string | null>(askScopeKey, null);
   const [offFlags, setOffFlags] = useScopedState<ReadonlySet<string>>(reachScopeKey, EMPTY_FLAG_SET);
+  const [savedReachTarget, setSavedReachTarget] = useScopedState<string | null>(reachFocusKey, null);
   const [fitSignal, setFitSignal] = useState(0);
   const [rawFocus, setRawFocus] = useState<{ readonly id: number; readonly rawIds: readonly string[] } | null>(null);
+
+  const activeReachTarget = useMemo(
+    () => (g.ask === "reach" ? resolveReachTarget(g.idx, g.target, savedReachTarget) : null),
+    [g.ask, g.idx, g.target, savedReachTarget],
+  );
 
   const focusRequest = useMemo<FocusRequest | null>(() => {
     if (!rawFocus || !g.scene) return null;
@@ -359,8 +439,8 @@ export function useGraphLab(
   }, [g.scene, rawFocus]);
 
   const sections = useMemo(
-    () => (g.flat ? answer(g.ask, { idx: g.idx, scene: g.flat, target: g.target, githubOwner }) : []),
-    [g.ask, g.flat, g.idx, g.target, githubOwner],
+    () => (g.flat ? answer(g.ask, { idx: g.idx, scene: g.flat, target: g.target, reachTarget: activeReachTarget, githubOwner }) : []),
+    [activeReachTarget, g.ask, g.flat, g.idx, g.target, githubOwner],
   );
   const pinnedRow = useMemo(() => sections.flatMap((s) => s.rows).find((r) => r.id === pinned) ?? null, [sections, pinned]);
   const outcome = useMemo(() => (g.flat ? whatIf(g.flat, offFlags) : null), [g.flat, offFlags]);
@@ -377,6 +457,12 @@ export function useGraphLab(
     if (rawIds.length === 0) return;
     setRawFocus((prev) => ({ id: (prev?.id ?? 0) + 1, rawIds }));
   }, []);
+  const preserveReachTarget = useCallback(
+    (nextNodeId: string | null) => {
+      setSavedReachTarget(nextSavedReachTarget(g.idx, g.ask, activeReachTarget, nextNodeId));
+    },
+    [activeReachTarget, g.ask, g.idx, setSavedReachTarget],
+  );
   const clearStalePin = useCallback(
     (nextKind: "node" | "edge", nextId: string | null) => {
       if (!shouldClearPinnedOnSelection(pinned, pinnedRow, nextKind, nextId)) return;
@@ -390,34 +476,38 @@ export function useGraphLab(
       setHoverEdge(null);
       setPinned(null);
       setHoverRow(null);
+      setSavedReachTarget(null);
       onSearch({ root: id ?? undefined, dir: d ?? (id === null ? undefined : search.dir), depth: id === null ? undefined : search.depth, sel: id ?? undefined, open: undefined });
     },
-    [onSearch, search.dir, search.depth, setHoverEdge, setHoverRow, setPinned],
+    [onSearch, search.dir, search.depth, setHoverEdge, setHoverRow, setPinned, setSavedReachTarget],
   );
   const selectNode = useCallback(
     (id: string | null) => {
       setHoverEdge(null);
       clearStalePin("node", id);
+      preserveReachTarget(id);
       onSearch({ sel: id ?? undefined });
     },
-    [clearStalePin, onSearch, setHoverEdge],
+    [clearStalePin, onSearch, preserveReachTarget, setHoverEdge],
   );
   const revealNode = useCallback(
     (id: string) => {
       setHoverEdge(null);
       clearStalePin("node", id);
+      preserveReachTarget(id);
       onSearch(computeRevealPatch(g, graph.nodes.length, id));
       focusNodes([id]);
     },
-    [clearStalePin, focusNodes, g, graph.nodes.length, onSearch, setHoverEdge],
+    [clearStalePin, focusNodes, g, graph.nodes.length, onSearch, preserveReachTarget, setHoverEdge],
   );
   const selectEdge = useCallback(
     (id: string) => {
       setHoverEdge(null);
       clearStalePin("edge", id);
+      preserveReachTarget(null);
       onSearch({ sel: id });
     },
-    [clearStalePin, onSearch, setHoverEdge],
+    [clearStalePin, onSearch, preserveReachTarget, setHoverEdge],
   );
   const openNode = useCallback(
     (id: string) => {
@@ -440,6 +530,11 @@ export function useGraphLab(
       document.activeElement.blur();
     }
   }, [setHoverEdge, setHoverRow, setOffFlags, setPinned]);
+  const handleEscape = useCallback(() => {
+    clearFocus();
+    setSavedReachTarget(null);
+    onSearch({ sel: undefined });
+  }, [clearFocus, onSearch, setSavedReachTarget]);
   const handleSlash = useCallback(() => {
     if (opts?.onOpenPalette) {
       opts.onOpenPalette();
@@ -457,13 +552,19 @@ export function useGraphLab(
     fullDepth: g.fullDepth,
     target: g.target,
     onFit: triggerFit,
-    onClear: clearFocus,
+    onEscape: handleEscape,
     onSlash: handleSlash,
     isPaletteOpen: opts?.isPaletteOpen,
   });
 
-  const questions = useMemo(() => buildQuestions(g.idx, g.flat, flags.length, g.ask, g.root, g.target), [flags.length, g.ask, g.flat, g.idx, g.root, g.target]);
-  const focusBanner = useMemo(() => computeFocusBanner(g.scene, outcome, offFlags, pinnedRow, nameOf), [g.scene, nameOf, offFlags, outcome, pinnedRow]);
+  const questions = useMemo(
+    () => buildQuestions(g.idx, g.flat, flags.length, g.ask, g.root, g.target, activeReachTarget),
+    [activeReachTarget, flags.length, g.ask, g.flat, g.idx, g.root, g.target],
+  );
+  const focusBanner = useMemo(
+    () => computeFocusBanner(g.scene, outcome, offFlags, pinnedRow, hoverRow, nameOf),
+    [g.scene, hoverRow, nameOf, offFlags, outcome, pinnedRow],
+  );
 
   return {
     ...g,
@@ -474,6 +575,7 @@ export function useGraphLab(
     setOffFlags,
     clearFlags: () => setOffFlags(EMPTY_FLAG_SET),
     clearFocus,
+    preserveReachTarget,
     setHoverEdge,
     setHoverRow,
     outcome,

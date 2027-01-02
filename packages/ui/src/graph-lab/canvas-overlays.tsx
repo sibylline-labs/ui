@@ -189,6 +189,7 @@ export function LayerCue({
 export function FocusBanner({
   label,
   detail,
+  preview = false,
   inspectorOpen,
   layerCue,
   onFrame,
@@ -196,6 +197,7 @@ export function FocusBanner({
 }: {
   readonly label: string;
   readonly detail?: string | undefined;
+  readonly preview?: boolean | undefined;
   readonly inspectorOpen: boolean;
   readonly layerCue?: ReactNode;
   readonly onFrame: () => void;
@@ -218,8 +220,11 @@ export function FocusBanner({
       )}
     >
       <div
+        data-slot="focus-banner"
+        data-state={preview ? "preview" : "pinned"}
         className={cn(
-          "pointer-events-auto flex min-w-0 max-w-[min(28rem,100%)] items-center gap-2 rounded-sm border border-hairline-strong bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel",
+          "pointer-events-auto flex min-w-0 max-w-[min(28rem,100%)] items-center gap-2 rounded-sm border bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel",
+          preview ? "border-dashed border-hairline-strong" : "border-hairline-strong",
           hasCue &&
             (inspectorOpen
               ? "2xl:@[60rem]:col-start-2 2xl:@[60rem]:justify-self-center"
@@ -227,9 +232,20 @@ export function FocusBanner({
         )}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-[50%] bg-accent" />
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 shrink-0 rounded-[50%]",
+            preview ? "border border-accent bg-transparent" : "bg-accent",
+          )}
+        />
+        {preview && (
+          <span data-slot="focus-banner-mode" className="shrink-0 font-mono text-ink-3">
+            Preview
+          </span>
+        )}
         <span className="min-w-0 truncate font-medium text-ink">{label}</span>
-        {detail && <span className="hidden shrink-0 font-mono text-ink-3 tabular-nums sm:inline">{detail}</span>}
+        {detail && <span data-slot="focus-banner-detail" className="hidden shrink-0 font-mono text-ink-3 tabular-nums sm:inline">{detail}</span>}
         <Button type="button" variant="ghost" size="sm" className="min-h-7 shrink-0 px-2 py-0.5 text-micro" onClick={onFrame} title="Frame highlighted nodes">
           <Crosshair aria-hidden="true" />
           Frame
