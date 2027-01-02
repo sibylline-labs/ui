@@ -15,7 +15,7 @@
     "lint": "bunx oxlint --deny-warnings",
     "lint:pragma": "bunx pragma lint . --strict",
     "lint:rules": "ast-grep scan && ast-grep test --skip-snapshot-tests",
-    "test": "bun test --max-concurrency 3 packages apps"
+    "test": "bun test --max-concurrency 3 --timeout 30000 packages apps scripts"
   },
   "devDependencies": {
     "@sibylline-labs/pragma": "2.0.0-alpha5",

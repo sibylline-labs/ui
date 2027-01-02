@@ -83,34 +83,41 @@ jobs:
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
           echo "prerelease=$pre" >>"$GITHUB_OUTPUT"
 
-  verify:
-    name: verify (ci)
+  verify-check:
+    name: verify (static & build)
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-ci
+      - run: bun scripts/ci.ts --skip test
+
+  verify-test:
+    name: verify (test ${{ matrix.shard }}/4)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version-file: .bun-version
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-      - name: Install ast-grep
-        env:
-          VERSION: "0.39.9"
-          SHA256: ef0f01cd410bf4dafaa2877d592bc5ee0c0978f9a0854a4633ed6082a48963c6
-        run: |
-          curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/$VERSION/app-x86_64-unknown-linux-gnu.zip" -o "$RUNNER_TEMP/sg.zip"
-          echo "$SHA256  $RUNNER_TEMP/sg.zip" | sha256sum --check
-          mkdir -p "$HOME/.local/bin"
-          unzip -q "$RUNNER_TEMP/sg.zip" -d "$HOME/.local/bin"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: bun install --frozen-lockfile
-      - run: bun run ci
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - run: bun scripts/ci.ts --only build,cf-build,test --shard ${{ matrix.shard }}/4
+
+  verify:
+    name: verify (ci)
+    needs: [plan, verify-check, verify-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "All verification shards passed."
 
   # Builds the tarball the npm job publishes, in a job of its own so no test code runs beside the
   # build. The digest leaves as a job output: only this job can set its outputs.

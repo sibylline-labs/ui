@@ -1,9 +1,21 @@
 /**
- * Unified CI pipeline: `bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...> | --list | --help]`.
+ * Unified CI pipeline: `bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...>] [--shard <i/n>] [--parallel <n>] | --list | --help`.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  buildTestCommand,
+  DEFAULT_TEST_PARALLEL,
+  estimateTestWeight,
+  filterTestFiles,
+  parseShardValue,
+  partitionTestShards,
+  type TestShard,
+  type WeightedTestFile,
+} from "./ci-shards.ts";
+
+export { buildTestCommand, estimateTestWeight, partitionTestShards, type TestShard, type WeightedTestFile };
 
 type Env = Record<string, string | undefined>;
 
@@ -15,6 +27,8 @@ export interface GateOutput {
 interface Context {
   readonly root: string;
   readonly env: Env;
+  readonly shard: TestShard | undefined;
+  readonly parallel: number;
 }
 
 const RETIRED = /(^|\/)(wrangler\.(toml|jsonc?)|eris\.(ya?ml|config\.ts)|pragma(\.boundaries)?\.ya?ml)$|(^|\/)\.wrangler/i;
@@ -78,9 +92,36 @@ function yamlIds(dir: string): string[] {
     .filter((id) => id !== "");
 }
 
+/** All tracked and non-ignored test files under `packages/`, `apps/`, and `scripts/`, sorted locale-independently. */
+export function discoverTestFiles(root: string): string[] {
+  return filterTestFiles(files(root));
+}
+
+async function runTestGate(ctx: Context): Promise<GateOutput> {
+  const discovered = discoverTestFiles(ctx.root);
+  if (discovered.length === 0) return { exitCode: 1, text: "  FAIL: no test files discovered\n" };
+  let selected: readonly string[] = discovered;
+  let header = `  running ${discovered.length} test file(s)`;
+  if (ctx.shard !== undefined) {
+    const weighted = discovered.map((path) => ({
+      path,
+      weight: estimateTestWeight(readFileSync(join(ctx.root, path), "utf8")),
+    }));
+    const shards = partitionTestShards(weighted, ctx.shard.total);
+    selected = shards[ctx.shard.index - 1] ?? [];
+    if (selected.length === 0) {
+      return { exitCode: 1, text: `  FAIL: shard ${ctx.shard.index}/${ctx.shard.total} selected 0 of ${discovered.length} test file(s)\n` };
+    }
+    header = `  shard ${ctx.shard.index}/${ctx.shard.total}: ${selected.length}/${discovered.length} test file(s) (${selected.join(", ")})`;
+  }
+  const effectiveParallel = selected.length > 1 ? Math.min(ctx.parallel, selected.length) : 1;
+  const out = await run(ctx, buildTestCommand(selected, ctx.parallel));
+  return { exitCode: out.exitCode, text: `${header} [parallel=${effectiveParallel}]\n${out.text}` };
+}
+
 /** `ast-grep test` exits 0 when a rule-test names a missing rule or when a rule has no test, so CI checks both. */
 export async function runAstGrepGate(root: string, env: Env): Promise<GateOutput> {
-  const ctx = { root, env };
+  const ctx: Context = { root, env, shard: undefined, parallel: DEFAULT_TEST_PARALLEL };
   const tested = new Set(yamlIds(join(root, "rule-tests")));
   const untested = yamlIds(join(root, "rules")).filter((id) => !tested.has(id));
   const test = await run(ctx, ["ast-grep", "test", "-c", "sgconfig.yml", "--skip-snapshot-tests"]);
@@ -100,8 +141,8 @@ const GATES = {
   build: (ctx) => run(ctx, [process.execPath, "run", "build"]),
   "cf-build": (ctx) => run(ctx, [process.execPath, "run", "--cwd", "apps/registry", "build"]),
   typecheck: (ctx) => run(ctx, [bin("tsc", ctx.root), "--noEmit"]),
-  // With a browser, so no more pages at once than a small runner can hold.
-  test: (ctx) => run(ctx, [process.execPath, "test", "--max-concurrency", "3", "packages", "apps"]),
+  // Bounded worker parallelism and per-browser concurrency keep small runners fast without oversubscription.
+  test: (ctx) => runTestGate(ctx),
 } satisfies Record<string, (ctx: Context) => Promise<GateOutput>>;
 
 export type CiGateName = keyof typeof GATES;
@@ -110,35 +151,84 @@ export const ALL_CI_GATES = Object.keys(GATES) as readonly CiGateName[];
 const SERIAL: readonly CiGateName[] = ["build", "cf-build", "typecheck", "test"];
 
 export type ParsedCiArgs =
-  | { readonly ok: true; readonly mode: "all" | "only" | "skip"; readonly gates: readonly CiGateName[] }
+  | {
+      readonly ok: true;
+      readonly mode: "all" | "only" | "skip";
+      readonly gates: readonly CiGateName[];
+      readonly shard: TestShard | undefined;
+      readonly parallel: number;
+    }
   | { readonly ok: true; readonly mode: "list" }
   | { readonly ok: true; readonly mode: "help" }
   | { readonly ok: false; readonly error: string };
 
-const USAGE = "usage: bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...> | --list | --help]";
+const USAGE = "usage: bun scripts/ci.ts [--all | --only <gate,...> | --skip <gate,...>] [--shard <i/n>] [--parallel <n>] | --list | --help";
+
+function readFlagValue(argv: readonly string[], idx: number, flag: string): { readonly value: string; readonly next: number } | undefined {
+  const token = argv[idx] ?? "";
+  if (token.startsWith(`${flag}=`)) {
+    const value = token.slice(flag.length + 1);
+    return value.length > 0 ? { value, next: idx } : undefined;
+  }
+  const value = argv[idx + 1];
+  return value !== undefined && value.length > 0 ? { value, next: idx + 1 } : undefined;
+}
 
 export function parseCiArgs(argv: readonly string[]): ParsedCiArgs {
-  if (argv.length === 0 || (argv.length === 1 && argv[0] === "--all")) {
-    return { ok: true, mode: "all", gates: ALL_CI_GATES };
-  }
-  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
-    return { ok: true, mode: "help" };
-  }
-  if (argv.length === 1 && argv[0] === "--list") {
-    return { ok: true, mode: "list" };
-  }
-  const [flag, value, ...rest] = argv.length === 1 ? (argv[0] ?? "").split(/=(.*)/s, 2) : argv;
-  if ((flag !== "--only" && flag !== "--skip") || !value || rest.length > 0) {
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) return { ok: true, mode: "help" };
+  if (argv.length === 1 && argv[0] === "--list") return { ok: true, mode: "list" };
+
+  let mode: "all" | "only" | "skip" | undefined;
+  let gates: readonly CiGateName[] = ALL_CI_GATES;
+  let shard: TestShard | undefined;
+  let parallel: number | undefined;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? "";
+    if (arg === "--all") {
+      if (mode !== undefined) return { ok: false, error: USAGE };
+      mode = "all";
+      continue;
+    }
+    if (arg === "--only" || arg.startsWith("--only=") || arg === "--skip" || arg.startsWith("--skip=")) {
+      if (mode !== undefined) return { ok: false, error: USAGE };
+      const flag = arg.startsWith("--only") ? "--only" : "--skip";
+      const read = readFlagValue(argv, i, flag);
+      if (!read) return { ok: false, error: USAGE };
+      i = read.next;
+      const names = read.value.split(",").map((name) => name.trim());
+      const unknown = names.filter((name) => !(ALL_CI_GATES as readonly string[]).includes(name));
+      if (unknown.length > 0) {
+        return { ok: false, error: `unknown gate ${unknown.map((name) => `'${name}'`).join(", ")} (expected: ${ALL_CI_GATES.join(", ")})` };
+      }
+      mode = flag === "--only" ? "only" : "skip";
+      gates = ALL_CI_GATES.filter((gate) => names.includes(gate) === (mode === "only"));
+      if (gates.length === 0) return { ok: false, error: "no gate left to run" };
+      continue;
+    }
+    if (arg === "--shard" || arg.startsWith("--shard=")) {
+      if (shard !== undefined) return { ok: false, error: "duplicate --shard flag" };
+      const read = readFlagValue(argv, i, "--shard");
+      if (!read) return { ok: false, error: USAGE };
+      i = read.next;
+      const parsedShard = parseShardValue(read.value);
+      if (!parsedShard) return { ok: false, error: `invalid --shard '${read.value}' (expected <index>/<total> with 1 <= index <= total)` };
+      shard = parsedShard;
+      continue;
+    }
+    if (arg === "--parallel" || arg.startsWith("--parallel=")) {
+      if (parallel !== undefined) return { ok: false, error: "duplicate --parallel flag" };
+      const read = readFlagValue(argv, i, "--parallel");
+      if (!read) return { ok: false, error: USAGE };
+      i = read.next;
+      if (!/^[1-9]\d*$/.test(read.value)) return { ok: false, error: `invalid --parallel '${read.value}' (expected positive integer)` };
+      parallel = Number(read.value);
+      continue;
+    }
     return { ok: false, error: USAGE };
   }
-  const names = value.split(",").map((name) => name.trim());
-  const unknown = names.filter((name) => !(ALL_CI_GATES as readonly string[]).includes(name));
-  if (unknown.length > 0) {
-    return { ok: false, error: `unknown gate ${unknown.map((name) => `'${name}'`).join(", ")} (expected: ${ALL_CI_GATES.join(", ")})` };
-  }
-  const mode = flag === "--only" ? "only" : "skip";
-  const gates = ALL_CI_GATES.filter((gate) => names.includes(gate) === (mode === "only"));
-  return gates.length > 0 ? { ok: true, mode, gates } : { ok: false, error: "no gate left to run" };
+
+  return { ok: true, mode: mode ?? "all", gates, shard, parallel: parallel ?? DEFAULT_TEST_PARALLEL };
 }
 
 const gitStatus = (root: string): string =>
@@ -182,7 +272,12 @@ async function main(argv: readonly string[]): Promise<number> {
     );
     return 0;
   }
-  return runPipeline(parsed.gates, { root: join(import.meta.dir, ".."), env: process.env });
+  return runPipeline(parsed.gates, {
+    root: join(import.meta.dir, ".."),
+    env: process.env,
+    shard: parsed.shard,
+    parallel: parsed.parallel,
+  });
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
