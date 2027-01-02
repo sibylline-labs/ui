@@ -51,6 +51,31 @@ const BEHIND_INSPECTOR = "max-lg:hidden max-2xl:@max-2xl:hidden";
 export function GraphCanvas(props: CanvasProps) {
   const engine = useCanvasEngine({ ...props, hasContextTray: props.hasContextTray ?? Boolean(props.contextTray) });
   const cursorClass = engine.cursorMode === "grabbing" ? "cursor-grabbing" : engine.cursorMode === "pointer" ? "cursor-pointer" : "cursor-grab";
+  const showLayerCue =
+    props.layout.kind === "bands" &&
+    engine.bandWindow !== null &&
+    (engine.bandWindow.offLeft > 0 || engine.bandWindow.offRight > 0);
+  const layerCue =
+    showLayerCue && engine.bandWindow !== null ? (
+      <LayerCue
+        window={engine.bandWindow}
+        isRooted={props.scene.root !== null}
+        inline={props.focusBanner !== null}
+        className={
+          props.focusBanner !== null
+            ? cn(
+                props.inspectorOpen && BEHIND_INSPECTOR,
+                props.inspectorOpen
+                  ? "2xl:@[60rem]:col-start-3 2xl:@[60rem]:justify-self-end"
+                  : "@[60rem]:col-start-3 @[60rem]:justify-self-end",
+              )
+            : props.inspectorOpen
+              ? cn(BEHIND_INSPECTOR, "lg:right-94 2xl:right-3")
+              : undefined
+        }
+        onStep={engine.stepBand}
+      />
+    ) : null;
 
   return (
     <div ref={engine.containerRef} className="graph-lab-canvas @container relative min-h-0 min-w-0 flex-1 touch-none overflow-hidden">
@@ -88,20 +113,12 @@ export function GraphCanvas(props: CanvasProps) {
           label={props.focusBanner.label}
           detail={props.focusBanner.detail}
           inspectorOpen={props.inspectorOpen}
+          layerCue={layerCue}
           onFrame={() => engine.frameNodeIds(props.focusBanner?.nodeIds ?? [])}
           onClear={props.onClearFocus}
         />
       ) : (
-        props.layout.kind === "bands" &&
-        engine.bandWindow !== null &&
-        (engine.bandWindow.offLeft > 0 || engine.bandWindow.offRight > 0) && (
-          <LayerCue
-            window={engine.bandWindow}
-            isRooted={props.scene.root !== null}
-            className={props.inspectorOpen ? cn(BEHIND_INSPECTOR, "lg:right-94 2xl:right-3") : undefined}
-            onStep={engine.stepBand}
-          />
-        )
+        layerCue
       )}
 
       {engine.tip && <CanvasTooltip tip={engine.tip} tipElRef={engine.tipElRef} viewport={engine.size} nameOf={props.nameOf} />}

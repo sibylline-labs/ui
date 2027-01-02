@@ -18,8 +18,14 @@ const COLUMN_TOP_PAD_WITH_TRAY = 54;
 /** Bottom clearance (px) reserved above the floating ContextTray HUD strip. */
 export const CONTEXT_TRAY_BOTTOM_INSET = 64;
 
+/** Minimum available canvas width (px) where FocusBanner and LayerCue share the top row without stacking. */
+export const TOP_HUD_SIDE_BY_SIDE_MIN_W = 960;
+
 /** Top clearance (px) reserved below the floating FocusBanner HUD strip. */
 export const FOCUS_BANNER_TOP_INSET = 64;
+
+/** Top clearance (px) reserved below FocusBanner + stacked LayerCue in Bands view. */
+export const STACKED_TOP_HUD_INSET = 104;
 
 export type BandWindow = {
   readonly total: number;
@@ -502,10 +508,30 @@ export function floatingContextTrayInset(
   return canvasWidth >= CONTEXT_TRAY_MIN_CANVAS_W ? CONTEXT_TRAY_BOTTOM_INSET : 0;
 }
 
-/** Return the top clearance (px) needed when the floating FocusBanner is rendered over the canvas. */
-export function floatingFocusBannerInset(hasFocusBanner: boolean, canvasHeight: number): number {
+/**
+ * Return true when `FocusBanner` and a Bands `LayerCue` stack onto two top rows rather than
+ * sharing a single top row (`>= 960px` available canvas width outside the floating Inspector).
+ */
+export function isLayerCueStacked(
+  hasFocusBanner: boolean,
+  layoutKind: Layout["kind"],
+  columnCount: number,
+  inspectorOpen: boolean,
+  canvasWidth: number,
+  viewportWidth: number,
+): boolean {
+  if (!hasFocusBanner || layoutKind !== "bands" || columnCount < 2 || canvasWidth <= 0) return false;
+  if (inspectorOpen) {
+    if (viewportWidth > 0 && viewportWidth < DESKTOP_INSPECTOR_MIN_W) return false;
+    if (viewportWidth < DOCKED_INSPECTOR_MIN_W) return true;
+  }
+  return canvasWidth < TOP_HUD_SIDE_BY_SIDE_MIN_W;
+}
+
+/** Return the top clearance (px) needed when the floating FocusBanner (and optional stacked LayerCue) is rendered over the canvas. */
+export function floatingFocusBannerInset(hasFocusBanner: boolean, canvasHeight: number, stackedLayerCue = false): number {
   if (!hasFocusBanner || canvasHeight <= 0) return 0;
-  return FOCUS_BANNER_TOP_INSET;
+  return stackedLayerCue ? STACKED_TOP_HUD_INSET : FOCUS_BANNER_TOP_INSET;
 }
 
 /**

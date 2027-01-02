@@ -5,7 +5,7 @@
  * keyboard shortcuts popover, and active-lens focus banner.
  */
 import { ChevronLeft, ChevronRight, Crosshair, HelpCircle, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../cn.ts";
 import { Button } from "../components/button.tsx";
@@ -123,11 +123,13 @@ export function CanvasTooltip({
 export function LayerCue({
   window: win,
   isRooted,
+  inline = false,
   className,
   onStep,
 }: {
   readonly window: BandWindow;
   readonly isRooted: boolean;
+  readonly inline?: boolean | undefined;
   readonly className?: string | undefined;
   readonly onStep: (dir: -1 | 1) => void;
 }) {
@@ -146,7 +148,8 @@ export function LayerCue({
       aria-label="Graph layers"
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        "absolute top-3 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-hairline-strong bg-panel p-0.5 font-mono text-micro text-ink-2 shadow-soft tabular-nums transition-all duration-200",
+        inline ? "pointer-events-auto shrink-0" : "absolute top-3 right-3 z-10",
+        "flex items-center gap-0.5 rounded-lg border border-hairline-strong bg-panel p-0.5 font-mono text-micro text-ink-2 shadow-soft tabular-nums transition-all duration-200",
         className,
       )}
     >
@@ -184,25 +187,41 @@ export function FocusBanner({
   label,
   detail,
   inspectorOpen,
+  layerCue,
   onFrame,
   onClear,
 }: {
   readonly label: string;
   readonly detail?: string | undefined;
   readonly inspectorOpen: boolean;
+  readonly layerCue?: ReactNode;
   readonly onFrame: () => void;
   readonly onClear: () => void;
 }) {
+  const hasCue = Boolean(layerCue);
   return (
     <div
-      className={
-        inspectorOpen
-          ? "pointer-events-none absolute top-3 right-3 left-3 z-10 flex justify-center lg:right-94 2xl:right-3"
-          : "pointer-events-none absolute top-3 right-3 left-3 z-10 flex justify-center"
-      }
+      className={cn(
+        "pointer-events-none absolute top-3 right-3 left-3 z-10",
+        inspectorOpen && "lg:right-94 2xl:right-3",
+        hasCue
+          ? cn(
+              "flex flex-col items-center gap-2",
+              inspectorOpen
+                ? "2xl:@[60rem]:grid 2xl:@[60rem]:grid-cols-[1fr_minmax(0,auto)_1fr] 2xl:@[60rem]:items-center"
+                : "@[60rem]:grid @[60rem]:grid-cols-[1fr_minmax(0,auto)_1fr] @[60rem]:items-center",
+            )
+          : "flex justify-center",
+      )}
     >
       <div
-        className="pointer-events-auto flex min-w-0 max-w-[min(28rem,100%)] items-center gap-2 rounded-sm border border-hairline-strong bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel"
+        className={cn(
+          "pointer-events-auto flex min-w-0 max-w-[min(28rem,100%)] items-center gap-2 rounded-sm border border-hairline-strong bg-raised py-1 pr-1.5 pl-3 text-micro shadow-panel",
+          hasCue &&
+            (inspectorOpen
+              ? "2xl:@[60rem]:col-start-2 2xl:@[60rem]:justify-self-center"
+              : "@[60rem]:col-start-2 @[60rem]:justify-self-center"),
+        )}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-[50%] bg-accent" />
@@ -216,6 +235,7 @@ export function FocusBanner({
           <X />
         </Button>
       </div>
+      {layerCue}
     </div>
   );
 }
