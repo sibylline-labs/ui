@@ -150,8 +150,13 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel scroll reset in Chrome
     }
     await wear(page, "sibylline", "light");
 
-    // Scroll Trust down, then switch back to Overview via the all-questions drawer.
-    const scrolledTrust = await scrollListTo(list, 400);
+    // Clicking the already-active Trust chip keeps scrollTop at 0 (and captures Trust at top before scrolling down).
+    await trustButton.click();
+    await settle(page);
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+
+    // Scroll Trust to bottom, then switch back to Overview via the all-questions drawer.
+    const scrolledTrust = await scrollListTo(list, 10_000);
     expect(scrolledTrust.scrollTop).toBeGreaterThan(150);
     await ask.locator("button[aria-expanded]").click();
     await settle(page);
@@ -210,8 +215,13 @@ describe.skipIf(browser === undefined)("GraphLab AskPanel scroll reset in Chrome
     expect(await checkPage(page, CORNERS)).toEqual([]);
     expect(await axeDefects(page)).toEqual([]);
 
-    // Scroll Trust down and switch to Overview via all-questions drawer.
-    const scrolledTrust = await scrollListTo(list, 400);
+    // Tapping the already-active Trust chip keeps scrollTop at 0 (and captures Trust at top before scrolling down).
+    await ask.getByRole("button", { name: "Trust", exact: true }).tap();
+    await settle(page);
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+
+    // Scroll Trust to bottom and switch to Overview via all-questions drawer.
+    const scrolledTrust = await scrollListTo(list, 10_000);
     expect(scrolledTrust.scrollTop).toBeGreaterThan(150);
     await ask.locator("button[aria-expanded]").tap();
     await settle(page);
