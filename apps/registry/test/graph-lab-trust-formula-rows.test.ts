@@ -111,7 +111,11 @@ async function measureAnchorRows(inspector: Locator): Promise<MeasuredAnchorRow[
   return inspector.evaluate((aside) => {
     const insRect = aside.getBoundingClientRect();
     const groups = [...aside.querySelectorAll<HTMLElement>('[data-slot="trust-formula-group"]')];
-    const rows = [...aside.querySelectorAll<HTMLElement>('[data-slot="anchor-leaf-row"]')];
+    const rows = [
+      ...aside.querySelectorAll<HTMLElement>(
+        '[data-slot="anchor-leaf-row"], [data-slot="trust-formula-group"] > div:last-child > :is(button[title^="srn:"], div[title^="srn:"])',
+      ),
+    ];
     return rows.map((row) => {
       const rowRect = row.getBoundingClientRect();
       const parentGroup = row.closest<HTMLElement>('[data-slot="trust-formula-group"]');
