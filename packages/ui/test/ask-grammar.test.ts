@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { computeMenuScrollState, formatAskMenuScrollHint, formatAskMenuVisibleRange, type AskMenuItemMetric } from "../src/graph-lab/ask-lens-menu.tsx";
 import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveSectionNote } from "../src/graph-lab/ask-panel.tsx";
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
@@ -641,5 +642,164 @@ describe("graph-lab breakable identifier segmentation", () => {
       expect(actual).toEqual(expected);
       expect(actual.join("")).toBe(input);
     }
+  });
+});
+
+function shiftedItems(heights: readonly number[], scrollTop: number): readonly AskMenuItemMetric[] {
+  let cursor = 6;
+  return heights.map((height) => {
+    const item = { top: cursor - scrollTop, bottom: cursor + height - scrollTop };
+    cursor += height + 2;
+    return item;
+  });
+}
+
+describe("graph-lab AskLensMenu scroll affordance state and grammar", () => {
+  // admits: algorithmic: viewport-relative item partition arithmetic, edge clamping, and singular-vs-plural footer formatting across scroll states cannot be proven by TypeScript types or ast-grep.
+  test("computeMenuScrollState, formatAskMenuScrollHint, and formatAskMenuVisibleRange cover non-overflow, top/mid/near-bottom/bottom scroll partitions, and singular/plural lens grammar", () => {
+    const heights12 = [33, 54, 54, 54, 54, 54, 54, 54, 54, 54, 54, 54] as const;
+    const totalHeight12 = 6 + heights12.reduce((sum, h) => sum + h, 0) + (heights12.length - 1) * 2 + 6;
+    const clientHeight = 240;
+
+    // 1. Empty and zero-height (pre-layout) lists never claim overflow.
+    const empty = computeMenuScrollState({ scrollTop: 0, clientHeight: 240, scrollHeight: 12, items: [] });
+    expect(empty.overflows).toBe(false);
+    expect(formatAskMenuScrollHint(empty)).toBeNull();
+    expect(formatAskMenuVisibleRange(empty)).toBe("");
+
+    const unlaidOut = computeMenuScrollState({ scrollTop: 0, clientHeight: 0, scrollHeight: 500, items: shiftedItems(heights12, 0) });
+    expect(unlaidOut.overflows).toBe(false);
+    expect(formatAskMenuScrollHint(unlaidOut)).toBeNull();
+
+    // 2. Short list fitting cleanly within viewport hides fades and footer.
+    const fits = computeMenuScrollState({
+      scrollTop: 0,
+      clientHeight: 240,
+      scrollHeight: 160,
+      items: shiftedItems([33, 54, 54], 0),
+    });
+    expect(fits).toEqual({
+      overflows: false,
+      canScrollUp: false,
+      canScrollDown: false,
+      aboveCount: 0,
+      visibleStart: 1,
+      visibleEnd: 3,
+      belowCount: 0,
+      total: 3,
+    });
+    expect(formatAskMenuScrollHint(fits)).toBeNull();
+    expect(formatAskMenuVisibleRange(fits)).toBe("1\u20133 of 3");
+
+    // 3. Top of 12-lens list: 5 items intersecting (4 full + 5th peeking 31px), 7 hidden below.
+    const atTop = computeMenuScrollState({
+      scrollTop: 0,
+      clientHeight,
+      scrollHeight: totalHeight12,
+      items: shiftedItems(heights12, 0),
+    });
+    expect(atTop).toEqual({
+      overflows: true,
+      canScrollUp: false,
+      canScrollDown: true,
+      aboveCount: 0,
+      visibleStart: 1,
+      visibleEnd: 5,
+      belowCount: 7,
+      total: 12,
+    });
+    expect(atTop.aboveCount + (atTop.visibleEnd - atTop.visibleStart + 1) + atTop.belowCount).toBe(12);
+    expect(formatAskMenuScrollHint(atTop)).toBe("Scroll · 7 more lenses");
+    expect(formatAskMenuVisibleRange(atTop)).toBe("1\u20135 of 12");
+
+    // 4. Mid-scroll: both fades active and exact partition preserved.
+    const mid = computeMenuScrollState({
+      scrollTop: 150,
+      clientHeight,
+      scrollHeight: totalHeight12,
+      items: shiftedItems(heights12, 150),
+    });
+    expect(mid.overflows).toBe(true);
+    expect(mid.canScrollUp).toBe(true);
+    expect(mid.canScrollDown).toBe(true);
+    expect(mid.aboveCount).toBeGreaterThan(0);
+    expect(mid.belowCount).toBeGreaterThan(0);
+    expect(mid.aboveCount + (mid.visibleEnd - mid.visibleStart + 1) + mid.belowCount).toBe(12);
+    expect(formatAskMenuScrollHint(mid)).toBe(`Scroll · ${mid.belowCount} more lenses`);
+
+    // 5. Singular belowCount (exactly 1 lens hidden below).
+    const oneBelow = computeMenuScrollState({
+      scrollTop: totalHeight12 - clientHeight - 60,
+      clientHeight,
+      scrollHeight: totalHeight12,
+      items: shiftedItems(heights12, totalHeight12 - clientHeight - 60),
+    });
+    expect(oneBelow.canScrollDown).toBe(true);
+    expect(oneBelow.belowCount).toBe(1);
+    expect(formatAskMenuScrollHint(oneBelow)).toBe("Scroll · 1 more lens");
+
+    // 6. Near-bottom clipped tail (last item partially visible, belowCount === 0 while canScrollDown === true).
+    const nearBottom = computeMenuScrollState({
+      scrollTop: totalHeight12 - clientHeight - 15,
+      clientHeight,
+      scrollHeight: totalHeight12,
+      items: shiftedItems(heights12, totalHeight12 - clientHeight - 15),
+    });
+    expect(nearBottom.canScrollDown).toBe(true);
+    expect(nearBottom.belowCount).toBe(0);
+    expect(formatAskMenuScrollHint(nearBottom)).toBe("Scroll for more");
+
+    // 7. At bottom: bottom fade clears, top fade active, 4 bottom 54px items fit cleanly (9-12) while 8 sit above.
+    const atBottom = computeMenuScrollState({
+      scrollTop: totalHeight12 - clientHeight,
+      clientHeight,
+      scrollHeight: totalHeight12,
+      items: shiftedItems(heights12, totalHeight12 - clientHeight),
+    });
+    expect(atBottom.canScrollUp).toBe(true);
+    expect(atBottom.canScrollDown).toBe(false);
+    expect(atBottom.belowCount).toBe(0);
+    expect(atBottom.aboveCount).toBe(8);
+    expect(atBottom.visibleEnd).toBe(12);
+    expect(atBottom.aboveCount + (atBottom.visibleEnd - atBottom.visibleStart + 1) + atBottom.belowCount).toBe(12);
+    expect(formatAskMenuScrollHint(atBottom)).toBe("Scroll up · 8 lenses");
+    expect(formatAskMenuVisibleRange(atBottom)).toBe("9\u201312 of 12");
+
+    // 8. Singular aboveCount (1 lens above at scroll end) and clipped-top-only fallback.
+    const oneAbove = computeMenuScrollState({
+      scrollTop: 50,
+      clientHeight: 200,
+      scrollHeight: 250,
+      items: shiftedItems([40, 60, 60, 60], 50),
+    });
+    expect(oneAbove.canScrollUp).toBe(true);
+    expect(oneAbove.canScrollDown).toBe(false);
+    expect(oneAbove.aboveCount).toBe(1);
+    expect(formatAskMenuScrollHint(oneAbove)).toBe("Scroll up · 1 lens");
+
+    const clippedTopOnly = computeMenuScrollState({
+      scrollTop: 20,
+      clientHeight: 200,
+      scrollHeight: 220,
+      items: shiftedItems([50, 50, 50, 50], 20),
+    });
+    expect(clippedTopOnly.canScrollUp).toBe(true);
+    expect(clippedTopOnly.canScrollDown).toBe(false);
+    expect(clippedTopOnly.aboveCount).toBe(0);
+    expect(formatAskMenuScrollHint(clippedTopOnly)).toBe("Scroll up");
+
+    // 9. Single visible item in a very short viewport formats without redundant en-dash.
+    const singleVisible = computeMenuScrollState({
+      scrollTop: 0,
+      clientHeight: 36,
+      scrollHeight: 100,
+      items: [
+        { top: 4, bottom: 32 },
+        { top: 34, bottom: 64 },
+      ],
+    });
+    expect(singleVisible.visibleStart).toBe(1);
+    expect(singleVisible.visibleEnd).toBe(1);
+    expect(formatAskMenuVisibleRange(singleVisible)).toBe("1 of 2");
   });
 });

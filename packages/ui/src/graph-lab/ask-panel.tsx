@@ -11,6 +11,7 @@ import { Check, ChevronDown, Copy, Crosshair } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { cn } from "../cn.ts";
 import { type QuestionId, type Row, type Section, type Tone, type WhatIf } from "./ask.ts";
+import { AskLensMenu } from "./ask-lens-menu.tsx";
 import { BreakableText, useClipboardCopy } from "./primitives.tsx";
 import { plural } from "./text.ts";
 
@@ -127,29 +128,13 @@ export function AskPanel(props: AskPanelProps) {
         </button>
 
         {menuOpen ? (
-          <nav aria-label="All graph questions" className="mt-2 max-h-64 space-y-0.5 overflow-y-auto rounded-lg border border-hairline bg-panel p-1.5 shadow-soft">
-            {props.questions.map((q) => (
-              <button
-                key={q.id}
-                type="button"
-                onClick={() => {
-                  props.onQuestion(q.id);
-                  setMenuOpen(false);
-                }}
-                aria-pressed={props.question === q.id}
-                className={cn(
-                  "flex w-full cursor-pointer items-baseline justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui transition-colors duration-150",
-                  props.question === q.id ? "bg-ink/6 font-medium text-ink" : "text-ink-2 hover:bg-ink/4 hover:text-ink",
-                  !q.available && props.question !== q.id && "text-ink-3",
-                )}
-              >
-                <span className="min-w-0 break-words">
-                  <BreakableText>{q.text}</BreakableText>
-                </span>
-                <span className="shrink-0 font-mono text-micro text-ink-3">{SHORT_LABEL[q.id]}</span>
-              </button>
-            ))}
-          </nav>
+          <AskLensMenu
+            questions={props.questions}
+            question={props.question}
+            shortLabels={SHORT_LABEL}
+            onQuestion={props.onQuestion}
+            onClose={() => setMenuOpen(false)}
+          />
         ) : (
           <div className="mt-2 flex flex-wrap items-center gap-1">
             {quickPills.map((id) => {
