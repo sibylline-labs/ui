@@ -31,7 +31,12 @@ export type CanvasProps = {
   readonly fitSignal: number;
   readonly focusRequest: FocusRequest | null;
   readonly highlight: Highlight;
-  readonly focusBanner: { readonly label: string; readonly detail?: string; readonly nodeIds: readonly string[] } | null;
+  readonly focusBanner: {
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly nodeIds: readonly string[];
+    readonly preview?: boolean | undefined;
+  } | null;
   readonly inspectorOpen: boolean;
   readonly onClearFocus: () => void;
   readonly cut: ReadonlySet<string> | null;
@@ -112,6 +117,7 @@ export function GraphCanvas(props: CanvasProps) {
         <FocusBanner
           label={props.focusBanner.label}
           detail={props.focusBanner.detail}
+          preview={props.focusBanner.preview}
           inspectorOpen={props.inspectorOpen}
           layerCue={layerCue}
           onFrame={() => engine.frameNodeIds(props.focusBanner?.nodeIds ?? [])}
