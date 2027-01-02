@@ -390,4 +390,67 @@ describe("graph-lab singular noun pluralization", () => {
     expect(formatForwardReachSummary(2, 0)).toBe("Forward reach · 2 services · 0 doors");
     expect(formatForwardReachSummary(5, 2)).toBe("Forward reach · 5 services · 2 doors");
   });
+
+  // admits: algorithmic: runtime singular-vs-plural seam-count inflection across 0, 1, 2, and 3 anchored calls seams for secret and external-resource trust roots in trustLens cannot be proven by types or lint.
+  test("trustLens trust root rows format anchored seam counts with explicit singular and plural seam units", () => {
+    const graph = mkGraph(
+      [
+        mkNode("srn:svc:edge-a", "svc", "edge-a"),
+        mkNode("srn:svc:edge-b", "svc", "edge-b"),
+        mkNode("srn:svc:edge-c", "svc", "edge-c"),
+        mkNode("srn:svc:edge-d", "svc", "edge-d"),
+        mkNode("srn:secret:ext/KEY_ZERO", "secret", "KEY_ZERO"),
+        mkNode("srn:secret:ext/KEY_ONE", "secret", "KEY_ONE"),
+        { ...mkNode("srn:res:vendor/jwks-two", "res", "jwks-two"), probe: "jwks", observed: true },
+        mkNode("srn:secret:core/KEY_THREE", "secret", "KEY_THREE"),
+        {
+          ...mkNode("srn:obj:core/Order", "obj", "Order"),
+          states: { verified: { kind: "minted", independent: true } },
+        },
+      ],
+      [
+        // Hold KEY_ZERO and KEY_THREE in estate to cover both unanchored secret custody and self-forgeable alarm rows.
+        mkEdge("e-read-zero", "srn:svc:edge-a", "srn:secret:ext/KEY_ZERO", "reads"),
+        mkEdge("e-read-three", "srn:svc:edge-a", "srn:secret:core/KEY_THREE", "reads"),
+        // 1 anchored seam on KEY_ONE
+        { ...mkEdge("e-one-1", "srn:svc:edge-a", "srn:svc:edge-b", "calls", "https"), trustAnchors: { srn: "srn:secret:ext/KEY_ONE" } },
+        // 2 anchored seams on probed resource jwks-two
+        { ...mkEdge("e-two-1", "srn:svc:edge-a", "srn:svc:edge-c", "calls", "https"), trustAnchors: { srn: "srn:res:vendor/jwks-two" } },
+        { ...mkEdge("e-two-2", "srn:svc:edge-b", "srn:svc:edge-c", "calls", "https"), trustAnchors: { srn: "srn:res:vendor/jwks-two" } },
+        // 3 anchored seams on self-forgeable secret KEY_THREE
+        {
+          ...mkEdge("e-three-1", "srn:svc:edge-a", "srn:svc:edge-d", "calls", "https"),
+          out: ["srn:obj:core/Order#verified"],
+          trustAnchors: { srn: "srn:secret:core/KEY_THREE" },
+        },
+        { ...mkEdge("e-three-2", "srn:svc:edge-b", "srn:svc:edge-d", "calls", "https"), trustAnchors: { srn: "srn:secret:core/KEY_THREE" } },
+        { ...mkEdge("e-three-3", "srn:svc:edge-c", "srn:svc:edge-d", "calls", "https"), trustAnchors: { srn: "srn:secret:core/KEY_THREE" } },
+      ],
+    );
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set<NodeKind>(["svc", "secret", "res", "obj"]),
+      types: new Set<EdgeType>(["calls", "reads"]),
+    });
+    if (reach === null) throw new Error("Whole-estate walk returned null");
+    const scene = sceneOf(idx, reach, false, new Set());
+    const sections = answer("trust", { idx, scene, target: null });
+    const rootSection = sections.find((section) => section.heading?.startsWith("Trust roots"));
+    expect(rootSection).toBeDefined();
+
+    const byId = new Map((rootSection?.rows ?? []).map((row) => [row.id, row]));
+    expect(byId.size).toBe(4);
+    expect(byId.get("trust:root:srn:secret:ext/KEY_ZERO")?.figure).toBe("0 seams");
+    expect(byId.get("trust:root:srn:secret:ext/KEY_ONE")?.figure).toBe("1 seam");
+    expect(byId.get("trust:root:srn:res:vendor/jwks-two")?.figure).toBe("2 seams");
+    expect(byId.get("trust:root:srn:secret:core/KEY_THREE")?.figure).toBe("3 seams");
+
+    for (const row of rootSection?.rows ?? []) {
+      expect(row.figure).toMatch(/^\d+ seams?$/);
+      expect(row.figure).not.toMatch(/^\d+s$/);
+    }
+  });
 });

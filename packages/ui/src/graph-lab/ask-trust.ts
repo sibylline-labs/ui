@@ -99,7 +99,7 @@ export function trustLens(ctx: AskContext): Section[] {
           ? `${r.isEstateHeld ? `held by ${list(r.blast.custodians.map((c) => c.name), 2)}` : "external secret"} · ${plural(r.blast.services.length, "service")} in blast`
           : `probed (${r.probe}) · ${plural(r.blast.anchoredEdges.length, "seam")}`,
     tone: r.alarm === "self-forgeable" ? "risk" : r.alarm !== null ? "warn" : "ok",
-    figure: `${r.blast.anchoredEdges.length}s`,
+    figure: plural(r.blast.anchoredEdges.length, "seam"),
     nodes: r.blast.allNodeIds,
     edges: r.blast.allEdgeIds,
     select: r.node ? r.srn : undefined,
