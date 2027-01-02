@@ -13,6 +13,11 @@ import type { EdgeType, NodeKind } from "./model.ts";
 import { asLabel, KIND_WORD, type Scene, type SceneEdge, type SceneNode, TYPE_WORD } from "./scene.ts";
 import { type BandWindow, positionTooltipEl } from "./camera.ts";
 import { dashOf, FOLD_ICON, KIND_ICON, KIND_TEXT, TYPE_COLOR, TYPE_TEXT, widthOf } from "./palette.ts";
+import { plural } from "./text.ts";
+
+export function formatFoldedSecretBadge(secretCount: number): string {
+  return `· ${plural(secretCount, "secret")}`;
+}
 
 export type HoverTipData =
   | { readonly kind: "node"; readonly node: SceneNode; readonly inCount: number; readonly outCount: number; readonly x: number; readonly y: number }
@@ -47,7 +52,7 @@ function NodeTooltipBody({ node, inCount, outCount }: { readonly node: SceneNode
         <Icon className={cn("size-3 shrink-0", colorClass)} aria-hidden="true" />
         <span>{label}</span>
         {node.drift !== null && <span className="text-danger">· drift</span>}
-        {node.fold && secret && <span className="text-(--gl-secret)">· {node.secrets} secret</span>}
+        {node.fold && secret && <span className="text-(--gl-secret)">{formatFoldedSecretBadge(node.secrets)}</span>}
       </div>
       <div className="mt-0.5 truncate text-ui font-medium text-ink">{node.name}</div>
       <div className="mt-1 flex items-center gap-2 font-mono text-ink-3 tabular-nums">

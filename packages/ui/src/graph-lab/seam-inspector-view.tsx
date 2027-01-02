@@ -21,8 +21,15 @@ import { KIND_ICON, KIND_TEXT, TYPE_TEXT } from "./palette.ts";
 import { CopyId, GraphChip, useClipboardCopy } from "./primitives.tsx";
 import { asLabel, type GraphIndex, KIND_WORD, TYPE_WORD } from "./scene.ts";
 import { declarationsOf, ownerOf, pragmaGap, resolveGuards, resolveWireEnvelope } from "./seam-inspector.ts";
+import { plural } from "./text.ts";
 import { evaluateTrustPosture, seamCustodyReads, type SeamCustodyReadRow } from "./trust.ts";
 import { OpenBecauseBadge, PrincipalChips, TrustFormulaTree, TrustPostureBadge } from "./trust-posture.tsx";
+
+export function formatCustodyReadsHeader(totalCount: number, secretCount: number): string {
+  return secretCount > 0
+    ? `Reads custody & config · ${totalCount} (${plural(secretCount, "secret")})`
+    : `Reads custody & config · ${totalCount}`;
+}
 
 export type SeamInspectorViewProps = {
   readonly idx: GraphIndex;
@@ -61,10 +68,7 @@ function CustodyReadsSection({ rows, onSelect }: { readonly rows: readonly SeamC
         onClick={() => setExpanded((o) => !o)}
         className="flex w-full cursor-pointer items-center justify-between gap-2 py-1 text-left font-mono text-micro font-medium text-ink-3 transition-colors hover:text-ink"
       >
-        <span className="tabular-nums">
-          Reads custody & config · {rows.length}
-          {secretCount > 0 ? ` (${secretCount} secret)` : ""}
-        </span>
+        <span className="tabular-nums">{formatCustodyReadsHeader(rows.length, secretCount)}</span>
         <ChevronDown className={cn("size-3.5 transition-transform duration-150", expanded && "rotate-180")} aria-hidden="true" />
       </button>
       {expanded && (

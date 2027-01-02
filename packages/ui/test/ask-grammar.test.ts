@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { formatAskLensHeader, formatWhatIfOutcome } from "../src/graph-lab/ask-panel.tsx";
+import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
+import { formatForwardReachSummary } from "../src/graph-lab/inspector.tsx";
+import { formatCustodyReadsHeader } from "../src/graph-lab/seam-inspector-view.tsx";
 import {
   answer,
   EDGE_TYPES,
@@ -357,5 +360,34 @@ describe("graph-lab singular noun pluralization", () => {
       expect(formatWithheldKindTitle(kind, 1)).toBe(`Show 1 ${one}`);
       expect(formatWithheldKindTitle(kind, 2)).toBe(`Show 2 ${many}`);
     }
+  });
+
+  // admits: algorithmic: runtime singular-vs-plural inflection on folded fan secret counts (0, 1, N > 1) in formatFoldedSecretBadge cannot be proven by types or lint.
+  test("formatFoldedSecretBadge pluralizes folded secret counts for zero, singular, and plural fans", () => {
+    expect(formatFoldedSecretBadge(0)).toBe("· 0 secrets");
+    expect(formatFoldedSecretBadge(1)).toBe("· 1 secret");
+    expect(formatFoldedSecretBadge(2)).toBe("· 2 secrets");
+    expect(formatFoldedSecretBadge(3)).toBe("· 3 secrets");
+    expect(formatFoldedSecretBadge(5)).toBe("· 5 secrets");
+  });
+
+  // admits: algorithmic: runtime zero-omission and singular-vs-plural inflection (0, 1, N > 1 secrets) in formatCustodyReadsHeader cannot be proven by types or lint.
+  test("formatCustodyReadsHeader omits secret suffix at zero and inflects singular vs plural secret counts", () => {
+    expect(formatCustodyReadsHeader(2, 0)).toBe("Reads custody & config · 2");
+    expect(formatCustodyReadsHeader(2, 1)).toBe("Reads custody & config · 2 (1 secret)");
+    expect(formatCustodyReadsHeader(4, 2)).toBe("Reads custody & config · 4 (2 secrets)");
+    expect(formatCustodyReadsHeader(3, 3)).toBe("Reads custody & config · 3 (3 secrets)");
+  });
+
+  // admits: algorithmic: runtime independent singular-vs-plural inflection across both service and door counts (0, 1, N > 1 matrix) in formatForwardReachSummary cannot be proven by types or lint.
+  test("formatForwardReachSummary pluralizes both service and door counts across zero, singular, and plural combinations", () => {
+    expect(formatForwardReachSummary(0, 0)).toBe("Forward reach · 0 services · 0 doors");
+    expect(formatForwardReachSummary(0, 1)).toBe("Forward reach · 0 services · 1 door");
+    expect(formatForwardReachSummary(0, 2)).toBe("Forward reach · 0 services · 2 doors");
+    expect(formatForwardReachSummary(1, 0)).toBe("Forward reach · 1 service · 0 doors");
+    expect(formatForwardReachSummary(1, 1)).toBe("Forward reach · 1 service · 1 door");
+    expect(formatForwardReachSummary(1, 2)).toBe("Forward reach · 1 service · 2 doors");
+    expect(formatForwardReachSummary(2, 0)).toBe("Forward reach · 2 services · 0 doors");
+    expect(formatForwardReachSummary(5, 2)).toBe("Forward reach · 5 services · 2 doors");
   });
 });
