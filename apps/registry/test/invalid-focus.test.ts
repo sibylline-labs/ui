@@ -13,6 +13,7 @@ import { contrast, SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
 import type { Locator, Page } from "playwright-core";
 import { launch } from "./browser.ts";
+import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
 
 const SLOW = 90_000;
@@ -489,7 +490,7 @@ describe.skipIf(browser === undefined)("Focused invalid fields in Chrome", () =>
     const context = await browser.newContext({ ...DESKTOP, reducedMotion: "reduce" });
     const page = await context.newPage();
     await page.goto(home(), { waitUntil: "networkidle" });
-    await page.evaluate(() => document.fonts.ready);
+    await waitForHydration(page);
     const showcaseRef = page.getByLabel("Booking reference");
     await showcaseRef.scrollIntoViewIfNeeded();
     await page.getByLabel("Email").focus();
