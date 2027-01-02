@@ -31,12 +31,15 @@ export {
 export { AskPanel, type AskPanelProps } from "./ask-panel.tsx";
 export {
   CONTEXT_TRAY_BOTTOM_INSET,
+  FOCUS_BANNER_TOP_INSET,
   fitFullBounds,
   fitViewForBounds,
   floatingContextTrayInset,
+  floatingFocusBannerInset,
   frameBandStepView,
   frameBoxesView,
   inspectorCloseRefitView,
+  radialHeadingHitsTopInset,
   visibleBandWindow,
   type BandWindow,
   type InspectorCloseRefitInput,

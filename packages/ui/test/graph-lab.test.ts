@@ -8,10 +8,12 @@ import {
   columnBandRect,
   columnHeadingBox,
   CONTEXT_TRAY_BOTTOM_INSET,
+  FOCUS_BANNER_TOP_INSET,
   estateStats,
   fitFullBounds,
   fitViewForBounds,
   floatingContextTrayInset,
+  floatingFocusBannerInset,
   frameBandStepView,
   frameBoxesView,
   indexGraph,
@@ -20,6 +22,7 @@ import {
   layoutScene,
   pillSize,
   planRadialLabels,
+  radialHeadingHitsTopInset,
   ringHeadingBox,
   sceneOf,
   scopeToSource,
@@ -37,6 +40,7 @@ import {
   type ViewportRect,
 } from "../src/graph-lab/index.ts";
 import { createCamera, startCameraGlide, stepCamera } from "../src/graph-lab/camera.ts";
+import { frameFocusedTarget } from "../src/graph-lab/use-canvas-engine.ts";
 
 function samplePragmaGraph(): PragmaGraphJson {
   return {
@@ -233,6 +237,11 @@ function assertAllBandsStrictlyEnclosed(layout: ReturnType<typeof layoutScene>):
     );
     expect(matches.length).toBe(1);
   }
+}
+
+function ringHeadingTopScreenY(view: { readonly x: number; readonly y: number; readonly k: number }, ring: RingGuide): number {
+  const fontPx = view.k < 0.3 ? Math.min(8.5 / Math.max(view.k, 0.2), 34) : Math.max(9.5, Math.min(10 / view.k, 22));
+  return view.y - ring.r * view.k - (fontPx * view.k) / 2;
 }
 
 describe("graph-lab", () => {
@@ -1251,5 +1260,163 @@ describe("graph-lab", () => {
       fitViewForBounds(bands.bounds, 704, 629, "bands", 28, 0, bands.guides),
     );
     expect(fitFullBounds(bands.bounds, 704, 629, 28, 0, 0)).toEqual(fitFullBounds(bands.bounds, 704, 629, 28, 0));
+  });
+
+  // admits: algorithmic: screen-space affine projection of 12 o'clock ring headings against FocusBanner bounds, dual topInset+bottomInset clamping, radial heading collision fallback in frameFocusedTarget, and zero-inset bit-for-bit identity cannot be held by TypeScript types or ast-grep.
+  test("floatingFocusBannerInset, radialHeadingHitsTopInset, and camera framing reserve top clearance below FocusBanner in Rings without overlapping LAYER/HOP headings or regressing zero-inset views", () => {
+    // 1. Top inset helper returns 0 when inactive or canvas has zero height, and FOCUS_BANNER_TOP_INSET when active.
+    expect(floatingFocusBannerInset(false, 732)).toBe(0);
+    expect(floatingFocusBannerInset(true, 0)).toBe(0);
+    expect(floatingFocusBannerInset(true, -10)).toBe(0);
+    expect(floatingFocusBannerInset(true, 732)).toBe(FOCUS_BANNER_TOP_INSET);
+    expect(FOCUS_BANNER_TOP_INSET).toBeGreaterThanOrEqual(60);
+
+    const graph = denseFiveLayerGraph();
+    const idx = indexGraph(graph);
+    const reach = walk(idx, {
+      root: null,
+      dir: "out",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const scene = sceneOf(idx, reach, true, new Set());
+    const radial = layoutScene(scene, "radial");
+    const rings = radial.guides.filter((g): g is RingGuide => g.kind === "ring");
+    const outerRing = rings.at(-1)!;
+    const bannerBottomPx = 50; // top-3 (12px) + 38px FocusBanner height
+
+    // 2. Rings fitViewForBounds and fitFullBounds keep outermost LAYER heading strictly clear of FocusBanner
+    // across desktop, short desktop, laptop, wide, mobile, and simultaneous topInset + bottomInset (ContextTray).
+    for (const [w, h, bottomInset] of [
+      [960, 732, 0],
+      [960, 661, CONTEXT_TRAY_BOTTOM_INSET],
+      [960, 612, 0],
+      [960, 541, CONTEXT_TRAY_BOTTOM_INSET],
+      [704, 660, 0],
+      [704, 559, CONTEXT_TRAY_BOTTOM_INSET],
+      [1280, 792, 0],
+      [375, 586, 0],
+      [375, 441, 0],
+    ] as const) {
+      const view = fitViewForBounds(radial.bounds, w, h, "radial", 28, 0, radial.guides, bottomInset, FOCUS_BANNER_TOP_INSET);
+      const topY = ringHeadingTopScreenY(view, outerRing);
+      expect(topY - bannerBottomPx).toBeGreaterThanOrEqual(20);
+      expect(radialHeadingHitsTopInset(view, radial.guides, w, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+      if (bottomInset > 0) {
+        expect(view.y + radial.bounds.maxY * view.k).toBeLessThanOrEqual(h - bottomInset + 0.5);
+      }
+
+      const full = fitFullBounds(radial.bounds, w, h, 28, 0, bottomInset, FOCUS_BANNER_TOP_INSET);
+      expect(ringHeadingTopScreenY(full, outerRing) - bannerBottomPx).toBeGreaterThanOrEqual(20);
+      expect(radialHeadingHitsTopInset(full, radial.guides, w, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+    }
+
+    // 3. inspectorCloseRefitView in Rings preserves FocusBanner clearance across desktop widths.
+    const focusIds = [
+      "srn:door:audit-sink/ingest",
+      "srn:svc:edge-gateway",
+      "srn:svc:checkout-api",
+      "srn:svc:catalog-api",
+    ];
+    for (const [vw, cw, ch] of [
+      [1024, 704, 660],
+      [1280, 960, 732],
+      [1600, 1280, 792],
+    ] as const) {
+      const closed = inspectorCloseRefitView({
+        wasInspectorOpen: true,
+        inspectorOpen: false,
+        viewportWidth: vw,
+        canvasWidth: cw,
+        canvasHeight: ch,
+        layout: radial,
+        focusNodeIds: focusIds,
+        topInset: FOCUS_BANNER_TOP_INSET,
+      })!;
+      expect(ringHeadingTopScreenY(closed, outerRing) - bannerBottomPx).toBeGreaterThanOrEqual(20);
+      expect(radialHeadingHitsTopInset(closed, radial.guides, cw, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+    }
+
+    // 4. frameFocusedTarget in Rings falls back to top-cleared full Rings when framing wide subgraphs
+    // would push a ring heading behind FocusBanner, while preserving tight zoom for off-axis clusters.
+    const allServiceIds = [...scene.nodes.values()].filter((n) => n.kind === "svc").map((n) => n.id);
+    const servicesView = frameFocusedTarget(radial, allServiceIds, 960, 732, 1280, 0, 0, FOCUS_BANNER_TOP_INSET)!;
+    expect(radialHeadingHitsTopInset(servicesView, radial.guides, 960, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+    expect(ringHeadingTopScreenY(servicesView, outerRing) - bannerBottomPx).toBeGreaterThanOrEqual(20);
+
+    const authBrokerIds = [
+      "srn:svc:auth-broker",
+      "srn:door:auth-broker/jwks",
+      "srn:svc:edge-gateway",
+      "srn:svc:webhook-ingest",
+    ];
+    const inspectorOpenView = frameFocusedTarget(radial, authBrokerIds, 960, 732, 1280, 372, 0, FOCUS_BANNER_TOP_INSET)!;
+    expect(radialHeadingHitsTopInset(inspectorOpenView, radial.guides, 960, 372, FOCUS_BANNER_TOP_INSET)).toBe(false);
+    expect(ringHeadingTopScreenY(inspectorOpenView, outerRing) - bannerBottomPx).toBeGreaterThanOrEqual(20);
+
+    const secretIds = [...scene.nodes.values()].filter((n) => n.kind === "secret").map((n) => n.id);
+    const secretsView = frameFocusedTarget(radial, secretIds, 960, 732, 1280, 0, 0, FOCUS_BANNER_TOP_INSET)!;
+    expect(secretsView.k).toBeGreaterThan(0.8);
+    expect(radialHeadingHitsTopInset(secretsView, radial.guides, 960, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+    for (const id of secretIds) {
+      const box = radial.boxes.get(id)!;
+      expect(secretsView.y + (box.y - box.h / 2) * secretsView.k).toBeGreaterThanOrEqual(FOCUS_BANNER_TOP_INSET - 1);
+    }
+
+    // 5. Rooted radial walk (HOP ring headings) and radial label placement honor topInset cleanly.
+    const rootedReach = walk(idx, {
+      root: "srn:svc:auth-broker",
+      dir: "both",
+      depth: 3,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const rootedRadial = layoutScene(sceneOf(idx, rootedReach, true, new Set()), "radial");
+    const rootedOuter = rootedRadial.guides.filter((g): g is RingGuide => g.kind === "ring").at(-1)!;
+    const rootedView = fitViewForBounds(rootedRadial.bounds, 960, 692, "radial", 28, 0, rootedRadial.guides, 0, FOCUS_BANNER_TOP_INSET);
+    expect(ringHeadingTopScreenY(rootedView, rootedOuter) - bannerBottomPx).toBeGreaterThanOrEqual(20);
+    expect(radialHeadingHitsTopInset(rootedView, rootedRadial.guides, 960, 0, FOCUS_BANNER_TOP_INSET)).toBe(false);
+
+    // A radial dot positioned near the top clearance boundary steers its planned label below FOCUS_BANNER_TOP_INSET.
+    const topEdgeView = fitViewForBounds(radial.bounds, 960, 732, "radial", 28, 0, radial.guides, 0, FOCUS_BANNER_TOP_INSET);
+    const topVisibleRect: ViewportRect = {
+      minX: (-topEdgeView.x + 8) / topEdgeView.k,
+      minY: (-topEdgeView.y + FOCUS_BANNER_TOP_INSET) / topEdgeView.k,
+      maxX: (960 - topEdgeView.x - 8) / topEdgeView.k,
+      maxY: (732 - 8 - topEdgeView.y) / topEdgeView.k,
+    };
+    const topInputs: RadialLabelInput[] = [...scene.nodes.values()].map((n) => {
+      const box = radial.boxes.get(n.id)!;
+      return {
+        id: n.id,
+        kind: n.kind,
+        depth: n.depth,
+        text: n.name,
+        pos: box,
+        box,
+        bw: Math.ceil(Math.min(148, n.name.length * 6.5)) + 12,
+        bh: n.kind === "svc" ? 18 : 15,
+        isPriority: false,
+        isLit: false,
+      };
+    });
+    const topPlanned = planRadialLabels(topInputs, radial, topEdgeView.k, { minX: -1e6, minY: -1e6, maxX: 1e6, maxY: 1e6 }, [], null, topVisibleRect);
+    for (const label of topPlanned) {
+      expect(topEdgeView.y + label.rect.minY * topEdgeView.k).toBeGreaterThanOrEqual(FOCUS_BANNER_TOP_INSET - 1);
+    }
+
+    // 6. Zero topInset stays bit-for-bit identical to omitted parameter across all camera helpers.
+    const bands = layoutScene(scene, "bands");
+    expect(fitViewForBounds(radial.bounds, 960, 732, "radial", 28, 0, radial.guides, 0, 0)).toEqual(
+      fitViewForBounds(radial.bounds, 960, 732, "radial", 28, 0, radial.guides, 0),
+    );
+    expect(fitFullBounds(radial.bounds, 960, 732, 28, 0, 0, 0)).toEqual(fitFullBounds(radial.bounds, 960, 732, 28, 0, 0));
+    expect(fitViewForBounds(bands.bounds, 960, 732, "bands", 28, 0, bands.guides, 0, 0)).toEqual(
+      fitViewForBounds(bands.bounds, 960, 732, "bands", 28, 0, bands.guides, 0),
+    );
+    expect(frameBoxesView(focusIds.map((id) => radial.boxes.get(id)!), 960, 732, 1.25, 0, 0, 0)).toEqual(
+      frameBoxesView(focusIds.map((id) => radial.boxes.get(id)!), 960, 732, 1.25, 0, 0),
+    );
   });
 });
