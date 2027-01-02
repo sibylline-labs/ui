@@ -11,7 +11,7 @@ import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from "../compon
 import { FRESHNESS_TONE, anchorFreshness, formatFreshnessChip } from "./anchor-freshness.ts";
 import { explainMeta } from "./glossary.ts";
 import type { LabOpenReason, LabTrustAnchorExpr, LabTrustAnchorLeaf } from "./model.ts";
-import { GraphChip } from "./primitives.tsx";
+import { BreakableText, GraphChip } from "./primitives.tsx";
 import type { GraphIndex } from "./scene.ts";
 import {
   isTrustAnchorLeaf,
@@ -144,40 +144,44 @@ function AnchorLeafRow({
 
   const content = (
     <>
-      <Icon
-        className={cn("size-3 shrink-0", forges ? "text-danger" : isSecret ? "text-(--gl-secret)" : "text-(--gl-res)")}
-        aria-hidden="true"
-      />
-      <span className="min-w-0 truncate font-mono text-ink">{label}</span>
+      <span className="flex min-w-0 max-w-full items-start gap-1.5 font-mono leading-5 break-words text-ink">
+        <Icon
+          className={cn("mt-1 size-3 shrink-0", forges ? "text-danger" : isSecret ? "text-(--gl-secret)" : "text-(--gl-res)")}
+          aria-hidden="true"
+        />
+        <span className="min-w-0">
+          <BreakableText>{label}</BreakableText>
+        </span>
+      </span>
       {forges ? (
-        <GraphChip tone="danger">self-forges</GraphChip>
+        <GraphChip tone="danger" className="ml-auto">self-forges</GraphChip>
       ) : isSecret ? (
-        <GraphChip tone={held ? "warn" : "ok"}>{held ? "held" : "external"}</GraphChip>
+        <GraphChip tone={held ? "warn" : "ok"} className="ml-auto">{held ? "held" : "external"}</GraphChip>
       ) : probe ? (
-        <GraphChip tone={FRESHNESS_TONE[freshness.state]}>
+        <GraphChip tone={FRESHNESS_TONE[freshness.state]} className="ml-auto">
           {formatFreshnessChip(freshness, freshness.state === "observed" ? env : undefined)}
         </GraphChip>
       ) : (
-        <GraphChip tone="warn">unprobed</GraphChip>
+        <GraphChip tone="warn" className="ml-auto">unprobed</GraphChip>
       )}
     </>
   );
 
   const cls = cn(
-    "flex w-full items-center gap-1.5 rounded-md border px-2 py-1 text-left text-micro transition-colors",
+    "flex w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md border px-2 py-1 text-left text-micro transition-colors",
     forges ? "border-danger/40 bg-danger/5" : "border-hairline bg-panel",
     node && "cursor-pointer hover:border-accent/60 hover:bg-ink/4",
   );
 
   if (!node) {
     return (
-      <div className={cls} title={leaf.srn}>
+      <div data-slot="anchor-leaf-row" className={cls} title={leaf.srn}>
         {content}
       </div>
     );
   }
   return (
-    <button type="button" onClick={() => onSelect(node.id)} className={cls} title={leaf.srn}>
+    <button type="button" data-slot="anchor-leaf-row" onClick={() => onSelect(node.id)} className={cls} title={leaf.srn}>
       {content}
     </button>
   );
@@ -208,11 +212,11 @@ export function TrustFormulaTree({
       data-slot="trust-formula-group"
       data-op={op}
       className={cn(
-        "space-y-1.5 rounded-md border border-hairline-strong bg-sunken/35 p-2",
-        depth > 0 && "ml-2 border-dashed",
+        "space-y-1.5 rounded-md border border-hairline-strong bg-sunken/35",
+        depth > 0 ? "border-dashed p-1.5" : "p-2",
       )}
     >
-      <div className="flex items-center gap-1.5 font-mono text-micro text-ink-3">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-micro text-ink-3">
         <GraphChip tone={op === "allOf" ? "scope" : "kind"}>{op === "allOf" ? "ALL OF" : "ANY OF"}</GraphChip>
         <span>{op === "allOf" ? "every anchor required" : "any single branch satisfies"}</span>
       </div>

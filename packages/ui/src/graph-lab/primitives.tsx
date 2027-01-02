@@ -59,10 +59,14 @@ const DOT = {
   danger: "size-1.5 rounded-[50%] bg-danger",
 } as const;
 
-export function GraphChip({ tone = "kind", children }: VariantProps<typeof chipVariants> & { readonly children: ReactNode }) {
+export function GraphChip({
+  tone = "kind",
+  className,
+  children,
+}: VariantProps<typeof chipVariants> & { readonly className?: string | undefined; readonly children: ReactNode }) {
   const dot = tone === "ok" || tone === "warn" || tone === "quiet" || tone === "danger" ? DOT[tone] : null;
   return (
-    <span className={cn(chipVariants({ tone }))}>
+    <span className={cn(chipVariants({ tone }), className)}>
       {dot === null ? null : <span aria-hidden="true" className={dot} />}
       {children}
     </span>
