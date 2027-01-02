@@ -158,6 +158,7 @@ export function FilterBar({
   onTypes,
   onServicesOnly,
   onResetAll,
+  className,
 }: {
   readonly presentKinds: readonly NodeKind[];
   readonly presentTypes: readonly EdgeType[];
@@ -168,6 +169,7 @@ export function FilterBar({
   readonly onTypes: (next: Set<EdgeType>) => void;
   readonly onServicesOnly: () => void;
   readonly onResetAll: () => void;
+  readonly className?: string | undefined;
 }) {
   const {
     scrollState,
@@ -254,7 +256,7 @@ export function FilterBar({
   const scrollHint = formatFilterBarScrollHint(scrollState);
 
   return (
-    <div data-slot="filter-bar" className="flex items-center border-t border-hairline bg-sunken lg:block">
+    <div data-slot="filter-bar" className={cn("flex items-center border-t border-hairline bg-sunken lg:block", className)}>
       <div className="relative min-w-0 flex-1">
         <div
           ref={bindTrack}

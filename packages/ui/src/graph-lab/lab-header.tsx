@@ -210,6 +210,7 @@ export function LabHeader(props: LabHeaderProps) {
 
       {props.showFilters && (
         <FilterBar
+          className={cn(!props.mobileControls && "max-lg:hidden")}
           presentKinds={props.presentKinds}
           presentTypes={props.presentTypes}
           kinds={props.kinds}
