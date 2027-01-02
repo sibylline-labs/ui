@@ -32,9 +32,19 @@
     background-color: var(--color-action);
     color: var(--color-action-ink);
   }
+  :where(input, textarea, [contenteditable]):where([aria-invalid="true"], [data-invalid]:not([data-invalid="false"]))::selection {
+    background-color: var(--color-notice);
+    color: var(--color-notice-ink);
+  }
   :focus-visible {
     outline: var(--focus-width) solid var(--color-focus);
     outline-offset: var(--focus-offset);
+  }
+  :where([aria-invalid="true"], [data-invalid]:not([data-invalid="false"])):focus-visible {
+    outline-color: var(--color-danger);
+  }
+  :where(input, textarea, [contenteditable]):where([aria-invalid="true"], [data-invalid]:not([data-invalid="false"])) {
+    caret-color: var(--color-danger);
   }
   p {
     text-wrap: pretty;
