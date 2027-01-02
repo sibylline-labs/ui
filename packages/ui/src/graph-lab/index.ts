@@ -12,7 +12,15 @@ export {
   type NodeRecordSummary,
   type PromptResult,
 } from "./agent-prompt.ts";
-export { anchorFreshness, formatAge, FRESHNESS_TONE, type AnchorFreshness } from "./anchor-freshness.ts";
+export {
+  anchorFreshness,
+  formatAge,
+  formatFreshnessChip,
+  FRESHNESS_TONE,
+  type AnchorFreshness,
+  type AnchorFreshnessInput,
+  type AnchorFreshnessState,
+} from "./anchor-freshness.ts";
 export {
   answer,
   askText,

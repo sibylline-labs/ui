@@ -336,7 +336,7 @@ describe.skipIf(browser === undefined)("GraphLab resource blast-radius heading &
       nodeHeading: "jwks",
       sectionHeading: "Root-of-trust blast radius",
       hasStatusChipRow: true,
-      statusChips: ["✓ OBSERVED (5m) (jwks)"],
+      statusChips: ["Observed · 5m · jwks"],
       directHeading: "Readers (reads)",
       directButtons: ["auth-broker"],
       directBeforeForwardReach: true,

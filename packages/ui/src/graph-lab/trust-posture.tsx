@@ -8,7 +8,7 @@
 import { AlertTriangle, CheckCircle2, Database, Globe, LockKeyhole, ShieldAlert } from "lucide-react";
 import { cn } from "../cn.ts";
 import { Tooltip, TooltipArrow, TooltipContent, TooltipTrigger } from "../components/tooltip.tsx";
-import { FRESHNESS_TONE, anchorFreshness } from "./anchor-freshness.ts";
+import { FRESHNESS_TONE, anchorFreshness, formatFreshnessChip } from "./anchor-freshness.ts";
 import { explainMeta } from "./glossary.ts";
 import type { LabOpenReason, LabTrustAnchorExpr, LabTrustAnchorLeaf } from "./model.ts";
 import { GraphChip } from "./primitives.tsx";
@@ -129,7 +129,7 @@ function AnchorLeafRow({
   const label = shortAnchorLabel(leaf.srn, idx);
   const forges = selfForgeable.has(leaf.srn);
   const held = isSecret && idx.estateHeldSecrets.has(leaf.srn);
-  const probe = leaf.probe ?? node?.probe;
+  const probe = (leaf.probe?.trim() || node?.probe?.trim()) || undefined;
   const freshness = anchorFreshness(
     {
       observed: leaf.observed !== undefined ? leaf.observed : node?.observed,
@@ -139,7 +139,7 @@ function AnchorLeafRow({
     },
     Date.parse(idx.graph.generatedAt),
   );
-  const env = leaf.env ?? node?.env;
+  const env = (leaf.env?.trim() || node?.env?.trim()) || undefined;
   const Icon = isSecret ? LockKeyhole : Database;
 
   const content = (
@@ -155,8 +155,7 @@ function AnchorLeafRow({
         <GraphChip tone={held ? "warn" : "ok"}>{held ? "held" : "external"}</GraphChip>
       ) : probe ? (
         <GraphChip tone={FRESHNESS_TONE[freshness.state]}>
-          {freshness.label}
-          {freshness.state === "observed" && env ? ` · ${env}` : ""}
+          {formatFreshnessChip(freshness, freshness.state === "observed" ? env : undefined)}
         </GraphChip>
       ) : (
         <GraphChip tone="warn">unprobed</GraphChip>
