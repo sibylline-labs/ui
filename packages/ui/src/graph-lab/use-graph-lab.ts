@@ -89,23 +89,55 @@ export function computeHighlight(scene: Scene | null, active: Row | null, hoverE
   return null;
 }
 
-function computeFocusBanner(
+export type FocusBannerState = {
+  readonly label: string;
+  readonly detail?: string | undefined;
+  readonly nodeIds: readonly string[];
+  readonly preview?: boolean | undefined;
+};
+
+export function computeFocusBanner(
   scene: Scene | null,
   outcome: WhatIf | null,
   offFlags: ReadonlySet<string>,
   pinnedRow: Row | null,
+  hoverRow: Row | null,
   nameOf: (id: string) => string,
-) {
+): FocusBannerState | null {
   if (!scene) return null;
+  let base: FocusBannerState | null = null;
   if (outcome && offFlags.size > 0) {
     const ids = [...project(scene, [...offFlags, ...outcome.lost])];
-    return { label: `${[...offFlags].map(nameOf).join(" + ")} off`, detail: `${outcome.cut.length} cut · ${outcome.lost.length} stranded`, nodeIds: ids };
-  }
-  if (pinnedRow && pinnedRow.nodes.length + (pinnedRow.lost?.length ?? 0) > 0) {
+    base = {
+      label: `${[...offFlags].map(nameOf).join(" + ")} off`,
+      detail: `${outcome.cut.length} cut · ${outcome.lost.length} stranded`,
+      nodeIds: ids,
+      preview: false,
+    };
+  } else if (pinnedRow && pinnedRow.nodes.length + (pinnedRow.lost?.length ?? 0) > 0) {
     const ids = [...project(scene, [...pinnedRow.nodes, ...(pinnedRow.lost ?? [])])];
-    return { label: pinnedRow.text, detail: `${ids.length} lit`, nodeIds: ids };
+    base = { label: pinnedRow.text, detail: `${ids.length} lit`, nodeIds: ids, preview: false };
   }
-  return null;
+  if (!base || !hoverRow) return base;
+  if (offFlags.size > 0) {
+    if (hoverRow.flag !== undefined && offFlags.size === 1 && offFlags.has(hoverRow.flag)) return base;
+    if (hoverRow.flag !== undefined) {
+      const ids = [...project(scene, [...hoverRow.nodes, ...(hoverRow.lost ?? [])])];
+      return {
+        label: `${hoverRow.text} off`,
+        detail: `${hoverRow.cut?.length ?? 0} cut · ${hoverRow.lost?.length ?? 0} stranded`,
+        nodeIds: ids,
+        preview: true,
+      };
+    }
+  } else if (pinnedRow && hoverRow.id === pinnedRow.id) {
+    return base;
+  }
+  const ids =
+    hoverRow.nodes.length + (hoverRow.lost?.length ?? 0) > 0
+      ? [...project(scene, [...hoverRow.nodes, ...(hoverRow.lost ?? [])])]
+      : [];
+  return { label: hoverRow.text, detail: `${ids.length} lit`, nodeIds: ids, preview: true };
 }
 
 export function shouldHandleGraphLabKey(
@@ -463,7 +495,10 @@ export function useGraphLab(
   });
 
   const questions = useMemo(() => buildQuestions(g.idx, g.flat, flags.length, g.ask, g.root, g.target), [flags.length, g.ask, g.flat, g.idx, g.root, g.target]);
-  const focusBanner = useMemo(() => computeFocusBanner(g.scene, outcome, offFlags, pinnedRow, nameOf), [g.scene, nameOf, offFlags, outcome, pinnedRow]);
+  const focusBanner = useMemo(
+    () => computeFocusBanner(g.scene, outcome, offFlags, pinnedRow, hoverRow, nameOf),
+    [g.scene, hoverRow, nameOf, offFlags, outcome, pinnedRow],
+  );
 
   return {
     ...g,

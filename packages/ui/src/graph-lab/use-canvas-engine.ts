@@ -276,7 +276,7 @@ export type CanvasEngineInput = {
   readonly fitKey: string;
   readonly fitSignal: number;
   readonly focusRequest: FocusRequest | null;
-  readonly focusBanner?: { readonly nodeIds: readonly string[] } | null | undefined;
+  readonly focusBanner?: { readonly nodeIds: readonly string[]; readonly preview?: boolean | undefined } | null | undefined;
   readonly highlight: Highlight;
   readonly inspectorOpen: boolean;
   readonly hasContextTray?: boolean | undefined;
@@ -371,11 +371,12 @@ function useCanvasLifecycle(
   getRt: () => EngineRuntime,
   scheduleFrame: () => void,
 ) {
+  const hasFocusBanner = Boolean(input.focusBanner);
   const lastLayoutRef = useRef<{ kind: Layout["kind"]; boxes: ReadonlyMap<string, Box>; sceneRef: Scene } | null>(null);
   const fittedKeyRef = useRef<string | null>(null);
   const prevFitSignalRef = useRef(input.fitSignal);
   const prevInspectorOpenRef = useRef(input.inspectorOpen);
-  const prevHasFocusRef = useRef(Boolean(input.focusBanner));
+  const prevHasFocusRef = useRef(hasFocusBanner);
   const prevFocusIdRef = useRef<number | null>(null);
   const recentFocusRef = useRef<{ readonly id: number; readonly atMs: number } | null>(null);
   const prevFittedSizeRef = useRef<{ readonly w: number; readonly h: number }>({ w: 0, h: 0 });
@@ -446,8 +447,7 @@ function useCanvasLifecycle(
     prevInspectorOpenRef.current = input.inspectorOpen;
     const inspectorClosed = wasInspectorOpen && !input.inspectorOpen;
     if (inspectorClosed) recentFocusRef.current = null;
-    const hasFocusBanner = Boolean(input.focusBanner);
-    const hasFocus = Boolean(input.focusBanner && input.focusBanner.nodeIds.length > 0);
+    const hasFocus = Boolean(input.focusBanner && (input.focusBanner.preview || input.focusBanner.nodeIds.length > 0));
     const wasFocused = prevHasFocusRef.current;
     prevHasFocusRef.current = hasFocus;
     const focusCleared = wasFocused && !hasFocus;
@@ -610,7 +610,7 @@ function useCanvasLifecycle(
     const rt = getRt();
     const inset = floatingInspectorInset(true);
     const bottomInset = resolveBottomInset(input.hasContextTray, true, size.w);
-    const topInset = resolveTopInset(Boolean(input.focusBanner), input.layout, true, size.w, size.h);
+    const topInset = resolveTopInset(hasFocusBanner, input.layout, true, size.w, size.h);
     const room = size.w - inset;
     if (rt.cam.view.k < 0.48) {
       const ids = new Set<string>([input.selected]);
@@ -641,7 +641,7 @@ function useCanvasLifecycle(
       startCameraGlide(rt.cam, { ...rt.cam.view, x: rt.cam.view.x - shift }, performance.now(), rt.reducedMotion, 240);
       scheduleFrame();
     }
-  }, [getRt, input.focusBanner, input.hasContextTray, input.inspectorOpen, input.layout, input.selected, prepared, scheduleFrame, size.h, size.w]);
+  }, [getRt, hasFocusBanner, input.hasContextTray, input.inspectorOpen, input.layout, input.selected, prepared, scheduleFrame, size.h, size.w]);
 
   useEffect(() => {
     const req = input.focusRequest;
@@ -655,7 +655,7 @@ function useCanvasLifecycle(
     if (!isNew && !isFreshResize) return;
     prevFocusIdRef.current = req.id;
     const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, size.w);
-    const topInset = resolveTopInset(Boolean(input.focusBanner), input.layout, input.inspectorOpen, size.w, size.h);
+    const topInset = resolveTopInset(hasFocusBanner, input.layout, input.inspectorOpen, size.w, size.h);
     if (isNew) {
       recentFocusRef.current = { id: req.id, atMs: now };
       const rt = getRt();
@@ -671,7 +671,7 @@ function useCanvasLifecycle(
       startCameraGlide(rt.cam, target, now, rt.reducedMotion, isFreshResize ? 200 : 320);
       scheduleFrame();
     }
-  }, [getRt, input.focusBanner, input.focusRequest, input.hasContextTray, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
+  }, [getRt, hasFocusBanner, input.focusRequest, input.hasContextTray, input.inspectorOpen, input.layout, scheduleFrame, size.h, size.w]);
 }
 
 function applyTwoFingerPinch(rt: EngineRuntime, e: ReactPointerEvent<HTMLCanvasElement>, rect: DOMRect, prev: Point): void {
