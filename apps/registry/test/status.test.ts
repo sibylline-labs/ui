@@ -12,6 +12,7 @@ import type { Page } from "playwright-core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { launch } from "./browser.ts";
+import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
 
 const SLOW = 90_000;
@@ -52,7 +53,7 @@ async function open(viewport: typeof PHONE | typeof DESKTOP, path = "", track = 
   const page = await context.newPage();
   if (track) journeys.set(page, await watch(page, CORNERS));
   await page.goto(home() + path, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
+  await waitForHydration(page);
   return page;
 }
 
@@ -279,7 +280,7 @@ describe.skipIf(browser === undefined)("Status in Chrome", () => {
       for (const [index, skin] of SKIN_NAMES.entries()) {
         if (index > 0) {
           await page.goto(`${home()}?skin=${skin}`, { waitUntil: "networkidle" });
-          await page.evaluate(() => document.fonts.ready);
+          await waitForHydration(page);
         }
         await mountStatusCases(page);
         await page.locator("[data-specimen=status]").scrollIntoViewIfNeeded();

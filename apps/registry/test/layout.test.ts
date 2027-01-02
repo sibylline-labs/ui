@@ -15,6 +15,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ITEMS } from "../src/registry.ts";
 import { launch } from "./browser.ts";
+import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
 
 const SLOW = 90_000;
@@ -45,7 +46,7 @@ async function open(screen: Screen, path = ""): Promise<Page> {
   const page = await context.newPage();
   journeys.set(page, await watch(page, { ...CORNERS, ...(SHOTS ? { frames: join(SHOTS, `journey-${crypto.randomUUID().slice(0, 8)}`) } : {}) }));
   await page.goto(home() + path, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
+  await waitForHydration(page);
   return page;
 }
 
@@ -762,6 +763,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await page.getByText("No delays").waitFor();
 
     await page.reload({ waitUntil: "networkidle" });
+    await waitForHydration(page);
     expect(await groups()).toEqual([["Pinned", "Go to contrast"], ["On this page", "Refund this booking"], ["Recent", "Check for delays"]]);
     await page.keyboard.type("delays");
     await act(page, "reset ranking for this");
@@ -769,6 +771,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await page.keyboard.type("contrast");
     await act(page, "unpin");
     await page.reload({ waitUntil: "networkidle" });
+    await waitForHydration(page);
     expect((await groups()).map(([name]) => name)).toEqual(["On this page", "Booking", "Sections"]);
 
     await page.keyboard.press("ControlOrMeta+Shift+c");
@@ -930,6 +933,7 @@ describe.skipIf(browser === undefined)("the showcase in Chrome", () => {
     await page.getByRole("radiogroup", { name: "Skin of this page" }).getByRole("radio", { name: "Fluid" }).click();
     expect(new URL(page.url()).searchParams.get("skin")).toBe("fluid");
     await page.goto(`${home()}?skin=nonsense`);
+    await waitForHydration(page);
     expect(await skin()).toBe("fluid");
     await close(page);
   }, SLOW);

@@ -10,6 +10,7 @@ import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
 import type { Page } from "playwright-core";
 import { launch } from "./browser.ts";
+import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
 
 const SLOW = 90_000;
@@ -43,7 +44,7 @@ async function open(viewport: Viewport, path = "", track = false): Promise<Page>
   const page = await context.newPage();
   if (track) journeys.set(page, await watch(page, CORNERS));
   await page.goto(home() + path, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
+  await waitForHydration(page);
   return page;
 }
 
@@ -228,7 +229,7 @@ describe.skipIf(browser === undefined)("Hero install command in Chrome", () => {
       for (const [index, skin] of SKIN_NAMES.entries()) {
         if (index > 0) {
           await page.goto(`${home()}?skin=${skin}`, { waitUntil: "networkidle" });
-          await page.evaluate(() => document.fonts.ready);
+          await waitForHydration(page);
         }
         await settle(page);
         await page.waitForTimeout(150);

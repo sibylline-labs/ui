@@ -13,6 +13,7 @@ import { SKIN_NAMES, type SkinName } from "@sibylline-labs/ui/tokens";
 import axe from "axe-core";
 import type { Page } from "playwright-core";
 import { launch } from "./browser.ts";
+import { waitForHydration } from "./hydrate.ts";
 import { serve } from "./serve.ts";
 
 const SLOW = 90_000;
@@ -37,7 +38,7 @@ async function open(viewport: typeof PHONE | typeof DESKTOP, path = "", track = 
   const page = await context.newPage();
   if (track) journeys.set(page, await watch(page, CORNERS));
   await page.goto(home() + path, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
+  await waitForHydration(page);
   return page;
 }
 
