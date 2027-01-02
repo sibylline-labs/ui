@@ -20,6 +20,7 @@ import {
   frameBandStepView,
   frameBoxesView,
   inspectorCloseRefitView,
+  isLayerCueStacked,
   positionTooltipEl,
   radialHeadingHitsTopInset,
   screenToWorld,
@@ -107,8 +108,17 @@ function resolveBottomInset(hasContextTray: boolean | undefined, inspectorOpen: 
   return floatingContextTrayInset(Boolean(hasContextTray), inspectorOpen, canvasWidth, viewportW);
 }
 
-function resolveTopInset(hasFocusBanner: boolean, canvasHeight: number): number {
-  return floatingFocusBannerInset(hasFocusBanner, canvasHeight);
+function countColumnGuides(layout: Layout): number {
+  if (layout.kind !== "bands") return 0;
+  let count = 0;
+  for (const g of layout.guides) if (g.kind === "column") count += 1;
+  return count;
+}
+
+function resolveTopInset(hasFocusBanner: boolean, layout: Layout, inspectorOpen: boolean, canvasWidth: number, canvasHeight: number): number {
+  const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
+  const stacked = isLayerCueStacked(hasFocusBanner, layout.kind, countColumnGuides(layout), inspectorOpen, canvasWidth, viewportW);
+  return floatingFocusBannerInset(hasFocusBanner, canvasHeight, stacked);
 }
 
 function sameBandWindow(a: BandWindow | null, b: BandWindow | null): boolean {
@@ -438,7 +448,7 @@ function useCanvasLifecycle(
     const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
     const focusNodeIds = input.focusBanner?.nodeIds;
     const bottomInset = floatingContextTrayInset(Boolean(input.hasContextTray), input.inspectorOpen, w, viewportW);
-    const topInset = resolveTopInset(hasFocusBanner, h);
+    const topInset = resolveTopInset(hasFocusBanner, input.layout, input.inspectorOpen, w, h);
 
     const resolveAutoFitTarget = (cw: number, ch: number, rightInset: number, bInset: number, tInset: number, isExplicit: boolean): View => {
       let target = isExplicit
@@ -529,7 +539,7 @@ function useCanvasLifecycle(
         rt.inspectorCloseRefit = null;
       } else {
         const refitBottomInset = floatingContextTrayInset(Boolean(input.hasContextTray), false, size.w, viewportW);
-        const refitTopInset = resolveTopInset(hasFocusBanner, size.h);
+        const refitTopInset = resolveTopInset(hasFocusBanner, input.layout, false, size.w, size.h);
         if (
           Math.abs(size.w - pending.w) >= 0.5 ||
           Math.abs(size.h - pending.h) >= 0.5 ||
@@ -592,7 +602,7 @@ function useCanvasLifecycle(
     const rt = getRt();
     const inset = floatingInspectorInset(true);
     const bottomInset = resolveBottomInset(input.hasContextTray, true, size.w);
-    const topInset = resolveTopInset(Boolean(input.focusBanner), size.h);
+    const topInset = resolveTopInset(Boolean(input.focusBanner), input.layout, true, size.w, size.h);
     const room = size.w - inset;
     if (rt.cam.view.k < 0.48) {
       const ids = new Set<string>([input.selected]);
@@ -633,7 +643,7 @@ function useCanvasLifecycle(
     if (!isNew && !isFreshResize) return;
     prevFocusIdRef.current = req.id;
     const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, size.w);
-    const topInset = resolveTopInset(Boolean(input.focusBanner), size.h);
+    const topInset = resolveTopInset(Boolean(input.focusBanner), input.layout, input.inspectorOpen, size.w, size.h);
     if (isNew) {
       recentFocusRef.current = { id: req.id, atMs: now };
       const rt = getRt();
@@ -866,7 +876,7 @@ function useCanvasPointer(opts: PointerOpts) {
     rt.pendingAutoFit = null;
     rt.userMoved = false;
     const bottomInset = resolveBottomInset(hasContextTray, inspectorOpen, size.w);
-    const topInset = resolveTopInset(Boolean(hasFocusBanner), size.h);
+    const topInset = resolveTopInset(Boolean(hasFocusBanner), layout, inspectorOpen, size.w, size.h);
     rt.lastBottomInset = bottomInset;
     rt.lastTopInset = topInset;
     startCameraGlide(rt.cam, fitFullBounds(layout.bounds, size.w, size.h, 28, floatingInspectorInset(inspectorOpen), bottomInset, topInset), performance.now(), rt.reducedMotion, 280);
@@ -941,7 +951,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
 
   useEffect(() => {
     const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, size.w);
-    const topInset = resolveTopInset(hasFocusBanner, size.h);
+    const topInset = resolveTopInset(hasFocusBanner, layout, input.inspectorOpen, size.w, size.h);
     snapshotRef.current = { scene, layout, prepared, palette, highlight, inspectorOpen: input.inspectorOpen, bottomInset, topInset, cut, lost, selected, selectedEdge, size };
     scheduleFrame();
   }, [scene, layout, prepared, palette, highlight, hasFocusBanner, input.hasContextTray, input.inspectorOpen, cut, lost, selected, selectedEdge, size, scheduleFrame]);
@@ -1012,7 +1022,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
     rt.userMoved = false;
     const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
     const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, s.w);
-    const topInset = resolveTopInset(hasFocusBanner, s.h);
+    const topInset = resolveTopInset(hasFocusBanner, layout, input.inspectorOpen, s.w, s.h);
     rt.lastBottomInset = bottomInset;
     rt.lastTopInset = topInset;
     startCameraGlide(rt.cam, fitFullBounds(layout.bounds, s.w, s.h, 28, floatingInspectorInset(input.inspectorOpen), bottomInset, topInset), performance.now(), rt.reducedMotion, 260);
@@ -1028,7 +1038,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
       const inset = floatingInspectorInset(input.inspectorOpen);
       const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, s.w);
-      const topInset = resolveTopInset(hasFocusBanner, s.h);
+      const topInset = resolveTopInset(hasFocusBanner, layout, input.inspectorOpen, s.w, s.h);
       const current = visibleBandWindow(rt.cam.view, s.w, layout.guides, inset);
       if (!current) return;
       const target = frameBandStepView(layout.bounds, s.w, s.h, layout.guides, current, dir, 28, inset, bottomInset, topInset);
@@ -1077,7 +1087,7 @@ export function useCanvasEngine(input: CanvasEngineInput) {
       const s = snapshotRef.current?.size ?? { w: 0, h: 0 };
       const viewportW = typeof window !== "undefined" ? window.innerWidth : 0;
       const bottomInset = resolveBottomInset(input.hasContextTray, input.inspectorOpen, s.w);
-      const topInset = resolveTopInset(hasFocusBanner, s.h);
+      const topInset = resolveTopInset(hasFocusBanner, layout, input.inspectorOpen, s.w, s.h);
       rt.lastBottomInset = bottomInset;
       rt.lastTopInset = topInset;
       const target = frameFocusedTarget(layout, nodeIds, s.w, s.h, viewportW, floatingInspectorInset(input.inspectorOpen), bottomInset, topInset);

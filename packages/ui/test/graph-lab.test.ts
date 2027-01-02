@@ -9,6 +9,8 @@ import {
   columnHeadingBox,
   CONTEXT_TRAY_BOTTOM_INSET,
   FOCUS_BANNER_TOP_INSET,
+  STACKED_TOP_HUD_INSET,
+  TOP_HUD_SIDE_BY_SIDE_MIN_W,
   estateStats,
   fitFullBounds,
   fitViewForBounds,
@@ -18,6 +20,7 @@ import {
   frameBoxesView,
   indexGraph,
   inspectorCloseRefitView,
+  isLayerCueStacked,
   labGraphFromPragma,
   layoutScene,
   pillSize,
@@ -1426,5 +1429,79 @@ describe("graph-lab", () => {
     expect(frameBoxesView(focusIds.map((id) => radial.boxes.get(id)!), 960, 732, 1.25, 0, 0, 0)).toEqual(
       frameBoxesView(focusIds.map((id) => radial.boxes.get(id)!), 960, 732, 1.25, 0, 0),
     );
+  });
+
+  // admits: algorithmic: pure breakpoint/viewport predicate across Bands/Rings/Web, floating vs docked Inspector width thresholds, 2-arg backward compatibility, and affine Bands column-heading screen-space clearance math cannot be held by TypeScript types or ast-grep.
+  test("isLayerCueStacked, floatingFocusBannerInset, and Bands framing reserve stacked top clearance without oscillation", () => {
+    // 1. Stacking holds only for multi-column Bands with FocusBanner active below side-by-side threshold or beside floating Inspector.
+    expect(isLayerCueStacked(false, "bands", 5, false, 375, 375)).toBe(false);
+    expect(isLayerCueStacked(true, "radial", 5, false, 375, 375)).toBe(false);
+    expect(isLayerCueStacked(true, "web", 5, false, 375, 375)).toBe(false);
+    expect(isLayerCueStacked(true, "bands", 1, false, 375, 375)).toBe(false);
+    expect(isLayerCueStacked(true, "bands", 5, false, 0, 375)).toBe(false);
+
+    // Inspector closed: stacks strictly below TOP_HUD_SIDE_BY_SIDE_MIN_W (960px), shares row 1 at >= 960px.
+    expect(isLayerCueStacked(true, "bands", 5, false, 320, 320)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, false, 375, 375)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, false, 704, 1024)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, false, TOP_HUD_SIDE_BY_SIDE_MIN_W - 1, 1279)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, false, TOP_HUD_SIDE_BY_SIDE_MIN_W, 1280)).toBe(false);
+    expect(isLayerCueStacked(true, "bands", 5, false, 1280, 1600)).toBe(false);
+
+    // Inspector open: fullscreen (< 1024) hides LayerCue; floating (1024..1535) stacks; docked (>= 1536) follows canvasWidth.
+    expect(isLayerCueStacked(true, "bands", 5, true, 375, 375)).toBe(false);
+    expect(isLayerCueStacked(true, "bands", 5, true, 1024, 1024)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, true, 960, 1280)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, true, 864, 1536)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, true, 928, 1600)).toBe(true);
+    expect(isLayerCueStacked(true, "bands", 5, true, TOP_HUD_SIDE_BY_SIDE_MIN_W, 1632)).toBe(false);
+
+    // 2. floatingFocusBannerInset keeps 2-arg backward compatibility and returns STACKED_TOP_HUD_INSET when stacked.
+    expect(floatingFocusBannerInset(true, 732)).toBe(FOCUS_BANNER_TOP_INSET);
+    expect(floatingFocusBannerInset(true, 732, false)).toBe(FOCUS_BANNER_TOP_INSET);
+    expect(floatingFocusBannerInset(true, 732, true)).toBe(STACKED_TOP_HUD_INSET);
+    expect(floatingFocusBannerInset(false, 732, true)).toBe(0);
+    expect(floatingFocusBannerInset(true, 0, true)).toBe(0);
+    expect(STACKED_TOP_HUD_INSET).toBeGreaterThanOrEqual(100);
+
+    // 3. Bands initial fit and Next-layer step keep every visible column heading strictly below the 92px stacked HUD bottom.
+    const idx = indexGraph(denseFiveLayerGraph());
+    const reach = walk(idx, {
+      root: null,
+      dir: "both",
+      depth: 0,
+      kinds: new Set(["svc", "door", "res", "obj", "wire", "secret", "flag", "config"]),
+      types: new Set(["calls", "reads"]),
+    })!;
+    const bands = layoutScene(sceneOf(idx, reach, true, new Set()), "bands");
+    const columns = bands.guides.filter((g): g is ColumnGuide => g.kind === "column");
+    const stackedHudBottomPx = 92; // top-3 (12) + FocusBanner (38) + gap-2 (8) + LayerCue (34)
+
+    for (const { cw, ch, vw } of [
+      { cw: 375, ch: 586, vw: 375 },
+      { cw: 704, ch: 660, vw: 1024 },
+    ]) {
+      expect(isLayerCueStacked(true, "bands", columns.length, false, cw, vw)).toBe(true);
+      const topInset = floatingFocusBannerInset(true, ch, true);
+      const initial = fitViewForBounds(bands.bounds, cw, ch, "bands", 28, 0, bands.guides, 0, topInset);
+      const win = visibleBandWindow(initial, cw, bands.guides, 0);
+      expect(win).not.toBeNull();
+      expect(win!.offRight).toBeGreaterThan(0);
+
+      for (const col of columns.slice(win!.firstVisible, win!.lastVisible + 1)) {
+        const hb = columnHeadingBox(col);
+        const headingTopY = initial.y + (hb.y - hb.h / 2) * initial.k;
+        expect(headingTopY - stackedHudBottomPx).toBeGreaterThanOrEqual(10);
+      }
+
+      const stepped = frameBandStepView(bands.bounds, cw, ch, bands.guides, win!, 1, 28, 0, 0, topInset)!;
+      const nextWin = visibleBandWindow(stepped, cw, bands.guides, 0)!;
+      expect(nextWin.firstVisible).toBeGreaterThan(win!.firstVisible);
+      for (const col of columns.slice(nextWin.firstVisible, nextWin.lastVisible + 1)) {
+        const hb = columnHeadingBox(col);
+        const headingTopY = stepped.y + (hb.y - hb.h / 2) * stepped.k;
+        expect(headingTopY - stackedHudBottomPx).toBeGreaterThanOrEqual(10);
+      }
+    }
   });
 });
