@@ -166,9 +166,13 @@ export function FilterBar({
 }) {
   const [scrollState, setScrollState] = useState<StripScrollState>(EMPTY_STRIP_SCROLL_STATE);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const leadingRef = useRef<HTMLDivElement | null>(null);
+  const prevLeadingWidthRef = useRef<number | null>(null);
+  const wasAtEndRef = useRef(false);
 
   const measure = useCallback((el: HTMLDivElement) => {
     const next = measureStripScrollContainer(el, "[data-slot='filter-chip']");
+    wasAtEndRef.current = next.overflows && !next.canScrollRight;
     setScrollState((prev) => (sameStripScrollState(prev, next) ? prev : next));
   }, []);
 
@@ -184,6 +188,8 @@ export function FilterBar({
       return () => {
         observer?.disconnect();
         if (trackRef.current === node) trackRef.current = null;
+        prevLeadingWidthRef.current = null;
+        wasAtEndRef.current = false;
         setScrollState((prev) => (sameStripScrollState(prev, EMPTY_STRIP_SCROLL_STATE) ? prev : EMPTY_STRIP_SCROLL_STATE));
       };
     },
@@ -193,6 +199,19 @@ export function FilterBar({
   useLayoutEffect(() => {
     const el = trackRef.current;
     if (el === null) return;
+    const leading = leadingRef.current;
+    if (leading !== null) {
+      const nextWidth = leading.getBoundingClientRect().width;
+      const prevWidth = prevLeadingWidthRef.current;
+      prevLeadingWidthRef.current = nextWidth;
+      if (prevWidth !== null && el.scrollLeft > 0) {
+        if (wasAtEndRef.current) {
+          el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+        } else if (Math.abs(nextWidth - prevWidth) > 0.5) {
+          el.scrollLeft = Math.max(0, el.scrollLeft + (nextWidth - prevWidth));
+        }
+      }
+    }
     measure(el);
   }, [presentKinds, presentTypes, kinds, types, counts, measure]);
 
@@ -228,7 +247,7 @@ export function FilterBar({
             data-slot="filter-bar-items"
             className="inline-flex min-w-full flex-nowrap items-center gap-x-2.5 gap-y-1.5 px-4 py-2 lg:flex lg:w-full lg:flex-wrap lg:gap-x-5 lg:px-6"
           >
-            <div className="flex shrink-0 items-center gap-1 border-r border-hairline pr-2.5 lg:border-r-0 lg:pr-0">
+            <div ref={leadingRef} className="flex shrink-0 items-center gap-1 border-r border-hairline pr-2.5 lg:border-r-0 lg:pr-0">
               <button
                 data-slot="filter-chip"
                 type="button"

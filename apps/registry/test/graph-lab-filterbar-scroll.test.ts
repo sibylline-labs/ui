@@ -206,11 +206,27 @@ describe.skipIf(browser === undefined)("GraphLab FilterBar mobile horizontal scr
     expect(await checkPage(page, CORNERS)).toEqual([]);
     expect(await axeDefects(page)).toEqual([]);
 
-    // 5. Toggle a scrolled-to chip (`Reads`) cleanly, then step all the way back to start and reset.
+    // 5. Toggle a scrolled-to chip (`Reads`) cleanly at scroll-end: inserting `Reset` on the left and `all`
+    //    after `Reads` keeps both `Reads` and `all` completely inside the track with zero right-edge clipping.
     const readsChip = page.locator("[data-slot='filter-bar']").getByRole("button", { name: /^Reads/ });
     await readsChip.tap();
     await settle(page);
     expect(await readsChip.getAttribute("aria-pressed")).toBe("false");
+    const afterReadsToggle = await readFilterBarState(page);
+    expect(afterReadsToggle!.hasFadeRight).toBe(false);
+    expect(afterReadsToggle!.rightDisabled).toBe(true);
+    const readsAndAllBounds = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>("[data-slot='filter-bar']")!;
+      const track = bar.querySelector<HTMLElement>("[data-slot='filter-bar-track']")!.getBoundingClientRect();
+      const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button")];
+      const reads = buttons.find((b) => b.innerText.trim().startsWith("Reads"))?.getBoundingClientRect();
+      const allBtn = buttons.find((b) => b.innerText.trim() === "all")?.getBoundingClientRect();
+      return {
+        readsVisible: reads !== undefined && reads.left >= track.left + 20 && reads.right <= track.right - 20,
+        allVisible: allBtn !== undefined && allBtn.left >= track.left + 20 && allBtn.right <= track.right - 12,
+      };
+    });
+    expect(readsAndAllBounds).toEqual({ readsVisible: true, allVisible: true });
 
     for (let step = 0; step < 8; step += 1) {
       if (await prevBtn.isDisabled()) break;
