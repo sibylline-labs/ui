@@ -49,10 +49,17 @@ export type AskContext = {
   readonly idx: GraphIndex;
   readonly scene: Scene;
   readonly target: string | null;
-  readonly githubOwner?: string | null;
+  readonly reachTarget?: string | null | undefined;
+  readonly githubOwner?: string | null | undefined;
 };
 
-export function askText(id: QuestionId, idx: GraphIndex, scene: Scene, target: string | null): string {
+export function askText(
+  id: QuestionId,
+  idx: GraphIndex,
+  scene: Scene,
+  target: string | null,
+  reachTarget: string | null = null,
+): string {
   const root = scene.root === null ? null : nameOf(idx, scene.root);
   const peer = target === null || target === scene.root ? null : target;
   const t = peer === null ? "…" : nameOf(idx, peer);
@@ -70,7 +77,7 @@ export function askText(id: QuestionId, idx: GraphIndex, scene: Scene, target: s
     case "surface":
       return "What is exposed, and who can call each door?";
     case "reach": {
-      const at = reachFocus({ idx, scene, target });
+      const at = reachFocus({ idx, scene, target, reachTarget });
       return at === null ? "Which external doors reach a service?" : `Which external doors reach ${nameOf(idx, at)}?`;
     }
     case "objects":

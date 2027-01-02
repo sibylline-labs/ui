@@ -23,7 +23,15 @@ import {
   prepareScene,
 } from "../src/graph-lab/renderer.ts";
 import { frameFocusedTarget, resolveLitSets } from "../src/graph-lab/use-canvas-engine.ts";
-import { computeFocusBanner, computeHighlight, hoverEdgeScopeKey, shouldClearPinnedOnSelection } from "../src/graph-lab/use-graph-lab.ts";
+import {
+  computeFocusBanner,
+  computeHighlight,
+  hoverEdgeScopeKey,
+  nextSavedReachTarget,
+  reachTargetScopeKey,
+  resolveReachTarget,
+  shouldClearPinnedOnSelection,
+} from "../src/graph-lab/use-graph-lab.ts";
 
 function sampleGraph(): PragmaGraphJson {
   return {
@@ -599,5 +607,33 @@ describe("graph-lab hoverEdge scoping and dimmed legibility", () => {
       nodeIds: ["srn:svc:auth-broker", "srn:svc:edge-gateway", "srn:svc:ledger-api"],
       preview: true,
     });
+  });
+
+  // admits: algorithmic: multi-branch scope-key invalidation and node-kind transition rules across ask, source, root, target, and savedReachTarget are runtime branching logic that TypeScript types and ast-grep cannot enforce.
+  test("reachTargetScopeKey, resolveReachTarget, and nextSavedReachTarget preserve Reach service across door/seam/close transitions and reset on lens, source, root, or non-door switches", () => {
+    const { idx } = buildTestScene();
+
+    // 1. Scope key invalidates on ask lens, estate source, or root changes.
+    const baseKey = reachTargetScopeKey("reach", undefined, null);
+    expect(reachTargetScopeKey("surface", undefined, null)).not.toBe(baseKey);
+    expect(reachTargetScopeKey("reach", "storefront", null)).not.toBe(baseKey);
+    expect(reachTargetScopeKey("reach", undefined, "srn:svc:auth-broker")).not.toBe(baseKey);
+    expect(reachTargetScopeKey("reach", undefined, null)).toBe(baseKey);
+
+    // 2. resolveReachTarget prefers non-door live target, falls back to valid non-door savedReachTarget when inspecting a door or null, and ignores doors/unknown IDs.
+    expect(resolveReachTarget(idx, "srn:svc:ledger-api", "srn:svc:auth-broker")).toBe("srn:svc:ledger-api");
+    expect(resolveReachTarget(idx, "srn:door:audit-sink/ingest", "srn:svc:ledger-api")).toBe("srn:svc:ledger-api");
+    expect(resolveReachTarget(idx, null, "srn:svc:ledger-api")).toBe("srn:svc:ledger-api");
+    expect(resolveReachTarget(idx, "srn:door:audit-sink/ingest", null)).toBeNull();
+    expect(resolveReachTarget(idx, "srn:door:audit-sink/ingest", "srn:door:audit-sink/ingest")).toBeNull();
+    expect(resolveReachTarget(idx, "srn:door:audit-sink/ingest", "srn:svc:missing")).toBeNull();
+
+    // 3. nextSavedReachTarget resets outside Reach, updates on non-door node selection, and preserves current focus on door selection, seam selection (null), or Inspector close (null).
+    expect(nextSavedReachTarget(idx, "surface", "srn:svc:ledger-api", "srn:svc:auth-broker")).toBeNull();
+    expect(nextSavedReachTarget(idx, "reach", null, "srn:svc:ledger-api")).toBe("srn:svc:ledger-api");
+    expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", "srn:door:audit-sink/ingest")).toBe("srn:svc:ledger-api");
+    expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", null)).toBe("srn:svc:ledger-api");
+    expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", "srn:svc:auth-broker")).toBe("srn:svc:auth-broker");
+    expect(nextSavedReachTarget(idx, "reach", "srn:svc:ledger-api", "srn:svc:missing")).toBe("srn:svc:ledger-api");
   });
 });

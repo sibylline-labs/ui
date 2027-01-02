@@ -5,7 +5,7 @@ import { formatAskLensHeader, formatWhatIfOutcome, HOVER_PREVIEW_MEDIA, resolveS
 import { formatFoldedSecretBadge } from "../src/graph-lab/canvas-overlays.tsx";
 import { formatContextTrayAllNodes, formatContextTrayShown, formatWithheldKindTitle } from "../src/graph-lab/context-tray.tsx";
 import { formatJumpMenuScrollHint } from "../src/graph-lab/controls.tsx";
-import { formatDoorPostureSummary } from "../src/graph-lab/doors.ts";
+import { formatDoorPostureSummary, reachFocus } from "../src/graph-lab/doors.ts";
 import {
   formatForwardReachSummary,
   formatFrameBlastRadiusLabel,
@@ -17,6 +17,7 @@ import { ownedName, splitBreakable } from "../src/graph-lab/text.ts";
 import { blastRadiusNodeCount } from "../src/graph-lab/trust.ts";
 import {
   answer,
+  askText,
   auditAnchorBlastRadius,
   EDGE_TYPES,
   evaluateTrustPosture,
@@ -1433,5 +1434,86 @@ describe("graph-lab surface door posture subtitle formatting", () => {
     expect(buildSeamAgentPrompt({ edge: idx.edges.get("e-ev-ing")!, idx, githubOwner: null }).text).toContain(
       '    formula: "(none)"',
     );
+  });
+});
+
+describe("graph-lab Reach lens focus retention across door inspection", () => {
+  // admits: integration: real indexGraph + walk + sceneOf + reachFocus + askText + answer("reach") pipeline verifies multi-precedence door-vs-service fallback and stale-id rejection that static types cannot enforce.
+  test("reachFocus, askText('reach'), and answer('reach') preserve active non-door service focus when inspecting a door and reject door or unknown reachTarget values", () => {
+    const graph = mkGraph(
+      [
+        { ...mkNode("srn:door:edge-gateway/public", "door", "edge-gateway/public"), owner: "edge-gateway", exposure: "public" },
+        { ...mkNode("srn:door:webhook-ingest/billing", "door", "billing-hook"), owner: "webhook-ingest", exposure: "webhook" },
+        { ...mkNode("srn:svc:edge-gateway", "svc", "edge-gateway"), owner: "platform" },
+        { ...mkNode("srn:svc:webhook-ingest", "svc", "webhook-ingest"), owner: "platform" },
+        { ...mkNode("srn:svc:checkout-api", "svc", "checkout-api"), owner: "commerce" },
+        { ...mkNode("srn:svc:catalog-api", "svc", "catalog-api"), owner: "commerce" },
+      ],
+      [
+        mkEdge("e-pub-gw", "srn:door:edge-gateway/public", "srn:svc:edge-gateway", "calls", "https"),
+        mkEdge("e-pub-co", "srn:door:edge-gateway/public", "srn:svc:checkout-api", "calls", "https"),
+        mkEdge("e-bill-ing", "srn:door:webhook-ingest/billing", "srn:svc:webhook-ingest", "calls", "https"),
+        mkEdge("e-ing-co", "srn:svc:webhook-ingest", "srn:svc:checkout-api", "calls", "service-binding"),
+        mkEdge("e-gw-cat", "srn:svc:edge-gateway", "srn:svc:catalog-api", "calls", "service-binding"),
+      ],
+    );
+    const idx = indexGraph(graph);
+    const allKinds = new Set<NodeKind>(["svc", "door"]);
+    const allTypes = new Set<EdgeType>(EDGE_TYPES);
+    const unrooted = sceneOf(idx, walk(idx, { root: null, dir: "out", depth: 0, kinds: allKinds, types: allTypes })!, false, new Set());
+    const rootedCatalog = sceneOf(
+      idx,
+      walk(idx, { root: "srn:svc:catalog-api", dir: "both", depth: 4, kinds: allKinds, types: allTypes })!,
+      false,
+      new Set(),
+    );
+
+    // 1. Unrooted with a door selected and checkout-api as reachTarget keeps checkout-api focused.
+    const doorInspectCtx = {
+      idx,
+      scene: unrooted,
+      target: "srn:door:edge-gateway/public",
+      reachTarget: "srn:svc:checkout-api",
+    };
+    expect(reachFocus(doorInspectCtx)).toBe("srn:svc:checkout-api");
+    expect(askText("reach", idx, unrooted, "srn:door:edge-gateway/public", "srn:svc:checkout-api")).toBe(
+      "Which external doors reach checkout-api?",
+    );
+    const doorSections = answer("reach", doorInspectCtx);
+    expect(doorSections.find((s) => s.heading?.startsWith("External"))?.rows.map((r) => r.text)).toEqual([
+      "edge-gateway/public",
+      "webhook-ingest/billing-hook",
+    ]);
+
+    // 2. Closing Inspector (target: null) while reachTarget stays checkout-api keeps checkout-api focused.
+    expect(reachFocus({ idx, scene: unrooted, target: null, reachTarget: "srn:svc:checkout-api" })).toBe("srn:svc:checkout-api");
+    expect(askText("reach", idx, unrooted, null, "srn:svc:checkout-api")).toBe("Which external doors reach checkout-api?");
+
+    // 3. Selecting a different non-door service takes precedence over saved reachTarget.
+    expect(reachFocus({ idx, scene: unrooted, target: "srn:svc:catalog-api", reachTarget: "srn:svc:checkout-api" })).toBe(
+      "srn:svc:catalog-api",
+    );
+    expect(askText("reach", idx, unrooted, "srn:svc:catalog-api", "srn:svc:checkout-api")).toBe(
+      "Which external doors reach catalog-api?",
+    );
+
+    // 4. Rooted graph with a door target prefers explicit reachTarget over scene.root, and falls back to scene.root when reachTarget is absent or stale.
+    expect(
+      reachFocus({ idx, scene: rootedCatalog, target: "srn:door:edge-gateway/public", reachTarget: "srn:svc:checkout-api" }),
+    ).toBe("srn:svc:checkout-api");
+    expect(reachFocus({ idx, scene: rootedCatalog, target: "srn:door:edge-gateway/public", reachTarget: null })).toBe(
+      "srn:svc:catalog-api",
+    );
+    expect(reachFocus({ idx, scene: rootedCatalog, target: "srn:door:edge-gateway/public", reachTarget: "srn:svc:deleted" })).toBe(
+      "srn:svc:catalog-api",
+    );
+
+    // 5. Door or unknown reachTarget in unrooted mode fails closed back to null ("Pick a service").
+    expect(
+      reachFocus({ idx, scene: unrooted, target: "srn:door:edge-gateway/public", reachTarget: "srn:door:webhook-ingest/billing" }),
+    ).toBeNull();
+    expect(reachFocus({ idx, scene: unrooted, target: "srn:door:edge-gateway/public", reachTarget: "srn:svc:missing" })).toBeNull();
+    expect(askText("reach", idx, unrooted, "srn:door:edge-gateway/public")).toBe("Which external doors reach a service?");
+    expect(answer("reach", { idx, scene: unrooted, target: "srn:door:edge-gateway/public" })[0]?.heading).toBe("Pick a service");
   });
 });

@@ -112,7 +112,9 @@ export function surface(ctx: AskContext): Section[] {
 }
 
 export function reachFocus(ctx: AskContext): string | null {
-  const pick = [ctx.target, ctx.scene.root].find((id) => id !== null && !isDoor(ctx.idx, id));
+  const pick = [ctx.target, ctx.reachTarget ?? null, ctx.scene.root].find(
+    (id) => id !== null && ctx.idx.nodes.has(id) && !isDoor(ctx.idx, id),
+  );
   return pick ?? null;
 }
 
