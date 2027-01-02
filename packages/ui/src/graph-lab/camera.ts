@@ -195,7 +195,44 @@ function frameColumnSlice(
 
   const vertTop = colV ? colV.top : b.minY;
   const vertH = colV ? colV.height : bh;
-  const y = vertH * k <= availH ? topPad + availH / 2 - k * (vertTop + vertH / 2) : topPad - k * vertTop;
+  let y: number;
+  if (vertH * k <= availH) {
+    y = topPad + availH / 2 - k * (vertTop + vertH / 2);
+  } else {
+    const yTop = topPad - k * vertTop;
+    let sliceTop = Number.POSITIVE_INFINITY;
+    let sliceBottom = Number.NEGATIVE_INFINITY;
+    for (let i = startIdx; i <= endIdx; i++) {
+      const col = cols[i]!;
+      if (col.contentTop !== undefined && col.contentBottom !== undefined) {
+        sliceTop = Math.min(sliceTop, col.contentTop);
+        sliceBottom = Math.max(sliceBottom, col.contentBottom);
+      }
+    }
+    const hasSliceContent = Number.isFinite(sliceTop) && Number.isFinite(sliceBottom);
+    if (hasSliceContent && yTop + sliceBottom * k > h - botPad) {
+      const colHeadingTop = first.top - 20 - bandHeadingFontPx(k);
+      const colHeadingBottom = first.top - 20;
+      const yClearHead = topPad + 8 - k * colHeadingTop;
+      const sliceH = Math.max(1, sliceBottom - sliceTop);
+      if (yClearHead + sliceBottom * k <= h - botPad) {
+        y = yClearHead;
+      } else if (sliceH * k <= availH) {
+        let yCentered = topPad + availH / 2 - k * ((sliceTop + sliceBottom) / 2);
+        const headTopPx = yCentered + colHeadingTop * k;
+        const headBotPx = yCentered + colHeadingBottom * k;
+        if (headBotPx > 0 && headTopPx < topPad + 8) {
+          const yScrollHeadOut = -2 - colHeadingBottom * k;
+          if (yScrollHeadOut + sliceTop * k >= topPad) yCentered = yScrollHeadOut;
+        }
+        y = yCentered;
+      } else {
+        y = yClearHead;
+      }
+    } else {
+      y = yTop;
+    }
+  }
   return { x, y, k };
 }
 

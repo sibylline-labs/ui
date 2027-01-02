@@ -45,7 +45,11 @@ type HeadingBox = {
 
 type BandsStepProbeHost = {
   resetBandsStepProbe?: () => void;
-  readBandsStepProbe?: () => { readonly columns: readonly CanvasRect[]; readonly headings: readonly HeadingBox[] };
+  readBandsStepProbe?: () => {
+    readonly columns: readonly CanvasRect[];
+    readonly pills: readonly CanvasRect[];
+    readonly headings: readonly HeadingBox[];
+  };
 };
 
 type BandsStepSnapshot = {
@@ -55,6 +59,7 @@ type BandsStepSnapshot = {
   readonly cueBottom: number | null;
   readonly bannerLabel: string | null;
   readonly columns: readonly CanvasRect[];
+  readonly pills: readonly CanvasRect[];
   readonly headings: readonly HeadingBox[];
 };
 
@@ -77,14 +82,16 @@ async function installBandsStepProbe(page: Page): Promise<void> {
     const origFillText = CanvasRenderingContext2D.prototype.fillText;
     let pts: [number, number][] = [];
     let columns: CanvasRect[] = [];
+    let pills: CanvasRect[] = [];
     let headings: HeadingBox[] = [];
     const host = window as unknown as BandsStepProbeHost;
     host.resetBandsStepProbe = () => {
       pts = [];
       columns = [];
+      pills = [];
       headings = [];
     };
-    host.readBandsStepProbe = () => ({ columns: [...columns], headings: [...headings] });
+    host.readBandsStepProbe = () => ({ columns: [...columns], pills: [...pills], headings: [...headings] });
 
     CanvasRenderingContext2D.prototype.beginPath = function (...args: unknown[]) {
       pts = [];
@@ -118,12 +125,15 @@ async function installBandsStepProbe(page: Page): Promise<void> {
         const w = rect.maxX - rect.minX;
         const h = rect.maxY - rect.minY;
         if (h > 120 && w > 60) {
-          // A new frame starts when a column rect is painted after earlier headings were already emitted.
-          if (headings.length > 0 && columns.length > 0 && rect.minX <= columns[columns.length - 1]!.minX) {
+          // A new frame starts when a column rect is painted after earlier pills or headings were emitted.
+          if (pills.length > 0 || (headings.length > 0 && columns.length > 0 && rect.minX <= columns[columns.length - 1]!.minX)) {
             columns = [];
+            pills = [];
             headings = [];
           }
           columns.push(rect);
+        } else if (w >= 40 && h >= 12 && h <= 48) {
+          pills.push(rect);
         }
       }
       return Reflect.apply(origFill, this, args);
@@ -217,13 +227,14 @@ async function measureBandsStep(page: Page): Promise<BandsStepSnapshot> {
     const cueEl = document.querySelector<HTMLElement>("[role=group][aria-label='Graph layers']");
     const cueRect = cueEl ? cueEl.getBoundingClientRect() : null;
     const bannerEl = document.querySelector<HTMLElement>("[data-slot='focus-banner']");
-    const probe = (window as unknown as BandsStepProbeHost).readBandsStepProbe?.() ?? { columns: [], headings: [] };
+    const probe = (window as unknown as BandsStepProbeHost).readBandsStepProbe?.() ?? { columns: [], pills: [], headings: [] };
     const sortedCols = [...probe.columns].toSorted((a, b) => a.minX - b.minX);
     const dedupedCols: CanvasRect[] = [];
     for (const col of sortedCols) {
       const prev = dedupedCols[dedupedCols.length - 1];
       if (!prev || Math.abs(col.minX - prev.minX) > 2) dedupedCols.push(col);
     }
+    const visiblePills = probe.pills.filter((p) => p.maxX > 0 && p.minX < cr.width);
     return {
       canvasW: cr.width,
       canvasH: cr.height,
@@ -231,7 +242,8 @@ async function measureBandsStep(page: Page): Promise<BandsStepSnapshot> {
       cueBottom: cueRect ? cueRect.bottom - cr.top : null,
       bannerLabel: bannerEl?.querySelector<HTMLElement>("span.truncate")?.textContent?.trim() ?? null,
       columns: dedupedCols,
-      headings: probe.headings.filter((h) => h.right > 0 && h.left < cr.width),
+      pills: visiblePills,
+      headings: probe.headings.filter((h) => h.right > 0 && h.left < cr.width && h.bottom > 0 && h.top < cr.height),
     };
   });
 }
@@ -368,21 +380,36 @@ describe.skipIf(browser === undefined)("GraphLab Bands boundary layer stepping i
     expect(narrowL0.cueText).toBe("Layer 0 · 4 more");
     expectCenteredNoPeek(narrowL0, 1);
 
-    for (const expected of ["Layer 1 · 3 more", "Layer 2 · 2 more", "Layer 3 · 1 more", "Layer 4"] as const) {
+    for (const [expected, minPills] of [
+      ["Layer 1 · 3 more", 2],
+      ["Layer 2 · 2 more", 3],
+      ["Layer 3 · 1 more", 6],
+      ["Layer 4", 5],
+    ] as const) {
       await narrowCue.getByRole("button", { name: "Next layer" }).tap();
       await settle(narrow);
       const step = await measureBandsStep(narrow);
       expect(step.cueText).toBe(expected);
       expectCenteredNoPeek(step, 1);
+      // Every node in Layers 1–4 sits cleanly inside [cueBottom, canvasH - 48] rather than off-screen or behind the zoom bar.
+      const clearPills = step.pills.filter((p) => p.minY >= (step.cueBottom ?? 46) && p.maxY <= step.canvasH - 48);
+      expect(clearPills.length).toBeGreaterThanOrEqual(minPills);
     }
     expect(await narrowCue.getByRole("button", { name: "Next layer" }).isDisabled()).toBe(true);
 
-    for (const expected of ["Layer 3 · 1 more", "Layer 2 · 2 more", "Layer 1 · 3 more", "Layer 0 · 4 more"] as const) {
+    for (const [expected, minPills] of [
+      ["Layer 3 · 1 more", 6],
+      ["Layer 2 · 2 more", 3],
+      ["Layer 1 · 3 more", 2],
+      ["Layer 0 · 4 more", 5],
+    ] as const) {
       await narrowCue.getByRole("button", { name: "Previous layer" }).tap();
       await settle(narrow);
       const step = await measureBandsStep(narrow);
       expect(step.cueText).toBe(expected);
       expectCenteredNoPeek(step, 1);
+      const clearPills = step.pills.filter((p) => p.minY >= (step.cueBottom ?? 46) && p.maxY <= step.canvasH - 48);
+      expect(clearPills.length).toBeGreaterThanOrEqual(minPills);
     }
     expect(await narrowCue.getByRole("button", { name: "Previous layer" }).isDisabled()).toBe(true);
     expect(await checkPage(narrow, CORNERS)).toEqual([]);

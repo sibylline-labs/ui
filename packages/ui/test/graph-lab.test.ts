@@ -1674,7 +1674,11 @@ describe("graph-lab", () => {
       }
       if (topInset >= STACKED_TOP_HUD_INSET) {
         for (const col of cols.slice(win.firstVisible, win.lastVisible + 1)) {
-          expect(bandHeadingTopScreenY(view, col) - stackedHudBottomPx).toBeGreaterThanOrEqual(10);
+          const headY = bandHeadingTopScreenY(view, col);
+          const headBottomY = view.y + (col.top - 20) * view.k;
+          // A heading scrolled completely above the canvas (when centering sparse nodes on short screens)
+          // never overlaps the stacked HUD; any heading painted on screen must clear stackedHudBottomPx.
+          if (headBottomY > 0) expect(headY - stackedHudBottomPx).toBeGreaterThanOrEqual(10);
         }
       }
       if (bottomInset > 0) {
@@ -1743,10 +1747,24 @@ describe("graph-lab", () => {
     for (let layer = 1; layer <= 4; layer += 1) {
       const next = frameBandStepView(bands.bounds, 320, 440, bands.guides, narrowWin, 1, 28, 0, 0, STACKED_TOP_HUD_INSET)!;
       narrowWin = assertSliceCenteredAndClean(next, 320, 440, 0, STACKED_TOP_HUD_INSET, layer, layer);
+      const col = cols[layer]!;
+      expect(col.contentTop).toBeDefined();
+      expect(col.contentBottom).toBeDefined();
+      expect(next.y + col.contentTop! * next.k).toBeGreaterThanOrEqual(STACKED_TOP_HUD_INSET);
+      expect(next.y + col.contentBottom! * next.k).toBeLessThanOrEqual(440 - 56);
     }
     for (let layer = 3; layer >= 0; layer -= 1) {
       const prev = frameBandStepView(bands.bounds, 320, 440, bands.guides, narrowWin, -1, 28, 0, 0, STACKED_TOP_HUD_INSET)!;
       narrowWin = assertSliceCenteredAndClean(prev, 320, 440, 0, STACKED_TOP_HUD_INSET, layer, layer);
+    }
+    // Short 320x328 canvas (compact phone viewport): stepping through Layers 1–4 centers every node cleanly between LayerCue and the bottom zoom bar.
+    let compactWin = visibleBandWindow(fitViewForBounds(bands.bounds, 320, 328, "bands", 28, 0, bands.guides), 320, bands.guides, 0)!;
+    for (let layer = 1; layer <= 4; layer += 1) {
+      const stepped = frameBandStepView(bands.bounds, 320, 328, bands.guides, compactWin, 1, 28, 0, 0, 0)!;
+      compactWin = assertSliceCenteredAndClean(stepped, 320, 328, 0, 0, layer, layer);
+      const col = cols[layer]!;
+      expect(stepped.y + col.contentTop! * stepped.k).toBeGreaterThanOrEqual(48);
+      expect(stepped.y + col.contentBottom! * stepped.k).toBeLessThanOrEqual(328 - 56);
     }
 
     // 4. Asymmetric narrow-plus-wide columns (where L0+L1 cannot fit at 0.60): single-column step back to L0

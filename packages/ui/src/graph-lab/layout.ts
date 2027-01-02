@@ -16,7 +16,16 @@ export type BandRect = { readonly x: number; readonly y: number; readonly w: num
 export type Label = { readonly angle: number; readonly anchor: "start" | "end" };
 
 export type Guide =
-  | { readonly kind: "column"; readonly x: number; readonly top: number; readonly bottom: number; readonly width: number; readonly text: string }
+  | {
+      readonly kind: "column";
+      readonly x: number;
+      readonly top: number;
+      readonly bottom: number;
+      readonly width: number;
+      readonly text: string;
+      readonly contentTop?: number | undefined;
+      readonly contentBottom?: number | undefined;
+    }
   | { readonly kind: "ring"; readonly r: number; readonly text: string };
 
 export type ColumnGuide = Extract<Guide, { readonly kind: "column" }>;
@@ -510,6 +519,7 @@ function bands(scene: Scene): Layout {
   }
 
   const boxes = new Map<string, Box>();
+  const colContent = new Map<number, { readonly top: number; readonly bottom: number }>();
   let top = Number.POSITIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
   for (const k of keys) {
@@ -517,6 +527,8 @@ function bands(scene: Scene): Layout {
     if (!meta) continue;
     const cx = xOf.get(k) ?? 0;
     let cursorX = cx - meta.total / 2;
+    let colTop = Number.POSITIVE_INFINITY;
+    let colBot = Number.NEGATIVE_INFINITY;
     for (let s = 0; s < meta.parts.length; s++) {
       const part = meta.parts[s] ?? [];
       const w = meta.subWidths[s] ?? 104;
@@ -526,11 +538,16 @@ function bands(scene: Scene): Layout {
         const sz = size.get(n.id) ?? { w: 104, h: LEAF_H };
         const ny = y.get(n.id) ?? 0;
         boxes.set(n.id, { x: sx, y: ny, w: sz.w, h: sz.h });
-        top = Math.min(top, ny - sz.h / 2);
-        bottom = Math.max(bottom, ny + sz.h / 2);
+        const nodeTop = ny - sz.h / 2;
+        const nodeBot = ny + sz.h / 2;
+        top = Math.min(top, nodeTop);
+        bottom = Math.max(bottom, nodeBot);
+        colTop = Math.min(colTop, nodeTop);
+        colBot = Math.max(colBot, nodeBot);
       }
       cursorX += w + WRAP_GAP;
     }
+    if (Number.isFinite(colTop) && Number.isFinite(colBot)) colContent.set(k, { top: colTop, bottom: colBot });
   }
   if (!Number.isFinite(top)) {
     top = 0;
@@ -541,6 +558,7 @@ function bands(scene: Scene): Layout {
     const hop = Math.abs(k);
     const label = scene.root === null ? `layer ${hop}` : k === 0 ? "root" : `${k > 0 ? "depends on" : "depended on by"} · hop ${hop}`;
     const total = colMeta.get(k)?.total ?? 104;
+    const content = colContent.get(k);
     return {
       kind: "column",
       x: xOf.get(k) ?? 0,
@@ -548,6 +566,7 @@ function bands(scene: Scene): Layout {
       bottom: bottom + 20,
       width: total + BAND_PAD_X * 2,
       text: `${label} · ${(cols.get(k) ?? []).length}`,
+      ...(content !== undefined ? { contentTop: content.top, contentBottom: content.bottom } : {}),
     };
   });
   const guides: Guide[] = columnGuides;
